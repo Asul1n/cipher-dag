@@ -1,0 +1,31 @@
+/* 密码学专业风格：高对比度、等宽字体、细线 */
+:root {
+  --crypt-stroke: #000000;
+  --crypt-bg: #ffffff;
+  --crypt-handle-bg: #333333;
+  --crypt-font: "Times New Roman", serif;
+  --crypt-radius: 4px;
+  --crypt-line: 1.8px;
+}
+
+/* 矩形节点基础类 */
+.node-rect-base {
+  border: var(--crypt-line) solid var(--crypt-stroke);
+  border-radius: var(--crypt-radius);
+  background-color: var(--crypt-bg);
+  font-family: var(--crypt-font);
+  font-weight: bold;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  box-sizing: border-box;
+}
+
+/* 统一 Handle 样式 */
+.crypto-handle {
+  width: 6px !important;
+  height: 6px !important;
+  background-color: var(--crypt-handle-bg) !important;
+  border: none !important;
+  border-radius: 50%;
+}

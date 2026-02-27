@@ -1,0 +1,79 @@
+.radial-context-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  background: rgba(0, 0, 0, 0.1);
+  backdrop-filter: blur(2px);
+}
+
+.radial-wrapper {
+  position: absolute;
+  pointer-events: none; // 防止容器干扰点击
+}
+
+.menu-center {
+  pointer-events: auto;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 60px;
+  height: 60px;
+  background: #2563eb;
+  color: #fff;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'JetBrains Mono';
+  font-size: 10px;
+  font-weight: bold;
+  cursor: pointer;
+  border: 3px solid #fff;
+  box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+  z-index: 10;
+  &:hover { background: #1d4ed8; }
+}
+
+.menu-item-slot {
+  pointer-events: auto;
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer;
+  transition: transform 0.2s; // 仅用于初始弹出，不用于悬停
+
+  .item-circle {
+    width: 48px;
+    height: 48px;
+    background: #1a1a1a;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    border: 2px solid #333;
+    transition: all 0.2s;
+
+    .item-icon { font-size: 20px; }
+  }
+
+  .item-label {
+    margin-top: 6px;
+    font-family: 'JetBrains Mono';
+    font-size: 9px;
+    background: #fff;
+    padding: 2px 6px;
+    border: 1px solid #000;
+    color: #000;
+    font-weight: bold;
+  }
+
+  // 改进：悬停时只改变颜色和边框，不改变位置或大小
+  &:hover {
+    .item-circle {
+      background: #34d399; // 成功绿，符合你的学术风
+      border-color: #000;
+      color: #000;
+    }
+  }
+}

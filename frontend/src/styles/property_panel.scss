@@ -1,0 +1,104 @@
+.property-panel-container {
+  padding: 16px;
+  background-color: #fcfcfc;
+  border-left: 1px solid #e0e0e0;
+  height: 100%;
+  font-family: 'JetBrains Mono', monospace;
+  overflow-y: auto;
+}
+
+.panel-header {
+  margin-bottom: 20px;
+  padding-bottom: 10px;
+  border-bottom: 2px solid #000;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.node-type-tag {
+  font-weight: bold;
+  font-size: 13px;
+  background: #000;
+  color: #fff;
+  padding: 2px 8px;
+}
+
+/* 快照管理面板特有样式 */
+.snapshot-manager {
+  .manager-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 24px;
+  }
+
+  .section-title {
+    font-size: 11px;
+    font-weight: 800;
+    color: #666;
+    margin-bottom: 12px;
+    border-bottom: 1px solid #eee;
+    padding-bottom: 4px;
+  }
+
+  .snapshot-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .snap-item {
+    background: #fff;
+    border: 1px solid #ddd;
+    padding: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    cursor: pointer;
+    transition: all 0.2s;
+
+    &:hover {
+      border-color: #2563eb;
+      background: #f8faff;
+    }
+
+    .snap-info {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      
+      .snap-name {
+        font-size: 12px;
+        font-weight: bold;
+        color: #1a1a1a;
+      }
+      .snap-time {
+        font-size: 10px;
+        color: #999;
+      }
+    }
+
+    .snap-ctrl {
+      display: flex;
+      gap: 4px;
+    }
+  }
+}
+
+.full-width {
+  width: 100%;
+}
+
+.snapshot-btn {
+  background: #000 !important;
+  border: none;
+  font-weight: bold;
+}
+
+:deep(.el-form-item__label) {
+  font-weight: bold;
+  font-size: 11px;
+  color: #444;
+  margin-bottom: 4px !important;
+}

@@ -1,0 +1,150 @@
+// 页面整体容器：全屏铺满
+.academic-page-provider {
+  position: relative;
+  min-height: calc(100vh - 60px);
+  background-color: #f4f6f8;
+  padding: 40px 20px;
+  overflow: hidden;
+}
+
+// 装饰性背景网格：增加饱满感
+.bg-grid {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background-image: radial-gradient(#d1d5db 1px, transparent 0);
+  background-size: 30px 30px;
+  opacity: 0.3;
+  z-index: 0;
+}
+
+.academic-container {
+  position: relative;
+  z-index: 1;
+  max-width: 1200px;
+  margin: 0 auto;
+  background: #fff;
+  border: 1px solid #000;
+  box-shadow: 20px 20px 0px rgba(0, 0, 0, 0.05);
+}
+
+// 终端头部样式
+.terminal-header {
+  background: #1a1a1a;
+  color: #fff;
+  padding: 20px 30px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 4px solid #2563eb;
+
+  .header-main {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    .status-indicator {
+      width: 12px; height: 12px;
+      background: #34d399;
+      border-radius: 50%;
+      box-shadow: 0 0 10px #34d399;
+    }
+    .title { font-size: 16px; font-family: 'JetBrains Mono'; margin: 0; letter-spacing: 1px; }
+  }
+
+  .header-side {
+    display: flex; gap: 10px;
+    font-size: 11px;
+    .version-tag { color: #666; }
+    .mode-tag { background: #333; color: #34d399; padding: 2px 8px; border: 1px solid #444; }
+  }
+}
+
+// 表单布局
+.form-layout {
+  display: grid;
+  grid-template-columns: 1fr 320px;
+  gap: 0;
+}
+
+.form-main-col {
+  padding: 40px;
+  border-right: 1px solid #e5e7eb;
+}
+
+.form-side-col {
+  background: #fcfcfc;
+  padding: 30px;
+  display: flex;
+  flex-direction: column;
+  gap: 30px;
+}
+
+// 模块分割线
+.section-divider {
+  font-size: 12px;
+  color: #94a3b8;
+  border-bottom: 1px solid #e5e7eb;
+  margin-bottom: 25px;
+  margin-top: 10px;
+  span {
+    background: #fff;
+    padding-right: 10px;
+    position: relative;
+    top: 8px;
+  }
+}
+
+.grid-3-col {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+}
+
+// 侧边栏盒子
+.action-box, .preview-box {
+  .box-title {
+    font-size: 11px;
+    font-weight: 800;
+    margin-bottom: 15px;
+    color: #1a1a1a;
+    display: flex;
+    align-items: center;
+    &::before { content: ""; width: 4px; height: 12px; background: #2563eb; margin-right: 8px; }
+  }
+}
+
+.code-view {
+  background: #1e293b;
+  padding: 15px;
+  border-radius: 4px;
+  pre { margin: 0; font-size: 11px; color: #34d399; white-space: pre-wrap; }
+}
+
+// 按钮统一样式
+.full-btn {
+  width: 100%;
+  margin: 0 0 10px 0 !important;
+  border-radius: 0;
+  font-family: 'JetBrains Mono';
+  height: 40px;
+  &.primary { background: #1a1a1a; border: none; &:hover { background: #2563eb; } }
+  &.secondary { border: 1px solid #1a1a1a; color: #1a1a1a; }
+}
+
+.input-hint { font-size: 11px; color: #999; margin-top: 5px; font-style: italic; }
+
+// 深度覆盖 Element 默认样式
+:deep(.el-form-item__label) {
+  font-weight: 700 !important;
+  font-size: 12px !important;
+  color: #334155 !important;
+  padding: 0 !important;
+  font-family: 'JetBrains Mono';
+}
+
+:deep(.el-input__wrapper) {
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  border: 1px solid #d1d5db;
+  &:hover { border-color: #000; }
+  &.is-focus { border-color: #2563eb; }
+}

@@ -1,0 +1,81 @@
+.academic-analysis-layout {
+  position: relative;
+  min-height: calc(100vh - 64px);
+  background: #f1f5f9;
+  padding: 24px;
+  display: flex;
+  justify-content: center;
+
+  .bg-grid {
+    position: absolute;
+    inset: 0;
+    background-image: linear-gradient(#e2e8f0 1px, transparent 1px),
+                      linear-gradient(90deg, #e2e8f0 1px, transparent 1px);
+    background-size: 40px 40px;
+    opacity: 0.5;
+  }
+}
+
+.layout-container {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 1300px;
+  background: #fff;
+  border: 1px solid #000;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 12px 12px 0px rgba(0, 0, 0, 0.05);
+}
+
+.mode-top-nav {
+  display: flex;
+  background: #1a1a1a;
+  border-bottom: 2px solid #000;
+  height: 50px;
+
+  .mode-tab {
+    position: relative;
+    padding: 0 30px;
+    display: flex;
+    align-items: center;
+    color: #94a3b8;
+    text-decoration: none;
+    border-right: 1px solid #334155;
+    transition: all 0.2s;
+
+    .tab-content {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      .tab-label { font-size: 12px; font-family: 'JetBrains Mono'; font-weight: 700; }
+    }
+
+    &:hover { background: #262626; color: #fff; }
+
+    &.is-active {
+      background: #fff;
+      color: #000;
+      border-right: 1px solid #000;
+      .active-bar {
+        position: absolute; top: 0; left: 0; right: 0; height: 4px; background: #2563eb;
+      }
+    }
+  }
+
+  .nav-filler { flex: 1; }
+  .system-status {
+    padding: 0 20px;
+    display: flex;
+    align-items: center;
+    font-size: 10px;
+    color: #34d399;
+    font-family: 'JetBrains Mono';
+    letter-spacing: 1px;
+  }
+}
+
+.mode-body {
+  flex: 1;
+  overflow: auto;
+}
