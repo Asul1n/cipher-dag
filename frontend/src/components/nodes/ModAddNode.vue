@@ -1,67 +1,44 @@
 <template>
-  <div class="mod-add-node-compact">
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-      <rect 
-        x="2" y="2" width="20" height="20" 
-        :stroke="colors.stroke" 
-        :stroke-width="vars.lineWidth" 
-      />
+  <div class="x6-modadd-symbol">
+    <svg viewBox="0 0 24 24" class="plus-icon">
       <path 
-        d="M7 12H17M12 7V17" 
-        :stroke="colors.stroke" 
-        :stroke-width="vars.lineWidth" 
+        d="M6 12H18M12 6V18" 
+        stroke="currentColor" 
+        stroke-width="2" 
+        stroke-linecap="round"
       />
     </svg>
-
-    <Handle type="target" :position="Position.Top" id="in-l" class="compact-handle pos-top-l" />
-    <Handle type="target" :position="Position.Top" id="in-r" class="compact-handle pos-top-r" />
-    <Handle type="source" :position="Position.Bottom" id="out" class="compact-handle pos-bottom" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { Handle, Position } from '@vue-flow/core'
-
-// 定义模板需要的变量
-const vars = { lineWidth: 1.2 }
-const colors = { stroke: '#1e293b' }
+import type { Node } from '@antv/x6'
+// 接收 X6 注入的 node 实例（即使暂时没用到，也建议声明）
+defineProps<{ node: Node }>()
 </script>
 
-<style lang="scss" scoped>
-.mod-add-node-compact {
-  width: 24px;
-  height: 24px;
+<style scoped>
+.x6-modadd-symbol {
+  width: 100%;
+  height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  position: relative;
-
-  &:hover {
-    svg rect, svg path {
-      stroke: #2563eb;
-    }
-  }
+  background: transparent;
+  color: #1e293b; /* 这里控制 + 号的颜色 */
+  pointer-events: none;
+  border: 1.2px solid #1e293b;
+  border-radius: 2px;
+  box-sizing: border-box;
 }
 
-/* 统一的紧凑 Handle 定位逻辑 */
-:deep(.compact-handle) {
-  width: 5px !important;
-  height: 5px !important;
-  background: #ffffff !important;
-  border: 1px solid #94a3b8 !important;
-  border-radius: 50% !important;
-  z-index: 10;
+.plus-icon {
+  width: 60%;  /* 加号占容器宽度的 60%，留出呼吸感 */
+  height: 60%;
+}
 
-  &.pos-top-l { 
-    top: 2px !important; 
-    left: 25% !important; 
-  }
-  &.pos-top-r { 
-    top: 2px !important; 
-    left: 75% !important; 
-  }
-  &.pos-bottom { 
-    bottom: 2px !important; 
-  }
+/* 节点被选中时，让加号也跟着变色（可选） */
+:deep(.x6-node-selected) .x6-modadd-symbol {
+  color: #2563eb;
 }
 </style>

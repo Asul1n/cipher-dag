@@ -1,0 +1,26 @@
+version: '3.8'
+
+services:
+  redis:
+    image: redis:7-alpine
+
+  # FastAPI 后端
+  app:
+    build:
+      context: ..
+      dockerfile: ./app/Dockerfile  # 假设你在 app 下也有 Dockerfile
+    ports:
+      - "8000:8000"
+    depends_on:
+      - redis
+
+  # Sage 计算引擎
+  sage-worker:
+    build:
+      context: ..
+      dockerfile: ./sage-engine/Dockerfile.sage
+    container_name: sage_worker
+    volumes:
+      - ..:/workspaces/backend  
+    depends_on:
+      - redis

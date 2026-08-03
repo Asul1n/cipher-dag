@@ -88,11 +88,13 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useBasicParamsForm } from '@/composables/useBasicParamsForm'
+import { useNodeStore } from '@/stores/useNodeStore'
 import { ElMessage } from 'element-plus'
 
 // 核心：解构所有变量，确保模板可见
 const { formRef, local, rules, syncToStore, onReset, fillExample, store } = useBasicParamsForm()
 const saving = ref(false)
+const nodeStore = useNodeStore()
 
 // 引用 projectStore 里的 config 字段进行实时预览
 const prettyParams = computed(() => JSON.stringify(store.config, null, 2))
@@ -102,8 +104,22 @@ async function handleSave() {
   try {
     await formRef.value.validate()
     saving.value = true
+
     syncToStore() // 同步至 Pinia
-    ElMessage.success('CONFIGURATION_APPLIED')
+    
+    // 计算新的分支位宽
+    const newBitwidth = Math.floor(local.blockSize / local.branchNum)
+    
+    // 级联更新所有现有节点
+    if (!isNaN(newBitwidth) && newBitwidth > 0) {
+      nodeStore.updateAllNodesBitwidth(newBitwidth)
+      
+      // 4. (关键) 如果你使用了 X6，需要通知 X6 实例同步 data
+      // 如果你的 useX6Graph.ts 已经监听了 nodeStore 的变化则不需要
+      // 否则需要手动遍历 graph.getNodes().forEach(n => n.setData(...))
+    }
+
+    ElMessage.success('CONFIGURATION_APPLIED & NODES_UPDATED')
   } catch (error) {
     console.error('Validate error:', error)
   } finally {

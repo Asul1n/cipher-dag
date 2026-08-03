@@ -1,30 +1,41 @@
-// 定义所有节点拥有的属性池
-export interface NodeProps {
-    name?: string;                  // 变量名，节点名
-    bitwidth?: number;              // 位宽（通用）
-    value?: string | number;        // 常量值 (ConstantNode)
-    mode?: 'input' | 'output';      // 输入/输出模式（PlainVarNode)
-    direction?: 'left' | 'right';   // 位移方向（RotateNode）
-    offset?: number;                // 位移量（RotateNode）
+// node-props.ts
+
+/**
+ * 业务属性池：存储在 X6 Node 的 data 字段中
+ */
+export interface NodeBusinessProps {
+    name?: string;                  // 变量名/节点名
+    bitwidth?: number;              // 位宽
+    value?: string | number;        // 常量值
+    mode?: 'input' | 'output';      // 输入/输出模式
+    direction?: 'left' | 'right';   // 旋转方向
+    offset?: number;                // 偏移量
 }
 
-
-// VueFlow 节点的数据载体 (Data 字段)
-export interface WorkflowNodeData {
-    label: string;          // 显示文本
-    type: string;           // 对应组件类型
-    props: NodeProps;       // 业务属性
-    icon?: string;          // 节点图标
-    ports?: {               // 端口配置
-        inputs?: string[];
-        outputs?: string[];
-    };
+/** 端口定义结构 */
+export interface NodePortsConfig {
+    inputs: string[];
+    outputs: string[];
 }
 
-// 完整的节点接口
+/** 注册表项：结合了业务、展示和结构配置 */
+export interface NodeRegistryItem {
+    type: string;
+    shape: string;
+    label: string;
+    category: 'input' | 'key' | 'linear' | 'nonlinear' | 'constant';
+    icon?: string;
+    vueRender: any;
+    ports: NodePortsConfig;      // 显式保留端口定义
+    defaultData: NodeBusinessProps; // 初始业务数据
+}
+
+/** Store 节点快照结构 */
 export interface WorkflowNode {
     id: string;
     type: string;
-    position: { x: number; y: number };
-    data: WorkflowNodeData;
+    shape: string;
+    x: number,
+    y: number,
+    data: NodeBusinessProps; // 扁平化数据
 }

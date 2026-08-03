@@ -85,36 +85,39 @@ function expandSpec(spec: PortSpec, props?: Record<string, any>, seenAliases = n
  * 根据节点类型和实时属性生成完整的端口配置
  */
 export function generatePorts(node: any): PortConfig {
-    const type = node.data.type
+    const type = (node.data?.type || node.type || '').replace('cipher-', '').toLowerCase();
 
-    if (type == 'plain-var') {
-        const mode = node.data.props?.mode || 'output';
+    // 1. 处理变量和常量 (数据源/汇)
+    if (['plain-var', 'key-var', 'constant'].includes(type)) {
+        const mode = node.data?.props?.mode || node.data?.mode;
+        if (mode === 'input' || type === 'key-var' || type === 'constant') {
+            return { inputs: [], outputs: ['out'] };
+        }
+        return { inputs: ['in'], outputs: [] };
+    }
 
+    // 2. 处理算子节点 (XOR, ADD, SUB, etc.)
+    // 优先从 node.data.ports 取，如果没有，根据类型给定标准端口
+    const dataPorts = node.data?.ports;
+    
+    if (['xor', 'add', 'sub'].includes(type)) {
         return {
-            inputs: mode === 'input' ? ["output"] : [],
-            outputs: mode === 'output' ? ["input"] : [],
+            inputs: dataPorts?.inputs?.length ? dataPorts.inputs : ['in-l', 'in-r'],
+            outputs: dataPorts?.outputs?.length ? dataPorts.outputs : ['out']
         };
     }
 
-    if (type === "key-var" || type === "constant") {
-        // keyVar 和 constant: 始终只作为输出节点（数据源）
+    if (type === 'sbox' || type === 'rotate') {
         return {
-            inputs: [],
-            outputs: ["output"],
+            inputs: dataPorts?.inputs?.length ? dataPorts.inputs : ['in'],
+            outputs: dataPorts?.outputs?.length ? dataPorts.outputs : ['out']
         };
     }
-
-    const inputs  = node.data.ports?.inputs || []
-    const outputs = node.data.ports?.outputs || []
-
-    // ---- 遵循统一规范：input1 / output3 等 ----
-    const makeIn = (i: number) => `input${i + 1}`
-    const makeOut = (i: number) => `output${i + 1}`
 
     return {
-        inputs: inputs.map((_: any, i: number) => makeIn(i)),
-        outputs: outputs.map((_: any, i: number) => makeOut(i)),
-    }
+        inputs: dataPorts?.inputs || [],
+        outputs: dataPorts?.outputs || []
+    };
 }
 
 /**
@@ -129,28 +132,32 @@ export function resolvePortName(
     rawHandle: string | null | undefined,
     portMap: PortConfig,
     isSource: boolean
-): string {
-    const oldPorts = isSource ? node.data.ports.outputs : node.data.ports.inputs
-    const newPorts = isSource ? portMap.outputs : portMap.inputs
+): string | undefined {
+    // 统一类型判断名称
+    const type = node.data.type || node.type;
+    const isVariable = ['plain-var', 'key-var', 'constant'].includes(type);
 
-    if (node.type === "plainVar" || node.type === "keyVar" || node.type === "constant") {
-        // 由于上面 generatePorts 确保了只有一个端口，直接返回它
+    if (isVariable) {
         const ports = isSource ? portMap.outputs : portMap.inputs;
-        return ports.length === 1 ? ports[0] : undefined; 
+        return ports[0]; // 变量节点通常只有一个有效端口
     }
 
-    // 无 handle → 如果单端口则直给
-    if (!rawHandle) return newPorts.length === 1 ? newPorts[0] : undefined
+    // 获取原始定义的端口列表用于查找索引
+    const originalPorts = isSource ? (node.data.ports?.outputs || []) : (node.data.ports?.inputs || []);
+    const targetPorts = isSource ? portMap.outputs : portMap.inputs;
 
-    // 旧端口名直接匹配
-    let idx = oldPorts.indexOf(rawHandle)
-    if (idx !== -1) return newPorts[idx]
+    if (!rawHandle) return targetPorts[0];
 
-    // handle 前缀带 nodeId
-    const stripped = rawHandle.replace(new RegExp(`^${node.id}[-_.:]?`), "")
-    idx = oldPorts.indexOf(stripped)
-    if (idx !== -1) return newPorts[idx]
+    // 清洗 handle 字符串（移除可能的 nodeId 前缀）
+    const strippedHandle = rawHandle.replace(new RegExp(`^${node.id}[-_.:]?`), "");
 
-    // fallback
-    return newPorts.length === 1 ? newPorts[0] : undefined
+    // 查找索引并映射
+    const idx = originalPorts.indexOf(strippedHandle);
+    
+    // 如果找到了对应的索引，返回标准化后的名称 (input1, input2...)
+    if (idx !== -1 && targetPorts[idx]) {
+        return targetPorts[idx];
+    }
+
+    return targetPorts[0]; // Fallback
 }

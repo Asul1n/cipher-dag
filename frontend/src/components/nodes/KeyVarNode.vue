@@ -1,44 +1,56 @@
 <template>
-  <div class="key-var-node-compact">
-    <span class="math-text">{{ displayName }}</span>
-    <Handle type="source" :position="Position.Bottom" class="compact-handle pos-bottom" />
+  <div class="x6-key-node-wrapper">
+    <div class="inner-border">
+      <span class="math-text">{{ displayName }}</span>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Handle, Position } from '@vue-flow/core'
-import type { WorkflowNode } from '@/types/node-props'
+import { useNodeData } from '@/hooks/useNodeData';
+import type { Node } from '@antv/x6'
 
-const props = defineProps<WorkflowNode>()
-const displayName = computed(() => props.data.props?.name || 'K')
+const props = defineProps<{ node: Node }>()
+
+const nodeData = useNodeData(props.node)
+const displayName = computed(() => nodeData.value?.name || 'K')
 </script>
 
 <style lang="scss" scoped>
-.key-var-node-compact {
-  min-width: 28px;
-  height: 24px;
-  background: #f8fafc;
-  border: 1.2px double #1e293b; // 双线边框增加严谨感
+.x6-key-node-wrapper {
+  width: 100%;
+  height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0 6px;
+  padding: 2px; // 为内边框留出间距
+  box-sizing: border-box;
+  background: transparent;
+  pointer-events: none;
+}
 
-  .math-text {
-    font-family: "Times New Roman", serif;
-    font-style: italic;
-    font-weight: bold;
-    font-size: 15px;
-  }
+.inner-border {
+  width: 100%;
+  height: 100%;
+  border: 1px solid #1e293b; // 这是第二道线
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+}
 
-  :deep(.compact-handle) {
-    width: 5px !important;
-    height: 5px !important;
-    background: #ffffff !important;
-    border: 1px solid #94a3b8 !important;
-    border-radius: 50% !important;
-    bottom: 2px !important;
-  }
+.math-text {
+  font-family: "Times New Roman", serif;
+  font-style: italic;
+  font-weight: bold;
+  font-size: 14px;
+  color: #1e293b;
+}
+
+/* 选中时双线同时变色 */
+:deep(.x6-node-selected) {
+  .inner-border { border-color: #2563eb; }
+  .math-text { color: #2563eb; }
 }
 </style>

@@ -1,58 +1,32 @@
 <template>
-  <div class="var-node-compact" :class="mode">
+  <div class="x6-var-content">
     <span class="math-text">{{ name }}</span>
-    <Handle :type="handleConfig.type" :position="handleConfig.pos" class="compact-handle" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Handle, Position } from '@vue-flow/core'
-import type { WorkflowNode } from '@/types/node-props'
+import { useNodeData } from '@/hooks/useNodeData';
+import type { Node } from '@antv/x6'
 
-const props = defineProps<WorkflowNode>()
+const props = defineProps<{ node: Node }>()
 
-const name = computed(() => props.data.props.name || 'X')
-const mode = computed(() => props.data.props.mode || 'output')
-
-const handleConfig = computed(() => ({
-  type: (mode.value === 'input' ? 'target' : 'source') as any,
-  pos: mode.value === 'input' ? Position.Top : Position.Bottom
-}))
+const nodeData = useNodeData(props.node)
+const name = computed(() => nodeData.value?.name || 'X')
 </script>
 
-<style lang="scss" scoped>
-.var-node-compact {
-  position: relative; // 确保 Handle 相对于节点定位
-  min-width: 24px;
-  height: 24px;
+<style scoped>
+.x6-var-content {
+  width: 100%;
+  height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1.2px solid #1e293b;
-  background: #fff;
-  padding: 0 6px;
-
-  &.input { border-style: dashed; }
-
-  .math-text {
-    font-family: "Times New Roman", serif;
-    font-style: italic;
-    font-weight: bold;
-    font-size: 15px;
-    color: #1e293b;
-  }
-
-  :deep(.compact-handle) {
-    width: 6px !important; // 稍微增大一点方便连线
-    height: 6px !important;
-    background: #ffffff !important;
-    border: 1px solid #94a3b8 !important;
-    border-radius: 50% !important;
-    left: 50% !important;
-    transform: translateX(-50%) !important; // 水平绝对居中
-    top: v-bind('mode === "input" ? "-3px" : "auto"'); 
-    bottom: v-bind('mode === "output" ? "-3px" : "auto"');
-  }
+}
+.math-text {
+  font-family: "Times New Roman", serif;
+  font-style: italic;
+  font-weight: bold;
+  font-size: 14px;
 }
 </style>

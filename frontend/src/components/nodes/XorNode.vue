@@ -1,90 +1,28 @@
 <template>
-  <div class="xor-node-compact">
-    <div class="xor-symbol">
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-        <circle 
-          cx="12" cy="12" r="10" 
-          :stroke="colors.stroke" 
-          :stroke-width="vars.lineWidth" 
-          fill="transparent" 
-        />
-        <path 
-          d="M6 12H18M12 6V18" 
-          :stroke="colors.stroke" 
-          :stroke-width="vars.lineWidth" 
-        />
-      </svg>
-    </div>
-
-    <Handle type="target" :position="Position.Top" id="in-l" class="compact-handle pos-120-left" />
-    <Handle type="target" :position="Position.Top" id="in-r" class="compact-handle pos-120-right" />
-    <Handle type="source" :position="Position.Bottom" id="out" class="compact-handle pos-bottom" />
+  <div class="x6-node-content">
+    <svg viewBox="0 0 24 24" class="node-svg">
+      <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.5" fill="none" />
+      <path d="M7 12H17M12 7V17" stroke="currentColor" stroke-width="1.5" />
+    </svg>
   </div>
 </template>
 
 <script setup lang="ts">
-import { Handle, Position } from '@vue-flow/core'
-
-const vars = { lineWidth: 1.2 }
-const colors = { stroke: '#1e293b' }
+import type { Node } from '@antv/x6'
+defineProps<{ node: Node }>()
 </script>
 
-<style lang="scss" scoped>
-.xor-node-compact {
-  width: 24px;
-  height: 24px;
+<style scoped>
+.x6-node-content {
+  width: 100%;
+  height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  position: relative;
-
-  &:hover {
-    .xor-symbol svg {
-      circle, path { stroke: #2563eb; }
-    }
-  }
+  color: #1e293b; /* 统一颜色控制 */
 }
-
-.xor-symbol {
-  line-height: 0;
-}
-
-/* 极简 Handle 样式复用 */
-:deep(.compact-handle) {
-  width: 5px !important;
-  height: 5px !important;
-  background: #ffffff !important;
-  border: 1px solid #94a3b8 !important;
-  border-radius: 50% !important;
-  min-width: 0;
-  min-height: 0;
-  z-index: 10;
-  transition: all 0.1s;
-
-  &:hover {
-    background: #2563eb !important;
-    border-color: #2563eb !important;
-    transform: scale(1.2) translate(-50%, -50%);
-  }
-
-  /* 核心改动：利用百分比定位模拟 120 度分布 */
-  
-  /* 左上点：对应 120度 间隔中的一环 */
-  &.pos-120-left {
-    top: 13% !important;  /* 约 3px */
-    left: 13% !important; /* 约 3px */
-  }
-
-  /* 右上点：对称分布 */
-  &.pos-120-right {
-    top: 13% !important;
-    left: 87% !important;
-  }
-
-  /* 底部输出点：保持正中，距离圆心与上方一致 */
-  &.pos-bottom {
-    bottom: 2px !important; 
-    left: 50% !important;
-  }
+.node-svg {
+  width: 80%; /* 留出一点内边距，防止贴边 */
+  height: 80%;
 }
 </style>

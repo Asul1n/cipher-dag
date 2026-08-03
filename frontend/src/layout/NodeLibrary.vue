@@ -19,7 +19,7 @@
             v-for="item in items"
             :key="item.type"
             :item="item"
-            @select="onAdd(item)"
+            @dragstart="onDragStart"
           />
         </div>
       </el-collapse-item>
@@ -29,18 +29,15 @@
 
 <script setup lang="ts">
 import { ref, computed, defineComponent, h, type PropType } from 'vue'
-import { nodeRegistry, type NodeRegistryItem } from '@/config/nodeRegistry' //
+import { nodeRegistry} from '@/config/nodeRegistry' 
+import type { NodeRegistryItem } from "@/types/node-props";
 import { useNodeStore } from '@/stores/useNodeStore' //
-import { nanoid } from 'nanoid'
-import type { WorkflowNode } from '@/types/node-props' //
 
 const store = useNodeStore() //
 const activePanels = ref<string>('input')
 
 /**
  * NodeItem 渲染条目
- * --------------------------------------------------------
- * 已经过优化，直接从 NodeRegistryItem 的 data 中读取 label 和 icon
  */
 const NodeItem = defineComponent({
   name: 'NodeItem',
@@ -50,43 +47,25 @@ const NodeItem = defineComponent({
       required: true
     }
   },
-  emits: ['select'],
+  emits: ['select', 'dragstart'],
   setup(props, { emit }) {
     const handleClick = () => emit('select', props.item)
+    const handleDragStart = (e: DragEvent) => emit('dragstart', e, props.item)
+
     return () =>
-      h('div', { class: 'lib-item', onClick: handleClick }, [
-        // 优先读取 data 内的图标配置
-        props.item.data.icon ? h('img', { src: props.item.data.icon, class: 'icon' }) : null,
+      h('div', { 
+        class: 'lib-item', 
+        draggable: 'true',       // 1. 开启原生拖拽
+        onDragstart: handleDragStart, // 2. 绑定开始拖拽事件
+        onClick: handleClick 
+      }, [
+        props.item.icon ? h('img', { src: props.item.icon, class: 'icon' }) : null,
         h('div', { class: 'info' }, [
-          h('span', { class: 'label' }, props.item.data.label), // 使用 data 里的 label
-          props.item.desc ? h('span', { class: 'desc' }, props.item.desc) : null
+          h('span', { class: 'label' }, props.item.label),
         ])
       ])
   }
 })
-
-/**
- * 实例化节点并添加到 Store
- * --------------------------------------------------------
- * 核心：直接使用配置表中的 data 模板进行深拷贝，确保初始 ports 和 props 完整
- */
-function onAdd(cfg: NodeRegistryItem) {
-  const id = nanoid()
-  
-  // 1. 深拷贝 data 对象，切断引用，防止多个节点共享同一份 props
-  const instanceData = JSON.parse(JSON.stringify(cfg.data))
-
-  // 2. 构造符合 WorkflowNode 接口的完整对象
-  const newNode: WorkflowNode = {
-    id,
-    type: cfg.type,                     // 对应注册类型
-    vueRender: cfg.vueRender,           // 必须传递，用于 nodeComponentMap 查找组件
-    position: { x: 100, y: 100 },       // 默认初始位置
-    data: instanceData                  // 包含 label, icon, props, ports
-  }
-
-  store.addNode(newNode) //
-}
 
 /**
  * 自动分类逻辑
@@ -103,7 +82,7 @@ const categorized = computed(() => {
   }
   
   nodeRegistry.forEach(item => {
-    if (result[item.category]) {
+    if (item.category && result[item.category]) {
       result[item.category].push(item)
     }
   })
@@ -121,6 +100,14 @@ const getCategoryTitle = (cat: string) => {
     constant: '常量组件'
   }
   return titles[cat] || cat
+}
+
+const onDragStart = (e: DragEvent, item: NodeRegistryItem) => {
+  if (e.dataTransfer) {
+    // 设置拖拽的数据类型，这必须和 useCanvasInteraction 里的 getData('type') 一致
+    e.dataTransfer.setData('type', item.type)
+    e.dataTransfer.effectAllowed = 'move'
+  }
 }
 </script>
 

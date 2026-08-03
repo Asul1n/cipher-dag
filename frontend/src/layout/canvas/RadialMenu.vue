@@ -51,7 +51,8 @@ const menuConfigs = {
     { label: 'NEW_FLOW', icon: Plus, action: 'new' },
     { label: 'SNAPSHOT', icon: Camera, action: 'snapshot' },
     { label: 'SETTINGS', icon: Setting, action: 'config' },
-    { label: 'EXPORT', icon: Download, action: 'export-json' }
+    { label: 'EXPORT_GRAPH', icon: Download, action: 'export-graph' },
+    { label: 'EXPORT_ANF', icon: Download, action: 'export-anf' }
   ]
 }
 

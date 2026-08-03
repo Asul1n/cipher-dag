@@ -1,64 +1,69 @@
 <template>
   <div class="editor-main-container">
+
+    <div 
+      :id="canvasId" 
+      class="canvas-wrapper" 
+      @drop="handleDropToCanvas" 
+      @dragover.prevent
+    ></div>
+
+    <transition name="el-zoom-in-top">
+      <div v-if="analysisResult" class="floating-analysis-panel">
+        <AnfResultPanel :data="analysisResult" @close="analysisResult = null" />
+      </div>
+    </transition>
     
-    <div class="canvas-wrapper" @drop="handleDrop" @dragover="onDragOver">
-      <VueFlow
-        class="flow"
-        :node-types="nodeTypeMap"
-        v-model:nodes="nodeStore.nodes"
-        v-model:edges="edgeStore.edges"
-        v-model:selected-nodes="selectedNodeIds"
-        v-model:selected-edges="selectedEdgeIds"
-        @nodes-change="onNodesChange"
-        @connect="onConnect"
-        @node-click="onNodeClick"
-        @node-context-menu="onNodeContextMenu"
-        @edge-context-menu="onEdgeContextMenu"
-        @pane-context-menu="onPaneContextMenu"
-        @pane-click="handlePaneClick"
-      >
-        <Background />
-      </VueFlow>
-
-      <RadialMenu 
-        :visible="menuState.visible"
-        :position="menuState.position"
-        :type="menuState.target?.type || 'canvas'"
-        @close="closeMenu"
-        @action="handleRadialAction"
-      />
-    </div>
-
+    <RadialMenu 
+      :visible="menuState.visible"
+      :position="menuState.position"
+      :type="menuState.target?.type || 'canvas'"
+      @close="closeMenu"
+      @action="handleMenuAction" 
+    />
+    
     <aside class="property-sidebar">
       <PropertyPanel />
     </aside>
   </div>
 </template>
 
+<script lang="ts">
+export default {
+  name: 'FlowCanvas' 
+}
+</script>
+
 <script setup lang="ts">
-import { VueFlow, Handle, Position } from '@vue-flow/core'
-import { Background } from '@vue-flow/background'
-import { nodeComponentMap } from '@/config/nodeComponentMap' 
-import { useCanvasLogic } from '@/composables/useCanvasLogic'
-import { useRadialMenu } from '@/composables/useRadialMenu'
 import PropertyPanel from './PropertyPanel.vue'
 import RadialMenu from './RadialMenu.vue'
+import { useRadialMenu } from '@/composables/useRadialMenu'
+import { onMounted } from 'vue'
+import { useX6Graph } from '@/hooks/useX6Graph'
+import { useCanvasInteraction } from '@/hooks/useCanvasInteraction'
+import AnfResultPanel from '@/components/algebric/AnfResultPanel.vue'
+import { useAnfAnalysis } from '@/composables/useAnfAnalysis'
 
-const nodeTypeMap = nodeComponentMap
+const { analysisResult } = useAnfAnalysis() // 共享分析状态
 
-const {
-  nodeStore, edgeStore,
-  selectedNodeIds, selectedEdgeIds,
-  onDragOver, handleDrop, onNodeClick, onNodesChange, onConnect,
-  handlePaneClick,
-  getHandlePos
-} = useCanvasLogic()
 
+const canvasId = 'cipher-x6-canvas'
+// 底层 Hook：负责 X6 实例化与数据同步
+const { graph, initGraph } = useX6Graph(canvasId)
+
+// 逻辑提取 Hook：负责交互与业务逻辑
 const { 
-  menuState, 
-  onEdgeContextMenu, onNodeContextMenu, onPaneContextMenu, closeMenu,
-  handleRadialAction, 
-} = useRadialMenu()
+  menuState, closeMenu, 
+  setupContextMenu, setupKeyboard, 
+  handleMenuAction, handleDropToCanvas 
+} = useCanvasInteraction(graph)
+
+
+onMounted(() => {
+  initGraph() // 1. 初始化 X6
+  setupContextMenu() // 2. 注入右键逻辑
+  setupKeyboard() // 3. 注入快捷键逻辑
+})
 </script>
 
 <style lang="scss"scoped>

@@ -1,0 +1,27 @@
+{
+    "name": "SageMath-Analysis-Env",
+    "dockerComposeFile": [
+        "../infrastructure/docker-compose.yml" 
+    ],
+    "service": "sage-worker", // 对应 compose 里的计算服务名
+    "workspaceFolder": "/workspaces/backend", // 容器内的代码目录
+    "customizations": {
+        "vscode": {
+            "extensions": [
+                "ms-python.python",      // Python 核心插件
+                "ms-python.vscode-pylance", // 类型检查
+                "njpwerner.autodocstring",  // 自动文档
+                "tamasfe.even-better-toml"  // 配置支持
+            ],
+            "settings": {
+                // 指向容器内 SageMath 的 Python 解释器
+                "python.defaultInterpreterPath": "/usr/bin/sage-python",
+                "python.analysis.extraPaths": [
+                    "/usr/lib/python3/dist-packages",
+                    "/app/sage-engine"
+                ]
+            }
+        }
+    },
+    "remoteUser": "sage" // 以镜像中预设的 sage 用户运行
+}

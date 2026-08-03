@@ -1,18 +1,21 @@
 import type { GraphSnapshot } from "@/stores/useSnapshotStore";
-import type { WorkflowNode, NodeProps } from "@/types/node-props"
+import type { WorkflowNode, NodeBusinessProps } from "@/types/node-props"
 import type { AlgorithmConfig } from "@/types/project";
 import type { PortConfig } from "@/config/nodePortSchema";
 import { computed } from "vue"
+import { ElMessage } from "element-plus";
 import { useNodeStore } from "@/stores/useNodeStore"
 import { useEdgeStore } from "@/stores/useEdgeStore"
+import { useX6Graph } from '@/hooks/useX6Graph'
 import { useProjectStore } from "@/stores/useProjectStore";
+import { useAnalysisStore } from "@/stores/useAnalysisStore";
 import { generatePorts, resolvePortName } from "@/composables/portResolver"
 
 // 导出节点的基本结构
 export interface ExportNode extends Omit<WorkflowNode, 'data'> {
     name: string;      
     ports: PortConfig; 
-    props?: NodeProps; 
+    props?: NodeBusinessProps
 }
 
 // 导出边结构
@@ -42,6 +45,8 @@ export function useExportGraph() {
     const nodeStore = useNodeStore()
     const edgeStore = useEdgeStore()
     const projectStore = useProjectStore()
+    const analysisStore = useAnalysisStore()
+    const { graph } = useX6Graph()
 
     /* 每个节点的端口配置 */
     const nodePortMap = computed<Record<string, PortConfig>>(() => {
@@ -52,76 +57,232 @@ export function useExportGraph() {
         return map
     })
 
-    const nodeNameMap = computed<Record<string, string>>(() => {
-        const map: Record<string, string> = {}
-        const typeCount: Record<string, number> = {}
+    // const nodeNameMap = computed(() => {
+    //     const map: Record<string, string> = {};
+    //     // 获取当前画布上所有的节点实例
+    //     const x6Graph = graph.value 
+    //     if (!x6Graph) return map
 
+    //     const allNodes = x6Graph.getNodes()
+        
+    //     allNodes.forEach(node => {
+    //         const data = node.getData();
+    //         // 1. 优先取用户在面板改的名字 (data.name)
+    //         // 2. 其次取节点初始化的名字 (node.name - 如果你有定义)
+    //         // 3. 最后保底用 ID
+    //         map[node.id] = data.name || node.id;
+    //     });
+    //     return map;
+    // });
+
+    const nodeNameMap = computed(() => {
+        const map: Record<string, string> = {};
+        // 直接遍历响应式的 Pinia Store，而不是非响应式的 X6 实例列表
         nodeStore.nodes.forEach(node => {
-            const props = node.data.props;
-            // 如果是变量节点且用户定义了 name，优先使用
-            if ((node.type === "plain-var" || node.type === "key-var") && props.name) {
-                map[node.id] = props.name;
-            } else {
-                // 普通节点按类型大写 + 编号 (例如 SBOX1, XOR1)
-                const base = node.type.toUpperCase();
-                typeCount[base] = (typeCount[base] || 0) + 1;
-                map[node.id] = `${base}${typeCount[base]}`;
-            }
-        })
-        return map
-    })
+            // 优先取 props.name（PropertyPanel里绑定的位置），其次取 data.name
+            map[node.id] = node.data?.props?.name || node.data?.name || node.id;
+        });
+        return map;
+    });
 
-    function exportGraph() {
-        const nodes: ExportNode[] = nodeStore.nodes.map(n => {
-            // 1. 获取业务名称和端口配置（确保它们不为 undefined）
-            const nodeName = nodeNameMap.value[n.id] ?? `NODE_${n.id.slice(0, 6)}`;
-            const nodePorts = nodePortMap.value[n.id] ?? { inputs: [], outputs: [] };
+    function exportAnfGraph(graph: any) {
+        if (!graph) return { nodes: [], variables: [] };
 
-            // 2. 提取业务属性 (Props)
-            const p = n.data.props;
-            const cleanProps: NodeProps = {};
+        // 1. 获取 ID 到 实时名称 的映射
+        // 注意：确保你的 nodeNameMap 逻辑是读取 node.getData().name
+        const names = nodeNameMap.value;
+        
+        // 2. 直接从 graph 获取当前所有节点（确保数据是最新的）
+        const activeNodes = graph.getNodes();
+        const finalNodes = activeNodes.map((x6Node: any) => {
+            const id = x6Node.id;
+            const data = x6Node.getData() || {}; // 获取实时修改后的 data
             
-            // 仅根据类型提取必要的属性，避免把 Vue Flow 的内部 data 存入 props
-            if (n.type === 'plainVar' || n.type === 'keyVar') {
-                cleanProps.bitwidth = p.bitwidth;
-                cleanProps.mode = p.mode;
-            } else if (n.type === 'rotate') {
-                cleanProps.direction = p.direction;
-                cleanProps.offset = p.offset;
-                cleanProps.bitwidth = p.bitwidth;
-            } else if (n.type === 'constant') {
-                cleanProps.value = p.value;
-                cleanProps.bitwidth = p.bitwidth;
-            }
+            // 获取输入连线，直接从 graph 查，不依赖 edgeStore 提高准确性
+            const incomingEdges = graph.getIncomingEdges(x6Node) || [];
+            
+            const inputIds = incomingEdges.map((edge: any) => {
+                // 直接取源节点的 ID，确保唯一性
+                return edge.getSourceCellId(); 
+            });
 
+            // 构造传给后端的节点对象
             return {
-                id: n.id,
-                type: n.type,
-                name: nodeName,
-                position: { 
-                    x: Math.round(n.position.x), // 取整，让 JSON 更美观
-                    y: Math.round(n.position.y) 
+                id: String(id),
+                name: String(data.name || names[id] || id),
+                // 确保 type 不带 cipher- 前缀，且是小写字符串
+                type: String(x6Node.shape.replace('cipher-', '')).toLowerCase(),
+                props: {
+                    // 1. 基础属性保底
+                    mode: String(data.mode || 'input'),
+                    value: String(data.value || '0'),
+                    bitwidth: Number(data.bitwidth || 8),
+                    // 2. 混入其他 data 属性，但排除掉可能干扰后端的 undefined
+                    ...Object.fromEntries(
+                        Object.entries(data).filter(([_, v]) => v !== undefined)
+                    )
                 },
-                ports: nodePorts,
-                props: Object.keys(cleanProps).length > 0 ? cleanProps : undefined
-            } as ExportNode;
+                inputNames: inputIds
+            };
         });
 
-        // 这里的 buildEdges 逻辑使用 nodeNameMap.value
-        const { exportEdges } = buildEdgesInternal();
+        // 3. 提取变量：这是后端 SymPy 建立符号表的基础
+        const variables = finalNodes
+            .filter(n => 
+                (n.type === 'plain-var' || n.type === 'key-var') && 
+                n.props.mode === 'input'
+            )
+            .map(n => n.name);
+
+        console.log("🚀 ANF 导出载荷 (ID 模式):", { 
+            nodes: finalNodes, 
+            variables: Array.from(new Set(variables)) 
+        });
 
         return {
-            basicParams: projectStore.exportConfig,
-            // mode: uiStore.selectedMode,
-            // modeParams: uiStore.modeParams,
+            nodes: finalNodes,
+            variables: Array.from(new Set(variables)) // 去重
+        };
+    }
+
+    function exportGraph() {
+        const x6Graph = graph.value;
+        if (!x6Graph) return null;
+
+        const names = nodeNameMap.value;
+        const allPorts = nodePortMap.value;
+        const activeNodes = x6Graph.getNodes();
+
+        // // --- 1. 数量与类型约束检查 ---
+        // const expectedBranch = projectStore.config.branchNum;
+
+        // // 辅助函数：深度提取 mode 和 type
+        // const getNodeMode = (node: any) => {
+        //     const data = node.getData() || {};
+        //     // 优先级：props.mode > 根目录 mode
+        //     return data.props?.mode || data.mode;
+        // };
+
+        // const isPlainVar = (node: any) => {
+        //     // 兼容多种 shape 命名格式
+        //     const shape = node.shape || '';
+        //     return shape.includes('plain-var');
+        // };
+
+        // // 过滤输入节点
+        // const inputNodes = activeNodes.filter(n => {
+        //     return isPlainVar(n) && getNodeMode(n) === 'input';
+        // });
+
+        // // 过滤输出节点
+        // const outputNodes = activeNodes.filter(n => {
+        //     return isPlainVar(n) && getNodeMode(n) === 'output';
+        // });
+
+        // // 调试日志：看看到底哪个环节断了
+        // console.log('期望分支数:', expectedBranch);
+        // console.log('识别到的 Input 节点数:', inputNodes.length);
+        // console.log('识别到的 Output 节点数:', outputNodes.length);
+
+        // if (inputNodes.length !== expectedBranch || outputNodes.length !== expectedBranch) {
+        //     ElMessage.error({
+        //         message: `轮函数结构校验失败：需 ${expectedBranch}路输入/${expectedBranch}路输出。当前识别到：输入 ${inputNodes.length}，输出 ${outputNodes.length}。`,
+        //         duration: 5000
+        //     });
+        //     return null; 
+        // }
+
+
+        // --- 2. 名称与 ID 映射准备 ---
+        // 强制从最新的 nodeStore 获取名称，确保 PropertyPanel 的修改已同步
+        const nameSet = new Set<string>();
+        let hasDuplicate = false;
+
+        nodeStore.nodes.forEach(n => {
+            const finalName = n.data?.name || n.id;
+            if (nameSet.has(finalName)) {
+                hasDuplicate = true;
+            }
+            nameSet.add(finalName);
+            names[n.id] = finalName;
+        });
+
+        if (hasDuplicate) {
+            ElMessage.warning("检测到重名组件，这可能导致后端解析冲突，请确保每个组件名称唯一。");
+            // 如果想强制禁止重名导出，可以在这里 return null;
+        }
+
+
+        // 1. 导出节点列表：转换为后端理解的算子结构
+        const nodes = activeNodes.map(x6Node => {
+            const id = x6Node.id;
+            const data = x6Node.getData() || {};
+            const type = x6Node.shape.replace('cipher-', '').toLowerCase();
+            
+            return {
+                id: id,
+                name: names[x6Node.id], // 使用用户自定义名称
+                type: type,
+                ports: allPorts[id] || { inputs: [], outputs: [] },
+                // 业务属性：差分分析的核心参数
+                props: {
+                    bitwidth: Number(data.bitwidth || 8),
+                    // 针对不同节点类型的特定参数
+                    ...(type === 'rotate' && { 
+                        offset: Number(data.offset || 0), 
+                        direction: data.direction 
+                    }),
+                    ...(type === 'constant' && { value: data.value }),
+                    ...(type === 'sbox' && { sbox_content: data.sbox_content }), // 如果有S盒数据
+                    // ...data // 其他混入属性
+                }
+            };
+        });
+
+        // 2. 导出边列表：建立逻辑连接
+        const edges = x6Graph.getEdges().map(edge => {
+            const sourceId = edge.getSourceCellId();
+            const targetId = edge.getTargetCellId();
+            
+            // 获取端口信息，用于区分多输入算子（如减法或非对称运算）
+            const sourceHandle = edge.getSourcePortId();
+            const targetHandle = edge.getTargetPortId();
+
+            return {
+                source: names[sourceId],
+                source_port: sourceHandle, 
+                target: names[targetId],
+                target_port: targetHandle
+            };
+        });
+
+        const config = projectStore.exportConfig;
+
+        return {
+            // 对应后端的 basicParams 字段
+            basicParams: {
+                algorithmName: config.algorithmName,
+                blockSize: config.blockSize,
+                branchNum: config.branchNum,
+                roundNum: config.roundNum,
+                note: config.note || '',
+                roundFunction: "Generated from graph"
+            },
+
+            // 对应后端的 roundFunction 字段
             roundFunction: {
                 nodes,
-                edges: exportEdges
+                edges
             },
-            // isLastRoundDifferent: analysisStore.isLastRoundDifferent,
-            // lastRoundFunction: analysisStore.isLastRoundDifferent 
-            //     ? analysisStore.lastRoundSnapshot 
-            //     : null
+
+            isLastRoundDifferent: false,
+
+            mode: 'auto',
+            modeParams: {
+                fixed: analysisStore.fixedParams,
+                auto: analysisStore.autoParams,
+                constraint: analysisStore.constraintParams
+            },
         };
     }
 
@@ -148,5 +309,5 @@ export function useExportGraph() {
         return { exportEdges };
     }
 
-    return { exportGraph, nodePortMap, nodeNameMap };
+    return { exportGraph, exportAnfGraph, nodePortMap, nodeNameMap };
 }

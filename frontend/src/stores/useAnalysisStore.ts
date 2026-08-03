@@ -22,7 +22,10 @@ export const useAnalysisStore = defineStore('analysisStore', {
             searchDirection: 'both',
             hammingWeight: 4,
             diffType: 'diff'
-        }
+        },
+
+        lastResult: null as any | null, 
+        isAnalyzing: false as boolean,
     }),
 
     persist: true,
@@ -35,6 +38,14 @@ export const useAnalysisStore = defineStore('analysisStore', {
     },
 
     actions: {
+        setResult(data: any) {
+            this.lastResult = data;
+        },
+
+        clearResult() {
+            this.lastResult = null;
+        },
+
         async submitTask(mode: 'auto' | 'fixed' | 'constraint') {
             // 在 Option Store 中，通过 this 访问 state
             const paramsMap = {

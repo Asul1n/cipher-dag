@@ -1,48 +1,44 @@
 <template>
-  <div class="const-node-compact">
+  <div class="x6-const-container">
     <span class="const-val">0x{{ displayValue }}</span>
-    <Handle type="source" :position="Position.Bottom" class="compact-handle pos-bottom" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Handle, Position } from '@vue-flow/core'
-import type { WorkflowNode } from '@/types/node-props'
+import { useNodeData } from '@/hooks/useNodeData';
+import type { Node } from '@antv/x6'
 
-const props = defineProps<WorkflowNode>()
+const props = defineProps<{ node: Node }>()
 
-// 将 value 改名为 displayValue 避免与原生属性冲突，并确保导出
-const displayValue = computed(() => props.data.props.value ?? 'C')
+const nodeData = useNodeData(props.node)
+const displayValue = computed(() => nodeData.value?.value || '00')
 </script>
 
-<style lang="scss" scoped>
-.const-node-compact {
-  padding: 2px 6px;
-  background: #f1f5f9;
-  border: 1px solid #cbd5e1;
-  border-radius: 2px;
+<style scoped>
+.x6-const-container {
+  width: 100%;
+  height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 32px;
-  height: 20px;
+  /* 确保不遮挡 X6 渲染的背景色 */
+  background: transparent; 
+  pointer-events: none;
+}
 
-  .const-val {
-    font-family: 'Source Code Pro', monospace;
-    font-size: 11px;
-    font-weight: 600;
-    color: #475569;
-    line-height: 1;
-  }
+.const-val {
+  font-family: 'Source Code Pro', 'Cascadia Code', monospace;
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
+  line-height: 1;
+  /* 禁止文字选中干扰拖拽 */
+  user-select: none;
+}
 
-  :deep(.compact-handle) {
-    width: 5px !important;
-    height: 5px !important;
-    background: #ffffff !important;
-    border: 1px solid #94a3b8 !important;
-    border-radius: 50% !important;
-    bottom: 2px !important;
-  }
+/* 当节点被选中时，文字颜色稍微加深 */
+:deep(.x6-node-selected) .const-val {
+  color: #1e293b;
 }
 </style>

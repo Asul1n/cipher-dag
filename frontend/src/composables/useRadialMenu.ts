@@ -14,7 +14,7 @@ export function useRadialMenu() {
     const projectStore = useProjectStore()
     const nodeStore = useNodeStore()
     const edgeStore = useEdgeStore()
-    const { exportGraph } = useExportGraph()
+    const { exportGraph, exportAnfGraph } = useExportGraph()
 
     // 1. 事件拦截逻辑：将 VueFlow 的事件数据转发给 Pinia Store
     const menuHandlers = {
@@ -56,28 +56,32 @@ export function useRadialMenu() {
                 }
                 menuStore.hideMenu()
                 break
-            case 'export-json': 
-                handleExportDebug()
+            case 'export-graph': 
+                handleExport(exportGraph, 'STANDARD_GRAPH')
+                break
+            case 'export-anf': 
+                // 注意：ANF 导出需要传入当前 graph 实例以获取最新数据
+                handleExport(() => exportAnfGraph(graph.value), 'ANF_GRAPH')
                 break
             default:
                 menuStore.hideMenu()
         }
     }
 
-    const handleExportDebug = () => {
+    // 抽离统一的导出打印逻辑
+    const handleExport = (exportFn: () => any, label: string) => {
         try {
-            console.log('SYSTEM_ACTION: GENERATING_EXPORT_DATA...')
-            const graphData = exportGraph() // 调用导出函数
+            console.log(`SYSTEM_ACTION: GENERATING_${label}_DATA...`)
+            const data = exportFn()
             
-            // 将结果漂亮地打印到控制台
-            console.log('--- EXPORTED GRAPH JSON ---')
-            console.log(JSON.stringify(graphData, null, 2))
+            console.log(`--- ${label} JSON ---`)
+            console.log(JSON.stringify(data, null, 2))
             console.log('---------------------------')
             
-            ElMessage.success('图数据已成功导出至控制台 (F12 查看)')
+            ElMessage.success(`${label} 数据已成功导出至控制台`)
         } catch (error) {
-            console.error('EXPORT_FAILED:', error)
-            ElMessage.error('导出失败，请检查控制台错误日志')
+            console.error(`${label}_FAILED:`, error)
+            ElMessage.error('导出失败，请检查控制台')
         } finally {
             menuStore.hideMenu()
         }

@@ -1,1 +1,57 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from config.middlewar import register_cors
+from api.main_router import api_router
+
+app = FastAPI(title="CryptoPlatform Analysis API")
+
+# 1. 注册跨域中间件，解决前端 Axios 报错
+register_cors(app)
+
+# 2. 挂载路由
+# 挂载子路由
+app.include_router(
+    api_router,
+    prefix="/analyze",  # 访问路径变为 /api/v1/crypto/analyze
+    tags=["Cryptography"]     # 在 Swagger UI 中会自动分组显示
+)
+
+# 如果你以后有很多路由，建议使用 FastAPI 的 APIRouter
+@app.get("/")
+async def root():
+    return {"message": "Crypto Analysis Backend is running"}
+
+@app.get("/health")
+def health_check():
+    """健康检查 + STP 可用性验证"""
+    import shutil
+    stp_exists = shutil.which("stp") is not None
+    return {
+        "status": "ok",
+        "stp_available": stp_exists,
+        "stp_path": shutil.which("stp")
+    }
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request, exc):
+    # 这会打印出具体的错误字段，比如 "body -> nodes -> 0 -> inputNames"
+    print(f"参数校验失败: {exc.errors()}")
+    return JSONResponse(
+        status_code=400,
+        content={"detail": exc.errors(), "body": exc.body},
+    )
+
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    # 仅针对分析接口记录
+    if "/analyze/algebric" in request.url.path:
+        body = await request.body()
+        print(f"DEBUG: 接收到的原始 Body: {body.decode()}")
+    response = await call_next(request)
+    return response
+
+if __name__ == "__main__":
+    import uvicorn
+    # 启动服务器：监听 8000 端口
+    uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True)

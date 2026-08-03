@@ -1,104 +1,187 @@
+// src/styles/property_panel.scss
+
 .property-panel-container {
-  padding: 16px;
-  background-color: #fcfcfc;
-  border-left: 1px solid #e0e0e0;
+  padding: 0;
+  background-color: #f8f9fa;
+  border-left: 1px solid #d1d5db;
   height: 100%;
-  font-family: 'JetBrains Mono', monospace;
-  overflow-y: auto;
+  font-family: 'JetBrains Mono', 'Inter', monospace;
+  display: flex;
+  flex-direction: column;
 }
 
+/* 统一头部样式 */
 .panel-header {
-  margin-bottom: 20px;
-  padding-bottom: 10px;
-  border-bottom: 2px solid #000;
+  background: #1a1a1a;
+  color: #ffffff;
+  padding: 12px 16px;
   display: flex;
   justify-content: space-between;
   align-items: center;
-}
+  box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+  flex-shrink: 0;
 
-.node-type-tag {
-  font-weight: bold;
-  font-size: 13px;
-  background: #000;
-  color: #fff;
-  padding: 2px 8px;
-}
-
-/* 快照管理面板特有样式 */
-.snapshot-manager {
-  .manager-actions {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin-bottom: 24px;
-  }
-
-  .section-title {
+  .title {
     font-size: 11px;
-    font-weight: 800;
-    color: #666;
-    margin-bottom: 12px;
-    border-bottom: 1px solid #eee;
-    padding-bottom: 4px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
   }
 
-  .snapshot-list {
+  .header-left {
     display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .snap-item {
-    background: #fff;
-    border: 1px solid #ddd;
-    padding: 10px;
-    display: flex;
-    justify-content: space-between;
     align-items: center;
-    cursor: pointer;
-    transition: all 0.2s;
+    gap: 10px;
 
-    &:hover {
-      border-color: #2563eb;
-      background: #f8faff;
+    .node-type-tag {
+      background: #2563eb;
+      color: white;
+      padding: 2px 6px;
+      font-size: 10px;
+      font-weight: bold;
     }
 
-    .snap-info {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      
-      .snap-name {
-        font-size: 12px;
-        font-weight: bold;
-        color: #1a1a1a;
-      }
-      .snap-time {
-        font-size: 10px;
-        color: #999;
-      }
-    }
-
-    .snap-ctrl {
-      display: flex;
-      gap: 4px;
+    .node-id {
+      color: #9ca3af;
+      font-size: 10px;
     }
   }
 }
 
-.full-width {
-  width: 100%;
+/* --- 节点属性表单美化 --- */
+.node-properties {
+  padding: 16px;
+  overflow-y: auto;
+
+  .custom-form {
+    :deep(.el-form-item) {
+      margin-bottom: 20px;
+      border-left: 2px solid #e5e7eb;
+      padding-left: 12px;
+      transition: border-color 0.2s;
+
+      &:hover {
+        border-left-color: #2563eb;
+      }
+
+      .el-form-item__label {
+        font-size: 11px;
+        font-weight: 700;
+        color: #4b5563;
+        text-transform: uppercase;
+        padding-bottom: 4px;
+        line-height: 1;
+      }
+    }
+
+    :deep(.el-input__inner),
+    :deep(.el-input-number__wrapper) {
+      border-radius: 0; // 强制直角
+      background-color: #ffffff;
+      font-family: 'JetBrains Mono';
+    }
+
+    .full-width {
+      width: 100%;
+    }
+  }
 }
 
-.snapshot-btn {
-  background: #000 !important;
-  border: none;
-  font-weight: bold;
+/* --- 快照管理器布局 --- */
+.snapshot-manager {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+
+  .global-actions {
+    padding: 16px;
+    background: #ffffff;
+    border-bottom: 1px solid #e5e7eb;
+
+    .action-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+  }
+
+  .list-section {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px;
+    background: #f3f4f6;
+
+    .section-label {
+      font-size: 10px;
+      color: #6b7280;
+      font-weight: 700;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      text-transform: uppercase;
+      &::after {
+        content: "";
+        flex: 1;
+        height: 1px;
+        background: #e5e7eb;
+      }
+    }
+  }
 }
 
-:deep(.el-form-item__label) {
-  font-weight: bold;
-  font-size: 11px;
-  color: #444;
-  margin-bottom: 4px !important;
+/* 快照条目 */
+.snapshot-item {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-left: 4px solid #9ca3af;
+  margin-bottom: 8px;
+  padding: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  cursor: pointer;
+
+  &:hover {
+    border-color: #2563eb;
+    border-left-color: #2563eb;
+    transform: translateX(4px);
+  }
+
+  .info {
+    .name {
+      font-size: 13px;
+      font-weight: 700;
+      color: #111827;
+      display: block;
+    }
+    .time {
+      font-size: 10px;
+      color: #9ca3af;
+    }
+  }
+
+  .actions {
+    display: flex;
+    gap: 4px;
+    opacity: 0.4;
+    &:hover { opacity: 1; }
+  }
+}
+
+/* 按钮通用工业风 */
+.industrial-btn {
+  border-radius: 0 !important;
+  font-weight: 700 !important;
+  text-transform: uppercase;
+  font-size: 11px !important;
+}
+
+.empty-tip {
+  padding: 40px 20px;
+  color: #9ca3af;
+  text-align: center;
+  font-size: 12px;
 }

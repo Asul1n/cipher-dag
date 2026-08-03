@@ -54,8 +54,8 @@ export function useBasicParamsForm() {
         
         // 遍历所有节点，同步位宽
         nodeStore.nodes.forEach(node => {
-            if ('bitwidth' in node.data.props) {
-                nodeStore.updateNodeProps(node.id, { bitwidth: newBitwidth });
+            if (node.data && 'bitwidth' in node.data) {
+                nodeStore.updateNodeData(node.id, { bitwidth: newBitwidth });
             }
         });
     }

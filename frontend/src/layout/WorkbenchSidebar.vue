@@ -70,7 +70,9 @@
     <main class="main-content">
       <router-view v-slot="{ Component }">
         <transition name="page-fade" mode="out-in">
-          <component :is="Component" />
+          <keep-alive :include="['FlowCanvas']">
+            <component :is="Component" />
+          </keep-alive>
         </transition>
       </router-view>
     </main>
@@ -85,16 +87,58 @@ import {
   Cpu, DataAnalysis, CircleCheckFilled 
 } from '@element-plus/icons-vue'
 import NodeLibrary from '@/layout/NodeLibrary.vue'
-import { useCanvasLogic } from '@/composables/useCanvasLogic'
+import { useNodeStore } from '@/stores/useNodeStore'
+import { useEdgeStore } from '@/stores/useEdgeStore'
+import { useExportGraph } from '@/composables/useExportGraph'
+import { useAnalysisStore } from '@/stores/useAnalysisStore'
+import { useX6Graph } from '@/hooks/useX6Graph' // 确保能获取到全局 graph 实例
+import { useAnfAnalysis } from '@/composables/useAnfAnalysis'
+import { useDiffAnalysisService } from '@/api/analyze/diff'
+import { ElMessageBox, ElMessage } from 'element-plus'
 
 const route = useRoute()
-const isEditorRoute = computed(() => route.path.includes('/editor'))
-const { isAnalyzing, nodeStore, edgeStore } = useCanvasLogic()
+const nodeStore = useNodeStore()
+const edgeStore = useEdgeStore()
+const analysisStore = useAnalysisStore()
+const { startDifferentialAnalysis } = useDiffAnalysisService()
+const { exportAnfGraph, exportGraph } = useExportGraph()
 
-const handleRun = () => { console.log('Executing analysis...') }
-const handleClear = () => {
-  nodeStore.$reset()
-  edgeStore.clearEdges()
+// 2. 获取画布实例以执行物理清空
+const { graph } = useX6Graph() 
+
+const isEditorRoute = computed(() => route.path.includes('/editor'))
+
+const { runAnalysis, isAnalyzing } = useAnfAnalysis()
+
+const handleRun = async () => {
+  const result = await startDifferentialAnalysis('auto')
+  if (result) {
+    // 将结果存入 store，自动弹出分析面板
+    analysisStore.setResult(result) 
+  }
+}
+
+const handleClear = async () => {
+  try {
+    await ElMessageBox.confirm('确定要清空当前所有工作流吗？此操作不可撤销。', '实验室警告', {
+      confirmButtonText: '确定复位',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+
+    // A. 清空 X6 画布
+    if (graph.value) {
+      graph.value.clearCells()
+    }
+
+    // B. 清空 Store 数据
+    nodeStore.clearNodes()
+    edgeStore.clearEdges()
+    
+    ElMessage.success('画布已重置')
+  } catch {
+    // 用户取消操作
+  }
 }
 </script>
 
