@@ -133,6 +133,11 @@
             <span class="btn-icon">▶</span>
             <span>执行扫描</span>
           </button>
+
+          <button class="btn-constraint" @click="onConstraintConfig">
+            <span class="btn-icon">⚙</span>
+            <span>约束配置</span>
+          </button>
         </div>
       </div>
 
@@ -178,18 +183,29 @@
         </div>
       </div>
     </div>
+
+    <!-- 约束管理面板 -->
+    <ConstraintManager />
   </div>
 </template>
 
 <script setup lang="ts">
+import { Setting } from '@element-plus/icons-vue'
 import { useAnalysisStore } from '@/stores/useAnalysisStore'
+import { useConstraintStore } from '@/stores/useConstraintStore'
+import ConstraintManager from '@/components/constraints/ConstraintManager.vue'
 import { ElMessage } from 'element-plus'
 
 const store = useAnalysisStore()
+const constraintStore = useConstraintStore()
 
 async function handleStart() {
   await store.submitTask('auto')
   ElMessage({ message: '已提交', type: 'success' })
+}
+
+function onConstraintConfig() {
+  constraintStore.isManagerVisible = true
 }
 </script>
 
@@ -553,9 +569,11 @@ $success: #22c55e;
 .action-bar {
   margin-top: auto;
   padding-top: 32px;
+  display: flex;
+  gap: 12px;
 
   .btn-execute {
-    width: 100%;
+    flex: 1;
     height: 52px;
     background: $accent;
     border: none;
@@ -576,6 +594,32 @@ $success: #22c55e;
 
     .btn-icon {
       font-size: 10px;
+    }
+  }
+
+  .btn-constraint {
+    height: 52px;
+    background: $gray-700;
+    border: 1px solid $gray-600;
+    color: $gray-200;
+    font-size: 13px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    transition: all 0.15s;
+    padding: 0 24px;
+
+    &:hover {
+      background: $gray-600;
+      border-color: $gray-500;
+    }
+
+    .btn-icon {
+      font-size: 14px;
     }
   }
 }
