@@ -6,6 +6,7 @@ MILP 约束构建器
 
 import pulp
 import math
+import re
 from typing import List, Dict, Any, Set, Optional
 from loguru import logger
 from .base import ConstraintBuilder, ConstraintResult
@@ -592,3 +593,119 @@ class MilpConstraintBuilder(ConstraintBuilder):
         )
 
         self.weight_vars.append(w_var)
+
+    # ------------------------------------------------------------------ #
+    #  约束注入
+    # ------------------------------------------------------------------ #
+
+    def apply_constraints(self, constraints: List[Dict]) -> None:
+        """
+        应用用户约束到 MILP 模型
+
+        Args:
+            constraints: 约束列表
+        """
+        if not constraints:
+            return
+
+        logger.info(f"开始应用 {len(constraints)} 条用户约束到 MILP 模型")
+
+        applied_count = 0
+
+        for constraint in constraints:
+            # 检查约束是否启用
+            if not constraint.get('enabled', True):
+                logger.debug(f"跳过禁用的约束: {constraint.get('id')}")
+                continue
+
+            # 解析目标变量
+            var_name = self._resolve_constraint_var(constraint)
+            if not var_name:
+                logger.warning(f"无法解析约束目标: {constraint.get('targetId')}")
+                continue
+
+            # 获取约束的比特宽度
+            width = constraint.get('width', self.default_width)
+
+            # 确保变量已声明
+            self.declare_variable(var_name, width)
+
+            # 应用比特级约束
+            bits = constraint.get('bits', [])
+            for bit in bits:
+                bit_value = bit.get('value')
+
+                # 只对非自由比特添加约束
+                if bit_value != 'free' and bit_value in (0, 1):
+                    pos = bit.get('position')
+
+                    # 获取比特变量
+                    bit_var = self.get_bit_variable(var_name, pos)
+
+                    if bit_var:
+                        # 添加 MILP 约束: bit_var == bit_value
+                        self._constraint_idx += 1
+                        self.problem += (
+                            bit_var == bit_value,
+                            f"constraint_{var_name}_bit{pos}_{self._constraint_idx}"
+                        )
+                        applied_count += 1
+
+                        logger.debug(f"MILP 约束: {var_name}_{pos} = {bit_value}")
+
+        logger.info(f"用户约束应用到 MILP 完成，共应用 {applied_count} 个比特约束")
+
+    def _resolve_constraint_var(self, constraint: Dict) -> str:
+        """
+        解析约束目标变量名
+
+        Args:
+            constraint: 约束对象
+
+        Returns:
+            变量名（如 "input1_r1", "output2_r3", "v_xor_node123_r2"）
+        """
+        target_id = constraint.get('targetId', '')
+        round_idx = constraint.get('round', 1)
+
+        # 根据目标类型生成变量名
+        target_type = constraint.get('targetType')
+
+        if target_type == 'input':
+            # 输入变量: input{idx}_r{round}
+            node_idx = self._get_node_index(target_id)
+            return f"input{node_idx}_r{round_idx}"
+
+        elif target_type == 'output':
+            # 输出变量: output{idx}_r{round}
+            node_idx = self._get_node_index(target_id)
+            return f"output{node_idx}_r{round_idx}"
+
+        else:
+            # 中间节点: v_{sanitized_id}_r{round}
+            # 将节点 ID 中的特殊字符替换为下划线
+            sanitized_id = target_id.replace('-', '_').replace('.', '_')
+            return f"v_{sanitized_id}_r{round_idx}"
+
+    def _get_node_index(self, node_id: str) -> int:
+        """
+        获取节点索引号
+
+        从节点 ID 中提取数字索引，例如：
+        - "input-1" -> 1
+        - "output-2" -> 2
+        - "xor-node-123" -> 123
+
+        Args:
+            node_id: 节点 ID
+
+        Returns:
+            索引号，如果未找到数字则返回 1
+        """
+        # 使用正则表达式提取数字
+        match = re.search(r'(\d+)', node_id)
+        if match:
+            return int(match.group(1))
+
+        # 如果未找到数字，返回默认值 1
+        return 1
