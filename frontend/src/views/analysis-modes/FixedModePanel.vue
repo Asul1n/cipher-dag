@@ -1,40 +1,29 @@
 <template>
-  <div class="analysis-sub-page">
-    <div class="content-layout">
-      <section class="config-col">
-        <h3 class="section-title">SCENARIO_CONFIG</h3>
-        <el-form label-position="top" class="academic-form">
-          <el-form-item label="ANALYSIS_TYPE">
+  <AnalysisLayout>
+    <!-- 配置内容 -->
+    <template #config>
+      <ConfigCard title="基础配置" cardId="fixed-basic-config">
+        <el-form label-position="top" class="config-form">
+          <el-form-item label="分析类型">
             <el-select v-model="store.fixedParams.analysisType" class="full-width">
-              <el-option label="DIFFERENTIAL_ANALYSIS" value="diff" />
-              <el-option label="LINEAR_ANALYSIS" value="linear" />
+              <el-option label="差分分析" value="diff" />
+              <el-option label="线性分析" value="linear" />
             </el-select>
           </el-form-item>
 
-          <div class="grid-pair">
-            <el-form-item label="INPUT_DIFF (HEX)">
+          <div class="form-row">
+            <el-form-item label="输入差分 (HEX)">
               <el-input v-model="store.fixedParams.inputDiff" placeholder="0x0001" />
             </el-form-item>
-            <el-form-item label="OUTPUT_DIFF (HEX)">
+            <el-form-item label="输出差分 (HEX)">
               <el-input v-model="store.fixedParams.outputDiff" placeholder="0x1000" />
             </el-form-item>
           </div>
-
-          <div class="action-footer">
-            <el-button class="run-btn" @click="store.submitTask('fixed')">
-              EXECUTE_SEARCH_TASK
-            </el-button>
-            <el-button class="constraint-btn" @click="onConstraintConfig">
-              <el-icon><Setting /></el-icon>
-              高级约束配置
-            </el-button>
-          </div>
         </el-form>
-      </section>
+      </ConfigCard>
 
-      <section class="doc-col">
-        <h3 class="section-title">METHODOLOGY</h3>
-        <div class="doc-content">
+      <ConfigCard title="方法论说明" cardId="fixed-methodology" :defaultCollapsed="true">
+        <div class="methodology-content">
           <p>固定场景挖掘用于验证特定输入输出路径的传播概率。</p>
           <div class="formula-box">
             $$ Pr[\Delta IN \to \Delta OUT] = \sum_{path} \prod p_i $$
@@ -44,91 +33,145 @@
             <li>计算引擎会自动识别活跃 S 盒。</li>
           </ul>
         </div>
-      </section>
+      </ConfigCard>
 
-      <section class="preview-col">
-        <h3 class="section-title">LIVE_PARAMS</h3>
+      <ConfigCard title="实时参数预览" cardId="fixed-params-preview" :defaultCollapsed="true">
         <div class="terminal-box">
           <pre>{{ JSON.stringify(store.fixedParams, null, 2) }}</pre>
         </div>
-      </section>
-    </div>
+      </ConfigCard>
+    </template>
 
-    <!-- 约束管理面板 -->
-    <ConstraintManager />
-  </div>
+    <!-- 底部操作按钮 -->
+    <template #footer>
+      <el-button class="run-btn" @click="store.submitTask('fixed')">
+        执行搜索任务
+      </el-button>
+      <el-button class="constraint-btn" @click="onConstraintConfig">
+        <el-icon><Setting /></el-icon>
+        高级约束配置
+      </el-button>
+    </template>
+  </AnalysisLayout>
+
+  <!-- 约束管理面板 -->
+  <ConstraintManager />
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
 import { Setting } from '@element-plus/icons-vue'
 import { useAnalysisStore } from '@/stores/useAnalysisStore'
 import { useConstraintStore } from '@/stores/useConstraintStore'
+import AnalysisLayout from '@/components/analysis/AnalysisLayout.vue'
+import ConfigCard from '@/components/analysis/ConfigCard.vue'
 import ConstraintManager from '@/components/constraints/ConstraintManager.vue'
 
 const store = useAnalysisStore()
 const constraintStore = useConstraintStore()
-const activePathTab = ref('search')
 
 function onConstraintConfig() {
   constraintStore.isManagerVisible = true
 }
 </script>
 
-
 <style lang="scss" scoped>
-.analysis-sub-page { padding: 40px; }
+.config-form {
+  :deep(.el-form-item) {
+    margin-bottom: 18px;
+  }
 
-.content-layout {
+  :deep(.el-form-item__label) {
+    font-size: 13px;
+    font-weight: 600;
+    color: #475569;
+  }
+}
+
+.full-width {
+  width: 100%;
+}
+
+.form-row {
   display: grid;
-  grid-template-columns: 1fr 300px 280px;
-  gap: 40px;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
 }
 
-.section-title {
-  font-size: 13px; font-weight: 800; margin-bottom: 25px;
-  border-bottom: 1px solid #e2e8f0; padding-bottom: 10px;
-  display: flex; align-items: center;
-  &::before { content: "::"; color: #2563eb; margin-right: 8px; }
+.methodology-content {
+  font-size: 13px;
+  color: #475569;
+  line-height: 1.6;
+
+  p {
+    margin-bottom: 12px;
+  }
 }
 
-.grid-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+.formula-box {
+  background: #f8fafc;
+  padding: 16px;
+  margin: 12px 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  text-align: center;
+}
 
-.doc-col {
-  background: #f8fafc; padding: 20px; border: 1px dashed #cbd5e1;
-  .doc-content { font-size: 12px; color: #475569; line-height: 1.6; }
-  .formula-box { background: #fff; padding: 15px; margin: 15px 0; border: 1px solid #e2e8f0; text-align: center; }
-  .doc-notes { padding-left: 15px; margin-top: 15px; li { margin-bottom: 8px; } }
+.doc-notes {
+  padding-left: 20px;
+  margin-top: 12px;
+
+  li {
+    margin-bottom: 8px;
+  }
 }
 
 .terminal-box {
-  background: #0f172a; padding: 15px; border-radius: 4px;
-  pre { margin: 0; color: #38bdf8; font-size: 11px; font-family: 'JetBrains Mono'; }
+  background: #0f172a;
+  padding: 16px;
+  border-radius: 4px;
+
+  pre {
+    margin: 0;
+    color: #38bdf8;
+    font-size: 12px;
+    font-family: 'JetBrains Mono', 'Courier New', monospace;
+  }
 }
 
 .run-btn {
   flex: 1;
-  height: 45px;
+  height: 48px;
   background: #1a1a1a;
   color: #fff;
   border: none;
-  font-weight: 800;
-  border-radius: 0;
-  &:hover { background: #2563eb; }
+  font-weight: 700;
+  font-size: 14px;
+  border-radius: 6px;
+  transition: all 0.2s ease;
+
+  &:hover {
+    background: #2563eb;
+    transform: translateY(-1px);
+  }
+
+  &:active {
+    transform: translateY(0);
+  }
 }
 
 .constraint-btn {
-  height: 45px;
+  height: 48px;
   background: #fff;
   color: #1a1a1a;
   border: 1px solid #e2e8f0;
   font-weight: 600;
-  border-radius: 0;
-  margin-left: 10px;
-  padding: 0 20px;
+  font-size: 14px;
+  border-radius: 6px;
+  padding: 0 24px;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  transition: all 0.2s ease;
 
   &:hover {
     background: #f8fafc;
@@ -137,8 +180,10 @@ function onConstraintConfig() {
   }
 }
 
-.action-footer {
-  display: flex;
-  gap: 0;
+// 响应式
+@media (max-width: 768px) {
+  .form-row {
+    grid-template-columns: 1fr;
+  }
 }
 </style>
