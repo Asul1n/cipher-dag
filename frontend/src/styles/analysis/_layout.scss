@@ -1,0 +1,191 @@
+// frontend/src/styles/analysis/_layout.scss
+
+@use 'variables' as *;
+
+// ========================================
+// 主布局容器
+// ========================================
+
+.analysis-mode-container {
+  display: grid;
+  grid-template-columns: 1fr $layout-sidebar-width;
+  grid-template-rows: $layout-tabs-height 1fr;
+  height: $layout-height;
+  background: $color-bg-content;
+  overflow: hidden;
+
+  // 侧边栏折叠状态
+  &.sidebar-collapsed {
+    grid-template-columns: 1fr $layout-sidebar-collapsed;
+  }
+}
+
+// ========================================
+// 顶部标签栏
+// ========================================
+
+.analysis-mode-tabs {
+  grid-column: 1 / -1;
+  background: $color-bg-tabs;
+  border-bottom: 1px solid $color-border-light;
+  display: flex;
+  align-items: center;
+  padding: 0 $spacing-xxl;
+
+  .tab-item {
+    padding: 0 $spacing-xxl;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    font-size: $font-size-md;
+    color: $color-text-secondary-dark;
+    cursor: pointer;
+    position: relative;
+    transition: color $transition-fast;
+
+    &:hover {
+      color: $color-text-primary-dark;
+    }
+
+    &.active {
+      color: $color-primary;
+      font-weight: $font-weight-semibold;
+
+      &::after {
+        content: '';
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        height: 2px;
+        background: $color-primary;
+      }
+    }
+  }
+}
+
+// ========================================
+// 左侧配置区
+// ========================================
+
+.analysis-mode-config {
+  background: $color-bg-content;
+  padding: $spacing-xl $spacing-xxl;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-lg;
+
+  .config-header {
+    font-size: $font-size-lg;
+    font-weight: $font-weight-semibold;
+    color: $color-text-primary-dark;
+    margin-bottom: $spacing-sm;
+  }
+}
+
+// ========================================
+// 右侧约束侧边栏
+// ========================================
+
+.analysis-mode-sidebar {
+  background: $color-bg-sidebar;
+  border-left: 1px solid $color-border-dark;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition: width $transition-base;
+
+  &.collapsed {
+    .sidebar-content {
+      display: none;
+    }
+
+    .sidebar-icon {
+      display: flex;
+    }
+  }
+
+  .sidebar-header {
+    padding: $spacing-lg;
+    border-bottom: 1px solid $color-border-dark;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+
+    .sidebar-title {
+      font-size: $font-size-md;
+      font-weight: $font-weight-semibold;
+      color: $color-text-primary-light;
+    }
+
+    .toggle-btn {
+      width: 32px;
+      height: 32px;
+      background: lighten($color-bg-sidebar, 10%);
+      border: none;
+      border-radius: 50%;
+      color: $color-text-primary-light;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background $transition-fast;
+
+      &:hover {
+        background: lighten($color-bg-sidebar, 15%);
+      }
+    }
+  }
+
+  .sidebar-content {
+    flex: 1;
+    overflow-y: auto;
+    padding: $spacing-lg;
+  }
+
+  .sidebar-icon {
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    padding-top: $spacing-lg;
+    gap: $spacing-md;
+  }
+}
+
+// ========================================
+// 底部操作栏
+// ========================================
+
+.analysis-mode-footer {
+  grid-column: 1 / 2;
+  background: $color-bg-tabs;
+  border-top: 1px solid $color-border-light;
+  padding: $spacing-md $spacing-xxl;
+  display: flex;
+  align-items: center;
+  gap: $spacing-md;
+
+  .execute-btn {
+    flex: 1;
+    height: 40px;
+    background: $color-primary;
+    border: none;
+    border-radius: $radius-md;
+    color: white;
+    font-size: $font-size-md;
+    font-weight: $font-weight-semibold;
+    cursor: pointer;
+    transition: background $transition-fast;
+
+    &:hover {
+      background: darken($color-primary, 10%);
+    }
+
+    &:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+  }
+}
