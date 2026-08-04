@@ -9,7 +9,7 @@ from services.analyzers.unified_diff_analyzer import UnifiedDiffAnalyzer
 from services.solvers.stp_solver import STPSolver
 from schemas.algrithm_model import CipherRequest
 from schemas.analysis_schema import AnalysisResponse, SearchConfig, SearchMode, UniversalAnalysisResponse, TaskStatus, AnalysisTaskType, AnalysisDomain, SolveStatus
-from typing import Optional
+from typing import Optional, List, Dict, Any
 from pydantic import BaseModel
 
 router = APIRouter()
@@ -39,16 +39,25 @@ async def analyze_differential(payload: dict = Body(...)):
         basic_params = payload.get('basicParams', {})
         round_function = payload.get('roundFunction', {})
 
+        # 提取约束数据（新增）
+        constraints = payload.get('constraints', [])
+
         logger.info(
             f"差分分析请求: algo={basic_params.get('algorithmName', 'Unknown')}, "
             f"rounds={basic_params.get('roundNum', 1)}, "
-            f"engine={target_engine}"
+            f"engine={target_engine}, "
+            f"constraints={len(constraints)}"  # 新增
         )
 
         # 根据引擎选择分析器
         if target_engine == 'milp':
             # 使用统一分析器（MILP 模式）
             analyzer = UnifiedDiffAnalyzer(payload, solver_config)
+
+            # 传递约束数据（新增）
+            if constraints:
+                analyzer.set_constraints(constraints)
+
             result = await asyncio.to_thread(analyzer.analyze)
 
             execution_time = time.time() - start_time
@@ -69,6 +78,11 @@ async def analyze_differential(payload: dict = Body(...)):
             cipher_request = CipherRequest(**payload)
 
             analyzer = StpDiffAnalyzer(cipher_request)
+
+            # 传递约束数据（新增）
+            if constraints:
+                analyzer.set_user_constraints(constraints)
+
             base_result = await asyncio.to_thread(analyzer.parse)
 
             if not base_result or not base_result.get("cvc"):
