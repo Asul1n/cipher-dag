@@ -30,6 +30,9 @@ class StpDiffAnalyzer(BaseGraphParser):
         self._declared_vars: Set[str] = set()
         self.stp_declarations: List[str] = []
 
+        # 新增：用户约束列表
+        self.user_constraints: List[Dict] = []
+
         self.config = CipherConfig(
             block_size=self.block_size,
             rounds=self.round_num,
@@ -55,8 +58,8 @@ class StpDiffAnalyzer(BaseGraphParser):
         # 构建变量池
         # 传入 super().__init__ 自动计算好的节点、邻接表和入度
         self.vm.build_variable_pool(
-            nodes=list(self.nodes.values()), 
-            adj=self.adj, 
+            nodes=list(self.nodes.values()),
+            adj=self.adj,
             in_degree=self.in_degree
         )
 
@@ -65,6 +68,108 @@ class StpDiffAnalyzer(BaseGraphParser):
     # ------------------------------------------------------------------ #
     #  轮次钩子
     # ------------------------------------------------------------------ #
+
+    def set_user_constraints(self, constraints: List[Dict]) -> None:
+        """
+        设置用户约束列表
+
+        Args:
+            constraints: 约束列表（从前端传来）
+        """
+        self.user_constraints = constraints
+        logger.info(f"接收到 {len(constraints)} 条用户约束")
+
+    def apply_constraints(self) -> None:
+        """
+        应用用户约束到 STP 模型
+        """
+        if not self.user_constraints:
+            return
+
+        logger.info(f"开始应用 {len(self.user_constraints)} 条用户约束")
+
+        for constraint in self.user_constraints:
+            if not constraint.get('enabled', True):
+                logger.info(f"跳过禁用的约束: {constraint.get('id')}")
+                continue
+
+            # 解析目标变量名
+            var_name = self._resolve_constraint_var(constraint)
+            if not var_name:
+                logger.warning(f"无法解析约束目标: {constraint.get('targetId')}")
+                continue
+
+            # 确保变量已声明
+            width = constraint.get('width', self.default_width)
+            self.ensure_declaration(var_name, width)
+
+            # 生成约束语句
+            constraint_stmts = self._build_constraint_statements(var_name, constraint)
+
+            # 添加到约束列表
+            for stmt in constraint_stmts:
+                self.backend.constraints.append(stmt)
+                logger.info(f"应用约束: {stmt}")
+
+        logger.info(f"用户约束应用完成")
+
+    def _resolve_constraint_var(self, constraint: Dict) -> Optional[str]:
+        """
+        根据约束目标解析变量名
+
+        Args:
+            constraint: 约束对象
+
+        Returns:
+            变量名（如 "input1_r1", "v_xor_node123_r2"）
+        """
+        target_type = constraint.get('targetType')
+        target_id = constraint.get('targetId')
+        round_idx = constraint.get('round')
+
+        # 使用现有的 get_var 方法
+        return self.get_var(target_id, round_idx)
+
+    def _build_constraint_statements(self, var_name: str, constraint: Dict) -> List[str]:
+        """
+        构建 STP ASSERT 语句
+
+        Args:
+            var_name: 变量名
+            constraint: 约束对象
+
+        Returns:
+            CVC ASSERT 语句列表
+        """
+        bits = constraint.get('bits', [])
+        width = constraint.get('width', self.default_width)
+
+        # 检查是否为完全固定值（无通配符）
+        is_full_fixed = all(b.get('value') != 'free' for b in bits)
+
+        if is_full_fixed:
+            # 完全固定：ASSERT(var = value)
+            # 从高位到低位构建二进制字符串
+            value_bits = []
+            for i in range(width - 1, -1, -1):
+                bit = next((b for b in bits if b.get('position') == i), None)
+                if bit and bit.get('value') != 'free':
+                    value_bits.append(str(bit['value']))
+                else:
+                    value_bits.append('0')  # 默认填充 0
+
+            value_bin = ''.join(value_bits)
+            return [f"ASSERT({var_name} = 0bin{value_bin});"]
+        else:
+            # 部分固定：逐比特约束
+            statements = []
+            for bit in bits:
+                if bit.get('value') != 'free':
+                    pos = bit.get('position')
+                    val = bit.get('value')
+                    # 生成比特提取和比较约束
+                    statements.append(f"ASSERT({var_name}[{pos}:{pos}] = 0bin{val});")
+            return statements
 
     def before_parse(self):
         self.backend.round_num = self.current_round
@@ -126,8 +231,11 @@ class StpDiffAnalyzer(BaseGraphParser):
     def after_parse(self, order):
         if self.current_round < self.round_num:
             return
-        
+
         try:
+            # 应用用户约束（新增）
+            self.apply_constraints()
+
             self._add_initial_non_zero_constraint()
 
             all_content = []
