@@ -7,6 +7,7 @@ from loguru import logger
 from core.backend_context import StpBackendContext
 from datetime import datetime
 import os
+import re
 
 class StpDiffAnalyzer(BaseGraphParser):
     def __init__(self, payload):
@@ -179,19 +180,50 @@ class StpDiffAnalyzer(BaseGraphParser):
             self._node_meta[nid] = meta
 
 
+    # def _build_io_index(self):
+    #     """根据图结构，给 plain-var 节点分配 input1/input2... output1/output2..."""
+    #     in_idx = 1
+    #     out_idx = 1
+    #     for nid in self.get_topological_order():
+    #         ntype = self._extract(self.nodes[nid], 'type', '')
+    #         if ntype == 'plain-var':
+    #             if self.in_degree.get(nid, 0) == 0:
+    #                 self._input_idx[nid] = in_idx
+    #                 in_idx += 1
+    #             elif len(self.adj.get(nid, [])) == 0:
+    #                 self._output_idx[nid] = out_idx
+    #                 out_idx += 1
+
     def _build_io_index(self):
-        """根据图结构，给 plain-var 节点分配 input1/input2... output1/output2..."""
-        in_idx = 1
-        out_idx = 1
-        for nid in self.get_topological_order():
-            ntype = self._extract(self.nodes[nid], 'type', '')
-            if ntype == 'plain-var':
-                if self.in_degree.get(nid, 0) == 0:
-                    self._input_idx[nid] = in_idx
-                    in_idx += 1
-                elif len(self.adj.get(nid, [])) == 0:
-                    self._output_idx[nid] = out_idx
-                    out_idx += 1
+        """分配 input/output 索引：优先按 name 中的数字排序，无数字则按拓扑序兜底"""
+        
+        def extract_sort_key(node_id: str) -> tuple:
+            """返回 (是否有数字, 数字值, 节点id)，用于稳定排序"""
+            name = self._extract(self.nodes.get(node_id), 'name', node_id)
+            m = re.search(r'(\d+)', name)
+            if m:
+                return (0, int(m.group(1)), node_id)  # 有数字的排前面
+            return (1, 0, node_id)  # 无数字的排后面
+        
+        # 收集 plain-var 并按角色分类
+        inputs = []
+        outputs = []
+        for nid in self.nodes:
+            if self._extract(self.nodes[nid], 'type', '') != 'plain-var':
+                continue
+            if self.in_degree.get(nid, 0) == 0:
+                inputs.append(nid)
+            elif len(self.adj.get(nid, [])) == 0:
+                outputs.append(nid)
+        
+        # 按 name 中的数字排序后分配索引
+        for idx, nid in enumerate(sorted(inputs, key=extract_sort_key), 1):
+            self._input_idx[nid] = idx
+            logger.info(f"input 索引: {nid}(name={self._extract(self.nodes[nid], 'name', '')}) → input{idx}")
+        
+        for idx, nid in enumerate(sorted(outputs, key=extract_sort_key), 1):
+            self._output_idx[nid] = idx
+            logger.info(f"output 索引: {nid}(name={self._extract(self.nodes[nid], 'name', '')}) → output{idx}")
 
     def get_var(self, node_id: str, round_idx: int) -> Optional[str]:
         """

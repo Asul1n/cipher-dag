@@ -1,25 +1,56 @@
+# -*- coding: utf-8 -*-
 import subprocess
 import os
 import re
 import tempfile
+import json
+from pathlib import Path
+from datetime import datetime
 from typing import Dict, Optional, Tuple, List
 from loguru import logger
 from schemas.analysis_schema import SearchConfig, SearchMode
 
+# 导入提取器
+from services.exporters.extractor import parse_stp_counterexample, extract_total_weight, log_differential_trail, parse_weight_value
+
 class STPSolver:
-    def __init__(self, binary_path: str = "stp", timeout: int = 60):
+    def __init__(self, binary_path: str = "stp", timeout: int = 120, save_results: bool = True):
         self.binary_path = binary_path
         self.timeout = timeout
+        self.save_results = save_results
 
-        # 匹配 STP counterexample 输出：ASSERT( var := 0bin0101... );
+        # 结果保存目录
+        self.results_dir = Path(__file__).parent.parent.parent / "generated_cvc"
+        self.results_dir.mkdir(exist_ok=True, parents=True)
+
+        # 匹配 STP counterexample 输出：ASSERT( var := value ); 或 ASSERT( var = value );
         # 兼容 0bin, 0hex, 0x 前缀
+        # 注意：STP 不同版本可能使用 = 或 :=
         self.res_pattern = re.compile(
-            r"ASSERT\(\s*([A-Za-z0-9_]+)\s*:=\s*(0(?:bin|hex|x)?[0-9A-Fa-f]+)\s*\);"
+            r"ASSERT\(\s*([A-Za-z0-9_]+)\s*[:=]?=\s*(0(?:bin|hex|x)?[0-9A-Fa-f]+)\s*\);"
         )
 
-    def solve(self, base_cvc: str, config: SearchConfig) -> List[Dict[str, str]]:
+    def solve(self, base_cvc: str, config: SearchConfig, algorithm_name: str = "Unknown", branch_num: int = 4, round_num: int = 1) -> List[Dict[str, str]]:
         """
         利用 match-case 实现的模式分发中心
+
+        Parameters
+        ----------
+        base_cvc : str
+            CVC 约束代码
+        config : SearchConfig
+            搜索配置
+        algorithm_name : str
+            算法名称（用于保存文件）
+        branch_num : int
+            分支数（用于提取结果）
+        round_num : int
+            轮数（用于提取结果）
+
+        Returns
+        -------
+        List[Dict[str, str]]
+            求解结果列表
         """
         mode = getattr(config, 'mode', None)
         params = getattr(config, 'params', {}) or {}
@@ -27,22 +58,35 @@ class STPSolver:
         if mode == SearchMode.SINGLE:
             logger.info("STP 模式: 单路径验证")
             status, model = self._call_stp(base_cvc)
-            return [model] if model else []
+            results = [model] if model else []
 
         elif mode == SearchMode.ALL_SAT:
             limit = int(params.get('limit', 10))
             logger.info(f"STP 模式: 全路径枚举, limit={limit}")
-            return self._run_all_sat(base_cvc, limit)
+            results = self._run_all_sat(base_cvc, limit)
 
         elif mode == SearchMode.OPTIMAL:
             max_w = int(params.get('max_weight', 128))
             step = int(params.get('step', 1))
             logger.info(f"STP 模式: 最优权重搜索, max_w={max_w}, step={step}")
-            return self._run_optimal_search(base_cvc, max_w, step)
+            results = self._run_optimal_search(base_cvc, max_w, step)
 
         else:
             logger.error(f"非法搜索模式: {mode}")
             return []
+
+        # 保存结果并提取分析
+        if self.save_results and results:
+            self._save_and_analyze_results(
+                results=results,
+                cvc_code=base_cvc,
+                algorithm_name=algorithm_name,
+                branch_num=branch_num,
+                round_num=round_num,
+                mode=mode.value
+            )
+
+        return results
 
     # ------------------------------------------------------------------ #
     #  原子调用
@@ -180,19 +224,19 @@ class STPSolver:
     def _build_input_blocking(model: Dict[str, str], input_vars: List[str]) -> str:
         """
         只阻断输入变量的当前赋值。
-        CVC 中逻辑与用 &（位与）或 AND（布尔），这里用 & 连接等式。
+        CVC 中逻辑与使用 AND 关键字，而不是 &（位与）。
         """
         terms = []
         for var in input_vars:
             if var in model:
                 val = model[var]
                 terms.append(f"({var} = {val})")
-        
+
         if not terms:
             return ""
-        
-        # STP 中多条件与：用 & 连接
-        combined = " & ".join(terms)
+
+        # STP/CVC 中逻辑与：使用 AND 关键字
+        combined = " AND ".join(terms)
         return f"ASSERT(NOT({combined}));"
 
     @staticmethod
@@ -201,7 +245,7 @@ class STPSolver:
         降级方案：阻断模型中所有变量（不推荐，搜索空间会被过度限制）。
         """
         terms = [f"({k} = {v})" for k, v in model.items()]
-        combined = " & ".join(terms)
+        combined = " AND ".join(terms)
         return f"ASSERT(NOT({combined}));"
 
     @staticmethod
@@ -215,5 +259,114 @@ class STPSolver:
         if query_idx == -1:
             # 如果没有 QUERY，直接追加
             return cvc + "\n" + stmt + "\nQUERY(FALSE);\nCOUNTEREXAMPLE;"
-        
+
         return cvc[:query_idx] + stmt + "\n" + cvc[query_idx:]
+
+    # ------------------------------------------------------------------ #
+    #  结果保存与分析
+    # ------------------------------------------------------------------ #
+
+    def _save_and_analyze_results(
+        self,
+        results: List[Dict[str, str]],
+        cvc_code: str,
+        algorithm_name: str,
+        branch_num: int,
+        round_num: int,
+        mode: str
+    ) -> None:
+        """
+        保存 STP 求解结果到文件，并提取分析信息输出到日志。
+
+        Parameters
+        ----------
+        results : List[Dict[str, str]]
+            STP 求解结果列表（可能包含多条路径）
+        cvc_code : str
+            原始 CVC 约束代码
+        algorithm_name : str
+            算法名称（用于文件命名）
+        branch_num : int
+            分支数
+        round_num : int
+            轮数
+        mode : str
+            求解模式（single/all_sat/optimal）
+        """
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        base_filename = f"{algorithm_name}_r{round_num}_{timestamp}"
+
+        # 1. 保存 CVC 约束文件
+        cvc_file = self.results_dir / f"{base_filename}.cvc"
+        cvc_file.write_text(cvc_code, encoding='utf-8')
+        logger.info(f"CVC 约束已保存: {cvc_file}")
+
+        # 2. 保存 STP 输出结果（JSON 格式）
+        json_file = self.results_dir / f"{base_filename}_result.json"
+        result_data = {
+            "algorithm": algorithm_name,
+            "rounds": round_num,
+            "branches": branch_num,
+            "mode": mode,
+            "timestamp": timestamp,
+            "solution_count": len(results),
+            "solutions": results
+        }
+        json_file.write_text(json.dumps(result_data, indent=2, ensure_ascii=False), encoding='utf-8')
+        logger.info(f"求解结果已保存: {json_file}")
+
+        # 3. 提取并输出每条路径的差分信息到日志
+        for idx, solution in enumerate(results, 1):
+            logger.info(f"\n{'='*60}")
+            logger.info(f"差分路径 #{idx} (模式: {mode})")
+            logger.info(f"{'='*60}")
+
+            # 将 solution 转换为 STP 输出格式（ASSERT 格式）
+            stp_output = self._format_solution_as_stp_output(solution)
+
+            # 使用 extractor 提取并输出日志
+            log_differential_trail(
+                source=stp_output,
+                algorithm_name=algorithm_name,
+                branch_num=branch_num,
+                round_num=round_num
+            )
+
+            # 提取概率（total_weight）
+            total_weight = extract_total_weight(stp_output)
+            if total_weight:
+                try:
+                    weight_int = parse_weight_value(total_weight)
+                    probability_bits = 64 - weight_int  # 假设 64 位分组密码
+                    logger.info(f"总权重: {total_weight} ({weight_int} 比特)")
+                    logger.info(f"差分概率: 2^{-probability_bits}")
+                except (ValueError, AttributeError) as e:
+                    logger.warning(f"无法解析权重值 '{total_weight}': {e}")
+            else:
+                logger.info("未找到权重信息")
+
+        logger.info(f"\n共找到 {len(results)} 条差分路径")
+
+    @staticmethod
+    def _format_solution_as_stp_output(solution: Dict[str, str]) -> str:
+        """
+        将 solution 字典格式化为 STP counterexample 输出格式。
+
+        Parameters
+        ----------
+        solution : Dict[str, str]
+            STP 求解结果 {var_name: value}
+
+        Returns
+        -------
+        str
+            STP 输出格式字符串
+        """
+        lines = []
+        for var_name, value in solution.items():
+            # 保持原始值格式（0hex, 0bin, 0x）
+            # STP counterexample 使用 := 而不是 =
+            lines.append(f"ASSERT( {var_name} := {value} );")
+
+        lines.append("Invalid.")
+        return "\n".join(lines)

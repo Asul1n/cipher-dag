@@ -19,7 +19,7 @@ class DifferentialAnalysisRequest(BaseModel):
     """差分分析请求（扩展版）"""
     basicParams: dict
     roundFunction: dict
-    mode: str = 'auto'
+    mode: str = 'single'  # 修正：使用有效的 SearchMode 值
     solverConfig: Optional[dict] = None
 
 
@@ -80,12 +80,35 @@ async def analyze_differential(payload: dict = Body(...)):
 
             # 提取搜索配置
             mode_str = payload.get('mode', 'single')
+
+            # 映射前端 mode 到后端 SearchMode
+            mode_mapping = {
+                'auto': 'all_sat',    # 自动搜索 -> 路径枚举
+                'fixed': 'single',    # 固定模式 -> 单解验证
+                'single': 'single',
+                'all_sat': 'all_sat',
+                'optimal': 'optimal'
+            }
+            mapped_mode = mode_mapping.get(mode_str, 'single')
+
             params = solver_config if solver_config else {}
 
-            solver = STPSolver()
-            config = SearchConfig(mode=SearchMode(mode_str), params=params)
+            # 提取算法参数用于保存结果
+            algorithm_name = basic_params.get('algorithmName', 'Unknown')
+            round_num = int(basic_params.get('roundNum', 1))
+            branch_num = int(basic_params.get('branchNum', 4))
 
-            solutions = await asyncio.to_thread(solver.solve, cvc_code, config)
+            solver = STPSolver()
+            config = SearchConfig(mode=SearchMode(mapped_mode), params=params)
+
+            solutions = await asyncio.to_thread(
+                solver.solve,
+                cvc_code,
+                config,
+                algorithm_name=algorithm_name,
+                branch_num=branch_num,
+                round_num=round_num
+            )
 
             solve_status = SolveStatus.SAT if solutions else SolveStatus.UNSAT
             execution_time = time.time() - start_time
