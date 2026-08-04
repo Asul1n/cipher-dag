@@ -1,0 +1,132 @@
+// frontend/src/styles/analysis/_responsive.scss
+
+@use 'variables' as *;
+
+// ========================================
+// 大屏幕（≥1400px）
+// ========================================
+
+@media (min-width: 1400px) {
+  .analysis-mode-container {
+    grid-template-columns: 1fr $layout-sidebar-width;
+  }
+
+  .analysis-mode-sidebar {
+    width: $layout-sidebar-width;
+  }
+}
+
+// ========================================
+// 中等屏幕（1000-1399px）
+// ========================================
+
+@media (min-width: 1000px) and (max-width: 1399px) {
+  .analysis-mode-container {
+    grid-template-columns: 1fr $layout-sidebar-collapsed;
+  }
+
+  .analysis-mode-sidebar {
+    width: $layout-sidebar-collapsed;
+
+    .sidebar-content {
+      display: none;
+    }
+
+    .sidebar-icon {
+      display: flex;
+    }
+  }
+
+  .analysis-mode-config {
+    padding: $spacing-lg $spacing-xl;
+  }
+}
+
+// ========================================
+// 小屏幕（<1000px）
+// ========================================
+
+@media (max-width: 999px) {
+  .analysis-mode-container {
+    grid-template-columns: 1fr;
+  }
+
+  .analysis-mode-sidebar {
+    position: fixed;
+    right: 0;
+    top: $layout-tabs-height;
+    height: calc(100vh - #{$layout-tabs-height});
+    width: 0;
+    z-index: 1000;
+    box-shadow: $shadow-lg;
+
+    &.mobile-open {
+      width: 280px;
+    }
+
+    .sidebar-content {
+      display: block;
+    }
+
+    .sidebar-icon {
+      display: none;
+    }
+  }
+
+  .analysis-mode-config {
+    padding: $spacing-lg;
+  }
+
+  .analysis-mode-footer {
+    .execute-btn {
+      font-size: $font-size-sm;
+    }
+  }
+
+  .config-card {
+    .card-header {
+      padding: $spacing-sm $spacing-md;
+    }
+
+    .card-content {
+      padding: $spacing-md;
+    }
+  }
+
+  .config-item {
+    margin-bottom: $spacing-md;
+  }
+
+  .config-grid {
+    &.grid-2,
+    &.grid-3 {
+      grid-template-columns: 1fr;
+    }
+  }
+}
+
+// ========================================
+// 触摸设备优化
+// ========================================
+
+@media (hover: none) and (pointer: coarse) {
+  .config-card {
+    .card-header {
+      min-height: 44px; // 增加点击区域
+    }
+  }
+
+  .constraint-item {
+    min-height: 44px;
+
+    .constraint-actions {
+      opacity: 1; // 始终显示操作按钮
+    }
+  }
+
+  .analysis-mode-footer {
+    .execute-btn {
+      min-height: 44px;
+    }
+  }
+}
