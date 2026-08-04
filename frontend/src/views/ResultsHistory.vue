@@ -1,0 +1,224 @@
+<!-- frontend/src/views/ResultsHistory.vue -->
+<template>
+  <div class="results-history-page">
+    <!-- 工具栏 -->
+    <div class="toolbar">
+      <div class="left">
+        <el-input
+          v-model="searchKeyword"
+          placeholder="搜索算法名称..."
+          clearable
+          style="width: 300px"
+        >
+          <template #prefix>
+            <el-icon><Search /></el-icon>
+          </template>
+        </el-input>
+
+        <el-select v-model="statusFilter" placeholder="状态筛选" clearable>
+          <el-option label="SAT" value="sat" />
+          <el-option label="UNSAT" value="unsat" />
+          <el-option label="TIMEOUT" value="timeout" />
+        </el-select>
+      </div>
+
+      <div class="right">
+        <el-button
+          type="primary"
+          :disabled="selectedResults.length < 2"
+          @click="showCompareDialog = true"
+        >
+          <el-icon><ScaleToOriginal /></el-icon>
+          对比选中 ({{ selectedResults.length }})
+        </el-button>
+
+        <el-button @click="handleClearHistory">
+          <el-icon><Delete /></el-icon>
+          清空历史
+        </el-button>
+      </div>
+    </div>
+
+    <!-- 历史记录表格 -->
+    <el-table
+      :data="filteredResults"
+      @selection-change="handleSelectionChange"
+      style="width: 100%"
+    >
+      <el-table-column type="selection" width="55" />
+
+      <el-table-column prop="timestamp" label="时间" width="180">
+        <template #default="{ row }">
+          {{ formatDate(row.timestamp) }}
+        </template>
+      </el-table-column>
+
+      <el-table-column prop="algorithm" label="算法" width="120" />
+
+      <el-table-column prop="rounds" label="轮数" width="80" />
+
+      <el-table-column prop="status" label="状态" width="100">
+        <template #default="{ row }">
+          <el-tag :type="getStatusType(row.status)">
+            {{ row.status }}
+          </el-tag>
+        </template>
+      </el-table-column>
+
+      <el-table-column prop="paths_count" label="路径数" width="100" />
+
+      <el-table-column prop="execution_time" label="耗时" width="100">
+        <template #default="{ row }">
+          {{ row.execution_time.toFixed(2) }}s
+        </template>
+      </el-table-column>
+
+      <el-table-column label="操作" fixed="right" width="200">
+        <template #default="{ row }">
+          <el-button size="small" @click="viewDetail(row)">
+            查看
+          </el-button>
+          <el-button size="small" @click="downloadResult(row)">
+            导出
+          </el-button>
+          <el-button size="small" type="danger" @click="handleDelete(row)">
+            删除
+          </el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <!-- 结果对比对话框 -->
+    <el-dialog
+      v-model="showCompareDialog"
+      title="结果对比"
+      width="80%"
+      append-to-body
+    >
+      <ResultsCompare :results="selectedResults" />
+    </el-dialog>
+
+    <!-- 结果详情对话框 -->
+    <el-dialog
+      v-model="showDetailDialog"
+      title="分析结果详情"
+      width="60%"
+      append-to-body
+    >
+      <ResultsPanel :data="detailData" />
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, computed } from 'vue'
+import { ElMessageBox, ElMessage } from 'element-plus'
+import { Search, Delete, ScaleToOriginal } from '@element-plus/icons-vue'
+import { useResultsStore, type ResultsHistory } from '@/stores/useResultsStore'
+import ResultsPanel from '@/components/differential/ResultsPanel.vue'
+import ResultsCompare from '@/components/differential/ResultsCompare.vue'
+
+const resultsStore = useResultsStore()
+
+// State
+const searchKeyword = ref('')
+const statusFilter = ref('')
+const selectedResults = ref<ResultsHistory[]>([])
+const showCompareDialog = ref(false)
+const showDetailDialog = ref(false)
+const detailData = ref<any>(null)
+
+// Computed
+const filteredResults = computed(() => {
+  let results = resultsStore.historyResults
+
+  if (searchKeyword.value) {
+    results = results.filter(r =>
+      r.algorithm.toLowerCase().includes(searchKeyword.value.toLowerCase())
+    )
+  }
+
+  if (statusFilter.value) {
+    results = results.filter(r => r.status === statusFilter.value)
+  }
+
+  return results
+})
+
+// Methods
+const formatDate = (date: Date | string) => {
+  return new Date(date).toLocaleString('zh-CN')
+}
+
+const getStatusType = (status: string) => {
+  if (status === 'sat') return 'success'
+  if (status === 'unsat') return 'warning'
+  if (status === 'timeout') return 'danger'
+  return 'info'
+}
+
+const handleSelectionChange = (selection: ResultsHistory[]) => {
+  selectedResults.value = selection
+}
+
+const viewDetail = (row: ResultsHistory) => {
+  detailData.value = row.data
+  showDetailDialog.value = true
+}
+
+const downloadResult = (row: ResultsHistory) => {
+  const data = JSON.stringify(row.data, null, 2)
+  const blob = new Blob([data], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `result_${row.algorithm}_${new Date(row.timestamp).getTime()}.json`
+  a.click()
+  URL.revokeObjectURL(url)
+  ElMessage.success('导出成功')
+}
+
+const handleDelete = async (row: ResultsHistory) => {
+  try {
+    await ElMessageBox.confirm('确定删除这条结果吗？', '确认删除', {
+      type: 'warning'
+    })
+    resultsStore.deleteResult(row.id)
+    ElMessage.success('删除成功')
+  } catch {
+    // 用户取消
+  }
+}
+
+const handleClearHistory = async () => {
+  try {
+    await ElMessageBox.confirm(
+      '确定清空所有历史记录吗？此操作不可恢复。',
+      '确认清空',
+      { type: 'warning' }
+    )
+    resultsStore.clearHistory()
+    ElMessage.success('历史已清空')
+  } catch {
+    // 用户取消
+  }
+}
+</script>
+
+<style scoped lang="scss">
+.results-history-page {
+  padding: 20px;
+
+  .toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 20px;
+
+    .left, .right {
+      display: flex;
+      gap: 12px;
+    }
+  }
+}
+</style>

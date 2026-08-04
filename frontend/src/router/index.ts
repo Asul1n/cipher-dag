@@ -42,6 +42,12 @@ const router = createRouter({
               redirect: '/analysis/auto'
             }
           ]
+        },
+        {
+          path: 'results',
+          name: 'ResultsHistory',
+          component: () => import('@/views/ResultsHistory.vue'),
+          meta: { title: '分析结果历史' }
         }
       ]
     },

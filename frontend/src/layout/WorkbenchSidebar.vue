@@ -31,6 +31,12 @@
           <span>分析模式配置</span>
           <div class="active-indicator"></div>
         </router-link>
+
+        <router-link to="/results" class="nav-item" active-class="is-active">
+          <el-icon><DocumentCopy /></el-icon>
+          <span>结果历史</span>
+          <div class="active-indicator"></div>
+        </router-link>
       </nav>
 
       <transition name="slide-fade">
@@ -85,9 +91,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
-import { 
-  Setting, Monitor, VideoPlay, Delete, 
-  Cpu, DataAnalysis, CircleCheckFilled 
+import {
+  Setting, Monitor, VideoPlay, Delete,
+  Cpu, DataAnalysis, CircleCheckFilled, DocumentCopy
 } from '@element-plus/icons-vue'
 import NodeLibrary from '@/layout/NodeLibrary.vue'
 import { useNodeStore } from '@/stores/useNodeStore'
