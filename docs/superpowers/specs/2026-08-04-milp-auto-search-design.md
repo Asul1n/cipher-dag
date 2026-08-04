@@ -318,6 +318,334 @@ class AnalyzerErrorHandler:
 
 ---
 
+## 前端兼容设计
+
+### API 接口变更
+
+#### 请求参数扩展
+
+现有的 `/analyze/differential` 接口保持兼容，新增可选参数：
+
+```typescript
+// 前端请求类型
+interface DifferentialAnalysisRequest {
+  // 现有参数（保持不变）
+  basicParams: {
+    algorithmName: string;
+    roundNum: number;
+    blockSize: number;
+    branchNum: number;
+  };
+  roundFunction: {
+    nodes: Node[];
+    edges: Edge[];
+  };
+  mode: 'auto' | 'fixed';
+
+  // 新增参数（可选，默认使用 STP）
+  solverConfig?: {
+    engine: 'stp' | 'milp';           // 求解引擎，默认 'stp'
+
+    // MILP 专属参数（仅当 engine='milp' 时有效）
+    objective?: 'max_probability' | 'min_active_sbox';  // 优化目标
+    timeout?: number;                  // 求解超时（秒），默认 300
+    gap?: number;                      // 最优解间隔，默认 0.01
+    exportModel?: boolean;             // 是否导出 LP/MPS 模型文件
+  };
+}
+```
+
+#### 响应格式扩展
+
+```typescript
+// 前端响应类型
+interface DifferentialAnalysisResponse {
+  status: 'success' | 'error';
+  domain: string;
+  task_type: string;
+
+  data: {
+    solve_status: 'sat' | 'unsat' | 'timeout' | 'unknown';
+    found_paths: DifferentialPath[];
+    total_count: number;
+    is_exhausted: boolean;
+
+    // 新增字段
+    engine: 'stp' | 'milp';            // 实际使用的引擎
+
+    // MILP 专属字段（仅当 engine='milp' 时返回）
+    exact_probability?: number;        // 精确概率（如 0.0000234）
+    probability_bits?: number;         // 概率比特表示（如 2^-15.6）
+    active_sbox_count?: number;        // 活跃 S-box 数量
+    statistics?: {
+      objective_value: number;
+      solve_time: number;              // 求解耗时（秒）
+      gap: number;                     // 实际最优解间隔
+      node_count?: number;             // 搜索节点数
+    };
+
+    // 模型导出信息（如果请求了 exportModel）
+    exported_files?: {
+      lp?: string;                     // LP 文件路径
+      mps?: string;                    // MPS 文件路径
+    };
+  };
+
+  execution_time: number;
+}
+```
+
+### 前端 Store 变更
+
+#### useAnalysisStore 扩展
+
+```typescript
+// stores/useAnalysisStore.ts
+export const useAnalysisStore = defineStore('analysisStore', {
+  state: () => ({
+    // 现有参数
+    autoParams: { ... },
+    fixedParams: { ... },
+    constraintParams: { ... },
+
+    // 新增：求解器配置
+    solverConfig: {
+      engine: 'stp' as 'stp' | 'milp',
+      objective: 'max_probability' as 'max_probability' | 'min_active_sbox',
+      timeout: 300,
+      gap: 0.01,
+      exportModel: false
+    },
+
+    lastResult: null as any | null,
+    isAnalyzing: false as boolean,
+  }),
+
+  actions: {
+    // 新增：切换求解引擎
+    setEngine(engine: 'stp' | 'milp') {
+      this.solverConfig.engine = engine;
+    },
+
+    // 新增：设置优化目标
+    setObjective(objective: 'max_probability' | 'min_active_sbox') {
+      this.solverConfig.objective = objective;
+    },
+
+    // 现有方法保持不变
+    async submitTask(mode: 'auto' | 'fixed' | 'constraint') {
+      const paramsMap = { ... };
+      const payload = {
+        ...paramsMap[mode],
+        solverConfig: this.solverConfig  // 注入求解器配置
+      };
+      // ...
+    }
+  }
+});
+```
+
+### 前端 UI 变更
+
+#### 1. 分析模式配置页面新增求解器选择
+
+```vue
+<!-- views/AnalysisConfig.vue -->
+<template>
+  <div class="analysis-config">
+    <!-- 现有配置项 -->
+
+    <!-- 新增：求解引擎选择 -->
+    <div class="solver-section">
+      <h3>求解引擎配置</h3>
+
+      <el-radio-group v-model="solverConfig.engine" @change="handleEngineChange">
+        <el-radio-button label="stp">
+          <el-icon><Cpu /></el-icon>
+          STP (SMT Solver)
+        </el-radio-button>
+        <el-radio-button label="milp">
+          <el-icon><TrendCharts /></el-icon>
+          MILP (CBC)
+        </el-radio-button>
+      </el-radio-group>
+
+      <!-- MILP 专属参数 -->
+      <transition name="slide-fade">
+        <div v-if="solverConfig.engine === 'milp'" class="milp-options">
+          <el-form-item label="优化目标">
+            <el-select v-model="solverConfig.objective">
+              <el-option
+                label="最大概率差分路径"
+                value="max_probability"
+              />
+              <el-option
+                label="最小活跃 S-box"
+                value="min_active_sbox"
+              />
+            </el-select>
+          </el-form-item>
+
+          <el-form-item label="求解超时">
+            <el-input-number
+              v-model="solverConfig.timeout"
+              :min="30"
+              :max="3600"
+              :step="30"
+            /> 秒
+          </el-form-item>
+
+          <el-form-item label="最优解间隔">
+            <el-slider
+              v-model="solverConfig.gap"
+              :min="0"
+              :max="0.1"
+              :step="0.01"
+              :format-tooltip="formatGap"
+            />
+          </el-form-item>
+
+          <el-form-item>
+            <el-checkbox v-model="solverConfig.exportModel">
+              导出数学模型 (LP/MPS)
+            </el-checkbox>
+          </el-form-item>
+        </div>
+      </transition>
+    </div>
+  </div>
+</template>
+```
+
+#### 2. 结果展示优化
+
+```vue
+<!-- components/AnalysisResult.vue -->
+<template>
+  <div class="analysis-result">
+    <!-- 现有展示内容 -->
+
+    <!-- 新增：MILP 专属结果展示 -->
+    <div v-if="result.engine === 'milp'" class="milp-result">
+      <div class="probability-display">
+        <span class="label">精确概率:</span>
+        <span class="value">{{ formatProbability(result.data.exact_probability) }}</span>
+        <span class="bits">≈ 2^{{ result.data.probability_bits?.toFixed(2) }}</span>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-item">
+          <el-icon><Timer /></el-icon>
+          <span>求解耗时: {{ result.data.statistics?.solve_time?.toFixed(2) }}s</span>
+        </div>
+        <div class="stat-item">
+          <el-icon><Grid /></el-icon>
+          <span>活跃 S-box: {{ result.data.active_sbox_count }}</span>
+        </div>
+        <div class="stat-item">
+          <el-icon><Aim /></el-icon>
+          <span>最优解间隔: {{ ((result.data.statistics?.gap || 0) * 100).toFixed(1) }}%</span>
+        </div>
+      </div>
+
+      <!-- 导出的模型文件链接 -->
+      <div v-if="result.data.exported_files" class="exported-files">
+        <h4>数学模型文件</h4>
+        <el-link
+          v-if="result.data.exported_files.lp"
+          :href="result.data.exported_files.lp"
+          target="_blank"
+        >
+          <el-icon><Document /></el-icon> 下载 LP 文件
+        </el-link>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+const formatProbability = (prob: number) => {
+  if (prob >= 0.01) {
+    return `${(prob * 100).toFixed(2)}%`;
+  } else {
+    return `${prob.toExponential(2)}`;
+  }
+};
+
+const formatGap = (val: number) => `${(val * 100).toFixed(0)}%`;
+</script>
+```
+
+#### 3. API 服务层变更
+
+```typescript
+// api/analyze/diff.ts
+export const useDiffAnalysisService = () => {
+  const { exportGraph } = useExportGraph();
+  const analysisStore = useAnalysisStore();
+
+  const startDifferentialAnalysis = async (mode: 'auto' | 'fixed') => {
+    const loading = ElLoading.service({
+      text: analysisStore.solverConfig.engine === 'milp'
+        ? '正在构建 MILP 模型并优化求解...'
+        : '正在构建数学模型并搜索路径...'
+    });
+
+    try {
+      const graphData = exportGraph();
+
+      // 注入求解器配置
+      const payload = {
+        ...graphData,
+        mode: mode,
+        solverConfig: analysisStore.solverConfig  // 新增
+      };
+
+      const { data } = await apiClient.post('/analyze/differential', payload);
+
+      // 根据引擎类型显示不同的通知
+      if (data.data.engine === 'milp') {
+        ElNotification({
+          title: 'MILP 分析完成',
+          message: `找到 ${data.data.found_paths.length} 条路径，概率 ≈ 2^${data.data.probability_bits?.toFixed(2)}`,
+          type: 'success'
+        });
+      } else {
+        ElNotification({
+          title: '分析完成',
+          message: `找到 ${data.data.found_paths.length} 条差分路径`,
+          type: 'success'
+        });
+      }
+
+      return data.data;
+    } catch (error) {
+      // 错误处理保持不变
+    } finally {
+      loading.close();
+    }
+  };
+
+  return { startDifferentialAnalysis };
+};
+```
+
+### 兼容性保证
+
+1. **向后兼容**：
+   - 不传 `solverConfig` 时，默认使用 STP 引擎
+   - 现有前端代码无需修改即可继续工作
+
+2. **渐进式增强**：
+   - 前端可以逐步添加 MILP 功能
+   - 先支持基本切换，再添加高级参数配置
+
+3. **错误提示优化**：
+   - 根据引擎类型提供不同的错误建议
+   - MILP 超时时提示调整 gap 参数或减少轮数
+
+---
+
 ## 文件结构
 
 ```
@@ -350,9 +678,28 @@ backend/app/services/
     └── model_exporter.py           # 新增
 ```
 
+### 前端文件结构
+
+```
+frontend/src/
+├── stores/
+│   └── useAnalysisStore.ts         # 修改：添加 solverConfig
+│
+├── api/analyze/
+│   └── diff.ts                      # 修改：注入求解器配置
+│
+├── views/
+│   └── AnalysisConfig.vue           # 修改：新增求解器选择 UI
+│
+└── components/
+    └── AnalysisResult.vue           # 修改：MILP 结果展示优化
+```
+
 ---
 
 ## 实施计划
+
+### 后端实施
 
 | 阶段 | 任务 | 时间 | 说明 |
 |------|------|------|------|
@@ -364,7 +711,21 @@ backend/app/services/
 | 6 | 实现概率计算、导出功能 | 1 天 | 辅助功能 |
 | 7 | 测试与优化 | 1 天 | 单元测试、集成测试 |
 
-**总计：约 6.5 天**
+**后端总计：约 6.5 天**
+
+### 前端实施
+
+| 阶段 | 任务 | 时间 | 说明 |
+|------|------|------|------|
+| 1 | 扩展 `useAnalysisStore` | 0.5 天 | 添加 solverConfig 状态 |
+| 2 | 更新 API 服务层 | 0.5 天 | 注入求解器配置到请求 |
+| 3 | 实现求解器选择 UI | 1 天 | 引擎切换 + MILP 参数配置 |
+| 4 | 实现结果展示优化 | 0.5 天 | 显示概率、统计信息 |
+| 5 | 前端测试 | 0.5 天 | 组件测试、E2E 测试 |
+
+**前端总计：约 3 天**
+
+**整体总计：约 9.5 天**
 
 ---
 
