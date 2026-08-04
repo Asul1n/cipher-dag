@@ -29,6 +29,45 @@
             </el-radio-group>
           </el-form-item>
 
+          <!-- 新增：求解引擎选择 -->
+          <el-form-item label="SOLVER_ENGINE">
+            <el-radio-group v-model="store.solverConfig.engine" class="academic-radio">
+              <el-radio-button value="stp">STP (SMT)</el-radio-button>
+              <el-radio-button value="milp">MILP (CBC)</el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+
+          <!-- 新增：MILP 专属参数 -->
+          <transition name="slide-fade">
+            <div v-if="store.solverConfig.engine === 'milp'" class="milp-options">
+              <el-form-item label="OPTIMIZATION_OBJECTIVE">
+                <el-select v-model="store.solverConfig.objective" class="full-width">
+                  <el-option label="最大化差分概率" value="max_probability" />
+                  <el-option label="最小化活跃 S-box" value="min_active_sbox" />
+                </el-select>
+              </el-form-item>
+
+              <el-form-item label="SOLVER_TIMEOUT">
+                <el-input-number
+                  v-model="store.solverConfig.timeout"
+                  :min="30" :max="3600" :step="30"
+                  controls-position="right"
+                  class="full-width"
+                />
+                <span class="item-hint">求解超时时间（秒）。</span>
+              </el-form-item>
+
+              <el-form-item label="OPTIMALITY_GAP">
+                <el-slider
+                  v-model="store.solverConfig.gap"
+                  :min="0" :max="0.1" :step="0.01"
+                  :format-tooltip="(val: number) => `${(val * 100).toFixed(0)}%`"
+                />
+                <span class="item-hint">允许的最优解间隔（0% = 精确最优）。</span>
+              </el-form-item>
+            </div>
+          </transition>
+
           <div class="action-area">
             <el-button class="execute-btn" @click="handleStart">
               START_SCAN_TASK
@@ -120,10 +159,29 @@ async function handleStart() {
 .info-card {
   border: 1px solid #e2e8f0; padding: 20px;
   .card-title { font-size: 12px; font-weight: 800; margin-bottom: 12px; border-left: 3px solid #2563eb; padding-left: 10px; }
-  .info-list { 
-    margin: 0; padding-left: 18px; font-size: 11px; color: #64748b; 
+  .info-list {
+    margin: 0; padding-left: 18px; font-size: 11px; color: #64748b;
     li { margin-bottom: 8px; }
   }
+}
+
+.milp-options {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  padding: 15px;
+  margin: 10px 0;
+  border-radius: 4px;
+}
+
+.slide-fade-enter-active,
+.slide-fade-leave-active {
+  transition: all 0.3s ease;
+}
+
+.slide-fade-enter-from,
+.slide-fade-leave-to {
+  opacity: 0;
+  transform: translateY(-10px);
 }
 
 .terminal-preview {
