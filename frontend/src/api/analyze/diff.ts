@@ -3,6 +3,7 @@ import { useExportGraph } from '@/composables/useExportGraph'
 import { ElLoading, ElNotification } from 'element-plus'
 import { useAnalysisStore } from '@/stores/useAnalysisStore'
 import { useResultsStore } from '@/stores/useResultsStore'
+import { useConstraintStore } from '@/stores/useConstraintStore'
 
 const apiClient = axios.create({
   baseURL: 'http://localhost:8000',
@@ -13,6 +14,7 @@ export const useDiffAnalysisService = () => {
     const { exportGraph } = useExportGraph()
     const analysisStore = useAnalysisStore()
     const resultsStore = useResultsStore()
+    const constraintStore = useConstraintStore()
 
     const startDifferentialAnalysis = async (mode: 'auto' | 'fixed') => {
         const engine = analysisStore.solverConfig.engine
@@ -26,12 +28,16 @@ export const useDiffAnalysisService = () => {
             // 1. 获取完整的图数据 (包含 basicParams, nodes, edges)
             const graphData = exportGraph()
 
-            // 2. 注入分析模式参数和求解器配置
+            // 2. 导出约束数据（新增）
+            const constraints = constraintStore.exportConstraints()
+
+            // 3. 注入分析模式参数、求解器配置和约束数据
             const payload = {
                 ...graphData,
                 mode: mode,
                 isLastRoundDifferent: false,
-                solverConfig: analysisStore.solverConfig  // 新增：注入求解器配置
+                solverConfig: analysisStore.solverConfig,
+                constraints  // 新增：约束数据
             }
 
             // 3. 发送至后端
