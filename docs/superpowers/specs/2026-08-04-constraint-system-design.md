@@ -118,7 +118,11 @@
 
 ```typescript
 // 约束目标类型
-type ConstraintTargetType = 'input' | 'output' | 'intermediate' | 'operator'
+// - input: 输入变量（指定轮次）
+// - output: 输出变量（指定轮次）
+// - intermediate: 中间节点（指定轮次）
+// 注意：算子传播关系不在本期实现范围内，后续版本考虑支持
+type ConstraintTargetType = 'input' | 'output' | 'intermediate'
 
 // 约束值格式
 type ConstraintValueFormat = 'hex' | 'bin' | 'dec'
@@ -271,7 +275,8 @@ frontend/src/components/constraints/
 - `cancel` - 取消编辑
 
 **表单字段：**
-1. **目标类型** (下拉选择): 输入变量 | 输出变量 | 中间节点 | 算子约束
+1. **目标类型** (下拉选择): 输入变量 | 输出变量 | 中间节点
+   - 注意：算子传播关系不在本期范围内
 2. **目标节点** (下拉选择): 根据 `targetType` 和图数据动态生成选项
 3. **轮次** (数字输入): 1 ~ `roundNum`
 4. **值格式** (下拉选择): 十六进制 | 二进制 | 十进制
@@ -875,6 +880,7 @@ localStorage.setItem(`constraints_${projectId}`, JSON.stringify(constraints))
 
 ### 11.1 未来功能（v2.0）
 
+- **算子约束：** 固定算子的传播关系，例如 `sbox_output = S-box(input)`
 - **条件约束：** `IF input1_r1 = 0x80 THEN output1_r3 = 0x00`
 - **约束冲突检测：** 自动检测并提示相互矛盾的约束
 - **约束优化建议：** 基于历史数据推荐最优约束组合
