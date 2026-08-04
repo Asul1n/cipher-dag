@@ -76,6 +76,9 @@
         </transition>
       </router-view>
     </main>
+
+    <!-- Results Drawer Panel -->
+    <ResultsDrawer />
   </div>
 </template>
 
@@ -95,6 +98,7 @@ import { useX6Graph } from '@/hooks/useX6Graph' // 确保能获取到全局 grap
 import { useAnfAnalysis } from '@/composables/useAnfAnalysis'
 import { useDiffAnalysisService } from '@/api/analyze/diff'
 import { ElMessageBox, ElMessage } from 'element-plus'
+import ResultsDrawer from './ResultsDrawer.vue'
 
 const route = useRoute()
 const nodeStore = useNodeStore()

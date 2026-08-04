@@ -2,15 +2,17 @@ import axios from 'axios'
 import { useExportGraph } from '@/composables/useExportGraph'
 import { ElLoading, ElNotification } from 'element-plus'
 import { useAnalysisStore } from '@/stores/useAnalysisStore'
+import { useResultsStore } from '@/stores/useResultsStore'
 
 const apiClient = axios.create({
   baseURL: 'http://localhost:8000',
-  timeout: 30000 // 密码学分析可能比较耗时，建议增加超时时间
+  timeout: 120000 // 密码学分析可能比较耗时，增加到 120 秒
 })
 
 export const useDiffAnalysisService = () => {
     const { exportGraph } = useExportGraph()
     const analysisStore = useAnalysisStore()
+    const resultsStore = useResultsStore()
 
     const startDifferentialAnalysis = async (mode: 'auto' | 'fixed') => {
         const engine = analysisStore.solverConfig.engine
@@ -35,21 +37,42 @@ export const useDiffAnalysisService = () => {
             // 3. 发送至后端
             const { data } = await apiClient.post('/analyze/differential', payload)
 
-            // 4. 根据引擎类型显示不同的通知
+            // 4. 保存结果到 resultsStore
+            resultsStore.setCurrentResult(data)
+
+            // 5. 根据引擎类型显示不同的通知
             if (data.data?.engine === 'milp') {
                 const prob = data.data.statistics?.objective_value
                 const probText = prob ? `，目标值=${prob.toFixed(2)}` : ''
                 ElNotification({
                     title: 'MILP 分析完成',
-                    message: `找到 ${data.data.found_paths.length} 条路径${probText}`,
+                    message: `找到 ${data.data.found_paths?.length || 0} 条路径${probText}`,
                     type: 'success'
                 })
             } else {
-                ElNotification({
-                    title: '分析完成',
-                    message: `找到 ${data.data.found_paths.length} 条差分路径`,
-                    type: 'success'
-                })
+                // STP 引擎：使用 solutions 字段
+                const solutionCount = data.data?.solutions?.length || 0
+                const solveStatus = data.data?.solve_status || 'unknown'
+
+                if (solveStatus === 'sat') {
+                    ElNotification({
+                        title: '分析完成',
+                        message: `找到 ${solutionCount} 条差分路径`,
+                        type: 'success'
+                    })
+                } else if (solveStatus === 'unsat') {
+                    ElNotification({
+                        title: '分析结果',
+                        message: '未找到满足条件的差分路径',
+                        type: 'warning'
+                    })
+                } else {
+                    ElNotification({
+                        title: '分析异常',
+                        message: `求解状态: ${solveStatus}`,
+                        type: 'error'
+                    })
+                }
             }
 
             return data.data
