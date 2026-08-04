@@ -24,7 +24,16 @@ export const useAnalysisStore = defineStore('analysisStore', {
             diffType: 'diff'
         },
 
-        lastResult: null as any | null, 
+        // 新增：求解器配置
+        solverConfig: {
+            engine: 'stp' as 'stp' | 'milp',
+            objective: 'max_probability' as 'max_probability' | 'min_active_sbox',
+            timeout: 300,
+            gap: 0.01,
+            exportModel: false
+        },
+
+        lastResult: null as any | null,
         isAnalyzing: false as boolean,
     }),
 
@@ -33,7 +42,7 @@ export const useAnalysisStore = defineStore('analysisStore', {
     getters: {
         // 获取当前配置的摘要
         configSummary: (state) => {
-            return `Auto: ${state.autoParams.searchMode}, Fixed Depth: ${state.fixedParams.searchDepth}`
+            return `Auto: ${state.autoParams.searchMode}, Engine: ${state.solverConfig.engine}`
         }
     },
 
@@ -46,6 +55,21 @@ export const useAnalysisStore = defineStore('analysisStore', {
             this.lastResult = null;
         },
 
+        // 新增：切换求解引擎
+        setEngine(engine: 'stp' | 'milp') {
+            this.solverConfig.engine = engine;
+        },
+
+        // 新增：设置优化目标
+        setObjective(objective: 'max_probability' | 'min_active_sbox') {
+            this.solverConfig.objective = objective;
+        },
+
+        // 新增：更新求解器配置
+        updateSolverConfig(config: Partial<typeof this.solverConfig>) {
+            this.solverConfig = { ...this.solverConfig, ...config };
+        },
+
         async submitTask(mode: 'auto' | 'fixed' | 'constraint') {
             // 在 Option Store 中，通过 this 访问 state
             const paramsMap = {
@@ -56,14 +80,15 @@ export const useAnalysisStore = defineStore('analysisStore', {
 
             const payload = {
                 mode,
-                params: paramsMap[mode]
+                params: paramsMap[mode],
+                solverConfig: this.solverConfig  // 注入求解器配置
             }
 
             console.log('🚀 正在提交分析任务:', payload)
-            
+
             // 模拟后端 API 调用
             // const res = await api.post('/analysis/start', payload)
-            
+
             return payload
         },
 
