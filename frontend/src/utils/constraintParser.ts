@@ -49,8 +49,14 @@ function parseHexValue(value: string, width: number): BitConstraint[] {
     }
   }
 
+  // 反转顺序（用户输入从高到低，我们存储从低到高）
+  const reversed = bits.reverse()
+  reversed.forEach((bit, index) => {
+    bit.position = index
+  })
+
   // 截断或填充到目标宽度
-  return adjustToWidth(bits, width)
+  return adjustToWidth(reversed, width)
 }
 
 /**
@@ -84,6 +90,14 @@ function parseBinaryValue(value: string, width: number): BitConstraint[] {
  * 解析十进制值（不支持通配符）
  */
 function parseDecimalValue(value: string, width: number): BitConstraint[] {
+  // 检查是否只包含数字（不含负号、通配符等）
+  if (!/^\d+$/.test(value)) {
+    if (value.startsWith('-')) {
+      throw new Error('Negative values are not supported')
+    }
+    throw new Error(`Invalid decimal value: ${value}`)
+  }
+
   const num = parseInt(value, 10)
   if (isNaN(num)) {
     throw new Error(`Invalid decimal value: ${value}`)
