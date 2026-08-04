@@ -24,6 +24,10 @@
             <el-button class="run-btn" @click="store.submitTask('fixed')">
               EXECUTE_SEARCH_TASK
             </el-button>
+            <el-button class="constraint-btn" @click="onConstraintConfig">
+              <el-icon><Setting /></el-icon>
+              高级约束配置
+            </el-button>
           </div>
         </el-form>
       </section>
@@ -49,15 +53,26 @@
         </div>
       </section>
     </div>
+
+    <!-- 约束管理面板 -->
+    <ConstraintManager />
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import { Setting } from '@element-plus/icons-vue'
 import { useAnalysisStore } from '@/stores/useAnalysisStore'
+import { useConstraintStore } from '@/stores/useConstraintStore'
+import ConstraintManager from '@/components/constraints/ConstraintManager.vue'
 
 const store = useAnalysisStore()
+const constraintStore = useConstraintStore()
 const activePathTab = ref('search')
+
+function onConstraintConfig() {
+  constraintStore.isManagerVisible = true
+}
 </script>
 
 
@@ -92,8 +107,38 @@ const activePathTab = ref('search')
 }
 
 .run-btn {
-  width: 100%; height: 45px; background: #1a1a1a; color: #fff; border: none;
-  font-weight: 800; border-radius: 0;
+  flex: 1;
+  height: 45px;
+  background: #1a1a1a;
+  color: #fff;
+  border: none;
+  font-weight: 800;
+  border-radius: 0;
   &:hover { background: #2563eb; }
+}
+
+.constraint-btn {
+  height: 45px;
+  background: #fff;
+  color: #1a1a1a;
+  border: 1px solid #e2e8f0;
+  font-weight: 600;
+  border-radius: 0;
+  margin-left: 10px;
+  padding: 0 20px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+
+  &:hover {
+    background: #f8fafc;
+    border-color: #2563eb;
+    color: #2563eb;
+  }
+}
+
+.action-footer {
+  display: flex;
+  gap: 0;
 }
 </style>

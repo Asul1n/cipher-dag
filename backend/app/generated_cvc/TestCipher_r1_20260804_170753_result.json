@@ -1,0 +1,17 @@
+{
+  "algorithm": "TestCipher",
+  "rounds": 1,
+  "branches": 4,
+  "mode": "single",
+  "timestamp": "20260804_170753",
+  "solution_count": 1,
+  "solutions": [
+    {
+      "input1_r1": "0hex20800000",
+      "input2_r1": "0hex4ADFE0FF",
+      "output1_r1": "0hex804007F4",
+      "output2_r1": "0hexFF80008C",
+      "total_weight": "0hex0080"
+    }
+  ]
+}

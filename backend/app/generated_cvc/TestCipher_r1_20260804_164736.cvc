@@ -1,0 +1,10 @@
+
+% Test CVC for Ballet cipher
+input1_r1 : BITVECTOR(32);
+input2_r1 : BITVECTOR(32);
+output1_r1 : BITVECTOR(32);
+output2_r1 : BITVECTOR(32);
+total_weight : BITVECTOR(16);
+
+QUERY(FALSE);
+COUNTEREXAMPLE;

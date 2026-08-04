@@ -20,6 +20,44 @@
     </template>
 
     <div class="constraint-manager">
+      <!-- 快速固定卡片 -->
+      <div class="quick-fix-card">
+        <div class="quick-fix-header">
+          <span class="quick-fix-title">⚡ 快速固定输入输出差分</span>
+        </div>
+        <div class="quick-fix-content">
+          <el-form :inline="true" size="small">
+            <el-form-item label="输入差分">
+              <el-input
+                v-model="quickFixInput.inputDiff"
+                placeholder="0x80"
+                style="width: 150px"
+              />
+            </el-form-item>
+            <el-form-item label="输出差分">
+              <el-input
+                v-model="quickFixInput.outputDiff"
+                placeholder="0x00"
+                style="width: 150px"
+              />
+            </el-form-item>
+            <el-form-item label="轮次">
+              <el-input-number
+                v-model="quickFixInput.round"
+                :min="1"
+                :max="10"
+                style="width: 80px"
+              />
+            </el-form-item>
+            <el-form-item>
+              <el-button type="primary" @click="onQuickFix">
+                添加
+              </el-button>
+            </el-form-item>
+          </el-form>
+        </div>
+      </div>
+
       <div class="toolbar">
         <el-button type="primary" @click="onAddConstraint">
           <el-icon><Plus /></el-icon>
@@ -63,12 +101,15 @@ import { ref, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { useConstraintStore } from '@/stores/useConstraintStore'
+import { useAnalysisStore } from '@/stores/useAnalysisStore'
 import type { Constraint } from '@/types/constraint'
+import { parseConstraintValue } from '@/utils/constraintParser'
 import ConstraintList from './ConstraintList.vue'
 import ConstraintEditor from './ConstraintEditor.vue'
 import ConstraintTemplates from './ConstraintTemplates.vue'
 
 const store = useConstraintStore()
+const analysisStore = useAnalysisStore()
 
 const visible = computed({
   get: () => store.isManagerVisible,
@@ -79,6 +120,73 @@ const showEditor = ref(false)
 const editorMode = ref<'create' | 'edit'>('create')
 const editingConstraint = ref<Constraint | undefined>()
 const showTemplates = ref(false)
+
+// 快速固定输入输出
+const quickFixInput = ref({
+  inputDiff: '',
+  outputDiff: '',
+  round: 1
+})
+
+// 快速固定输入输出
+function onQuickFix() {
+  if (!quickFixInput.value.inputDiff && !quickFixInput.value.outputDiff) {
+    ElMessage.warning('请输入至少一个差分值')
+    return
+  }
+
+  const round = quickFixInput.value.round
+  let added = 0
+
+  // 添加输入差分约束
+  if (quickFixInput.value.inputDiff) {
+    try {
+      const bits = parseConstraintValue(quickFixInput.value.inputDiff, 'hex', 32)
+      store.addConstraint({
+        targetType: 'input',
+        targetId: 'input-1',
+        targetName: 'Input 1',
+        round: round,
+        value: quickFixInput.value.inputDiff,
+        format: 'hex',
+        width: 32,
+        bits: bits,
+        description: `第 ${round} 轮输入差分`,
+        enabled: true
+      })
+      added++
+    } catch (error) {
+      ElMessage.error(`输入差分格式错误: ${error}`)
+    }
+  }
+
+  // 添加输出差分约束
+  if (quickFixInput.value.outputDiff) {
+    try {
+      const bits = parseConstraintValue(quickFixInput.value.outputDiff, 'hex', 32)
+      store.addConstraint({
+        targetType: 'output',
+        targetId: 'output-1',
+        targetName: 'Output 1',
+        round: round,
+        value: quickFixInput.value.outputDiff,
+        format: 'hex',
+        width: 32,
+        bits: bits,
+        description: `第 ${round} 轮输出差分`,
+        enabled: true
+      })
+      added++
+    } catch (error) {
+      ElMessage.error(`输出差分格式错误: ${error}`)
+    }
+  }
+
+  if (added > 0) {
+    ElMessage.success(`已添加 ${added} 条约束`)
+    quickFixInput.value = { inputDiff: '', outputDiff: '', round: 1 }
+  }
+}
 
 // 事件处理
 function onClose(done: () => void) {
@@ -203,6 +311,30 @@ function onApplyTemplate(templateId: string) {
 
 .constraint-manager {
   padding: 20px;
+}
+
+.quick-fix-card {
+  background: #f0f9ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  padding: 16px;
+  margin-bottom: 20px;
+}
+
+.quick-fix-header {
+  margin-bottom: 12px;
+}
+
+.quick-fix-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1e40af;
+}
+
+.quick-fix-content {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .toolbar {
