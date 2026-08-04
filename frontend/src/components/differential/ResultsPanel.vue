@@ -1,0 +1,164 @@
+<!-- frontend/src/components/differential/ResultsPanel.vue -->
+<template>
+  <div class="results-panel" :class="{ compact }">
+    <el-empty
+      v-if="!data"
+      description="暂无分析结果"
+      :image-size="compact ? 60 : 100"
+    />
+
+    <template v-else>
+      <!-- 基础信息区 -->
+      <section class="basic-info">
+        <h3 class="section-title">分析基础信息</h3>
+        <el-row :gutter="16">
+          <el-col :span="compact ? 12 : 6">
+            <div class="info-item">
+              <span class="label">算法:</span>
+              <span class="value">{{ algorithmName }}</span>
+            </div>
+          </el-col>
+          <el-col :span="compact ? 12 : 6">
+            <div class="info-item">
+              <span class="label">状态:</span>
+              <el-tag :type="statusType" size="small">
+                {{ statusText }}
+              </el-tag>
+            </div>
+          </el-col>
+          <el-col :span="compact ? 12 : 6">
+            <div class="info-item">
+              <span class="label">耗时:</span>
+              <span class="value">{{ data.execution_time.toFixed(2) }}s</span>
+            </div>
+          </el-col>
+          <el-col :span="compact ? 12 : 6">
+            <div class="info-item">
+              <span class="label">引擎:</span>
+              <el-tag type="info" size="small">
+                {{ data.data?.engine || 'stp' }}
+              </el-tag>
+            </div>
+          </el-col>
+        </el-row>
+      </section>
+
+      <!-- 差分路径表格 -->
+      <section class="paths-table">
+        <ResultsTable
+          v-if="data.data?.solutions"
+          :solutions="data.data.solutions"
+          :compact="compact"
+        />
+        <el-empty v-else description="未找到差分路径" :image-size="60" />
+      </section>
+
+      <!-- 统计信息 -->
+      <section v-if="!compact" class="statistics">
+        <StatisticsChart
+          v-if="data.data?.solutions"
+          :solutions="data.data.solutions"
+          :execution-time="data.execution_time"
+          :engine="data.data?.engine"
+        />
+      </section>
+    </template>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed } from 'vue'
+import type { AnalysisResult } from '@/stores/useResultsStore'
+import ResultsTable from './ResultsTable.vue'
+import StatisticsChart from './StatisticsChart.vue'
+
+interface Props {
+  data: AnalysisResult | null
+  compact?: boolean
+}
+
+const props = withDefaults(defineProps<Props>(), {
+  compact: false
+})
+
+// Computed
+const algorithmName = computed(() => {
+  return props.data?.data?.algorithm || 'Unknown'
+})
+
+const statusType = computed(() => {
+  const status = props.data?.data?.solve_status
+  if (status === 'sat') return 'success'
+  if (status === 'unsat') return 'warning'
+  if (status === 'timeout') return 'danger'
+  return 'info'
+})
+
+const statusText = computed(() => {
+  const status = props.data?.data?.solve_status
+  if (status === 'sat') return 'SAT'
+  if (status === 'unsat') return 'UNSAT'
+  if (status === 'timeout') return 'TIMEOUT'
+  return 'UNKNOWN'
+})
+</script>
+
+<style scoped lang="scss">
+.results-panel {
+  padding: 16px;
+
+  &.compact {
+    padding: 12px;
+
+    .section-title {
+      font-size: 14px;
+      margin-bottom: 8px;
+    }
+
+    .basic-info {
+      margin-bottom: 12px;
+    }
+
+    .info-item {
+      font-size: 13px;
+    }
+  }
+
+  .section-title {
+    font-size: 16px;
+    font-weight: 600;
+    margin-bottom: 12px;
+    color: var(--el-text-color-primary);
+  }
+
+  .basic-info {
+    margin-bottom: 20px;
+    padding: 12px;
+    background: var(--el-fill-color-light);
+    border-radius: 4px;
+
+    .info-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+
+      .label {
+        color: var(--el-text-color-secondary);
+        font-size: 13px;
+      }
+
+      .value {
+        font-weight: 500;
+      }
+    }
+  }
+
+  .paths-table {
+    margin-bottom: 20px;
+  }
+
+  .statistics {
+    margin-top: 20px;
+  }
+}
+</style>
