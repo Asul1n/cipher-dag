@@ -30,8 +30,11 @@ class StpLinearAnalyzer(BaseAnalyzer):
         """
         word_size = self.block_size // self.branch_num
 
-        # 遍历输入节点
-        input_nodes = [n for n in self.nodes if n.get('type') == 'input']
+        # 遍历输入节点 (category='input' 或 type 包含 'input')
+        input_nodes = [
+            n for n in self.nodes
+            if n.get('category') == 'input' or 'input' in n.get('type', '')
+        ]
         for node in input_nodes:
             var_name = self.get_var(node.get('id'), round_idx)
             if var_name:
@@ -39,7 +42,10 @@ class StpLinearAnalyzer(BaseAnalyzer):
                 self.vm.register_variable(var_name, round_idx, 'input', None)
 
         # 遍历输出节点
-        output_nodes = [n for n in self.nodes if n.get('type') == 'output']
+        output_nodes = [
+            n for n in self.nodes
+            if n.get('category') == 'output' or 'output' in n.get('type', '')
+        ]
         for node in output_nodes:
             var_name = self.get_var(node.get('id'), round_idx)
             if var_name:
@@ -75,10 +81,11 @@ class StpLinearAnalyzer(BaseAnalyzer):
         根据节点类型调用注册的算子处理函数
         """
         node_type = node.get('type', '')
+        node_category = node.get('category', '')
         node_id = node.get('id', '')
 
         # 跳过输入输出节点（已在 _declare_round_variables 中处理）
-        if node_type in ['input', 'output']:
+        if node_category in ['input', 'output'] or 'input' in node_type or 'output' in node_type:
             return
 
         # 获取源变量

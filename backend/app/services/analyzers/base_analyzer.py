@@ -116,12 +116,17 @@ class BaseAnalyzer(ABC):
             logger.warning(f"节点不存在: {node_id}")
             return ""
 
-        node_type = node.get('type', 'unknown')
+        node_type = node.get('type', '')
+        node_category = node.get('category', '')
         label = node.get('label', '')
 
-        if node_type == 'input':
+        # 检查是否为输入或输出节点
+        is_input = node_category == 'input' or 'input' in node_type
+        is_output = node_category == 'output' or 'output' in node_type
+
+        if is_input:
             return f"{label}_r{round_idx}"
-        elif node_type == 'output':
+        elif is_output:
             return f"{label}_r{round_idx}"
         else:
             # 中间节点
