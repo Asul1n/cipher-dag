@@ -7,6 +7,35 @@ def handle_stp_linear_xor(backend, dst, srcs, props):
     """线性 XOR：和差分公式完全一样，复用"""
     handle_xor_impl(backend, dst, srcs, props)
 
+@OperatorRegistry.register("rotate", namespace="stp/linear", min_srcs=1)
+def handle_stp_linear_rotate(backend, dst: str, srcs: list, props: dict):
+    """
+    线性分析中的循环移位
+
+    关键：线性掩码随数据一起移动
+    如果 x' = ROTATE(x, n)，则 Γx' = ROTATE(Γx, n)
+
+    这与差分分析完全一致。
+    """
+    if not srcs:
+        return
+
+    src_var = srcs[0]
+    shift_amount = props.get('shift', 0)
+    direction = props.get('direction', 'left')  # 'left' or 'right'
+    width = props.get('width', 32)
+
+    if direction == 'left':
+        # 左循环移位
+        constraint = f"ASSERT({dst} = {src_var} << {shift_amount} | {src_var} >> {width - shift_amount});"
+    else:
+        # 右循环移位
+        constraint = f"ASSERT({dst} = {src_var} >> {shift_amount} | {src_var} << {width - shift_amount});"
+
+    backend.constraints.append(constraint)
+    from loguru import logger
+    logger.debug(f"线性 ROTATE: {constraint}")
+
 @OperatorRegistry.register("permute", namespace="stp/linear", min_srcs=1)
 def handle_stp_linear_permute(backend, dst: str, srcs: list, props: dict):
     """
