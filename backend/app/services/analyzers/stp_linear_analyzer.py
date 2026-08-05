@@ -1,7 +1,7 @@
 # backend/app/services/analyzers/stp_linear_analyzer.py
 from .base_analyzer import BaseAnalyzer
 from ..vm.stp_linear_vm import StpLinearVM
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 from loguru import logger
 
 
@@ -116,15 +116,121 @@ class StpLinearAnalyzer(BaseAnalyzer):
     def _build_result(self) -> Dict[str, Any]:
         """
         构建最终的 CVC 代码
-
-        TODO: Implement in next tasks
         """
-        return {}
+        import os
+        from datetime import datetime
+
+        all_content = []
+
+        # 1. 变量声明
+        for var_name, decl in self.variables.items():
+            all_content.append(f"{decl}")
+
+        # 2. 约束语句
+        all_content.extend(self.constraints)
+
+        # 3. 权重变量声明和约束（如果有）
+        for weight_var in self.weight_vars:
+            if weight_var not in self.variables:
+                all_content.append(f"{weight_var} : BITVECTOR(32);")
+
+        # 4. 查询语句
+        all_content.append("QUERY(FALSE);")
+        all_content.append("COUNTEREXAMPLE;")
+
+        cvc_code = "\n".join(all_content)
+
+        # 保存 CVC 文件
+        output_dir = os.path.join(os.path.dirname(__file__), "..", "..", "..", "generated_cvc")
+        os.makedirs(output_dir, exist_ok=True)
+
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        filename = f"{self.algorithm_name}_linear_r{self.round_num}_{timestamp}.cvc"
+        file_path = os.path.join(output_dir, filename)
+
+        with open(file_path, "w", encoding="utf-8") as f:
+            f.write(cvc_code)
+
+        logger.info(f"CVC 文件已生成: {file_path}")
+
+        return {
+            "cvc": cvc_code,
+            "weights": self.weight_vars,
+            "file_path": file_path
+        }
 
     def _apply_user_constraints(self) -> None:
         """
         应用用户约束
 
-        TODO: Implement in next tasks
+        支持：
+        - 固定掩码值（free/fixed）
+        - 比特级约束
         """
-        pass
+        if not self.user_constraints:
+            return
+
+        logger.info(f"应用 {len(self.user_constraints)} 条用户约束")
+
+        for constraint in self.user_constraints:
+            if not constraint.get('enabled', True):
+                continue
+
+            # 解析目标变量
+            var_name = self._resolve_constraint_var(constraint)
+            if not var_name:
+                logger.warning(f"无法解析约束目标: {constraint.get('targetId')}")
+                continue
+
+            # 确保变量已声明
+            width = constraint.get('width', self.block_size // self.branch_num)
+            self.ensure_declaration(var_name, width)
+
+            # 生成约束语句
+            constraint_stmts = self._build_constraint_statements(var_name, constraint)
+            for stmt in constraint_stmts:
+                self.constraints.append(stmt)
+                logger.info(f"应用线性约束: {stmt}")
+
+        logger.info("用户约束应用完成")
+
+    def _resolve_constraint_var(self, constraint: Dict) -> Optional[str]:
+        """
+        根据约束目标解析变量名
+        """
+        target_id = constraint.get('targetId')
+        round_idx = constraint.get('round', 1)
+
+        return self.get_var(target_id, round_idx)
+
+    def _build_constraint_statements(self, var_name: str, constraint: Dict) -> List[str]:
+        """
+        构建 STP ASSERT 语句
+        """
+        bits = constraint.get('bits', [])
+        width = constraint.get('width', self.block_size // self.branch_num)
+
+        # 检查是否为完全固定值（无通配符）
+        is_full_fixed = all(b.get('value') != 'free' for b in bits) if bits else False
+
+        if is_full_fixed:
+            # 完全固定：ASSERT(var = value)
+            value_bits = []
+            for i in range(width - 1, -1, -1):
+                bit = next((b for b in bits if b.get('position') == i), None)
+                if bit and bit.get('value') != 'free':
+                    value_bits.append(str(bit['value']))
+                else:
+                    value_bits.append('0')
+
+            value_bin = ''.join(value_bits)
+            return [f"ASSERT({var_name} = 0bin{value_bin});"]
+        else:
+            # 部分固定：逐比特约束
+            statements = []
+            for bit in bits:
+                if bit.get('value') != 'free':
+                    pos = bit.get('position')
+                    val = bit.get('value')
+                    statements.append(f"ASSERT({var_name}[{pos}:{pos}] = 0bin{val});")
+            return statements

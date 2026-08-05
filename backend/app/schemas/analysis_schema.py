@@ -29,11 +29,14 @@ class AnalysisTaskType(str, Enum):
     DIFF_AUTO_SEARCH = "diff_auto_search"      # 自动化搜索
     DIFF_IMPOSSIBLE = "diff_impossible"        # 不可能差分
     DIFF_FIXED_PATH = "diff_fixed_path"        # 固定路径验证
-    
+
+    # 线性领域下的子模式
+    LINEAR_AUTO_SEARCH = "linear_auto_search"  # 线性特征搜索
+
     # 代数领域下的子模式
     ALG_BOOLEAN_SOLVE = "alg_boolean_solve"    # 布尔方程求解
     ALG_BIAS_COMPUTE = "alg_bias_compute"      # 偏差计算 (DATF)
-    
+
     # 通用模式
     FULL_SEARCH = "full_search"                # 全搜索模式
 
