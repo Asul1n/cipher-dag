@@ -1,7 +1,7 @@
 <template>
-  <AnalysisLayout>
+  <div class="fixed-mode-content">
     <!-- 配置内容 -->
-    <template #config>
+    <div class="config-section">
       <ConfigCard title="基础配置" cardId="fixed-basic-config">
         <el-form label-position="top" class="config-form">
           <el-form-item label="分析类型">
@@ -40,41 +40,65 @@
           <pre>{{ JSON.stringify(store.fixedParams, null, 2) }}</pre>
         </div>
       </ConfigCard>
-    </template>
+    </div>
 
     <!-- 底部操作按钮 -->
-    <template #footer>
-      <el-button class="run-btn" @click="store.submitTask('fixed')">
+    <div class="action-footer">
+      <el-button class="run-btn" @click="submitAnalysis">
         执行搜索任务
       </el-button>
       <el-button class="constraint-btn" @click="onConstraintConfig">
         <el-icon><Setting /></el-icon>
         高级约束配置
       </el-button>
-    </template>
-  </AnalysisLayout>
+    </div>
 
-  <!-- 约束管理面板 -->
-  <ConstraintManager />
+    <!-- 约束管理面板 -->
+    <ConstraintManager />
+  </div>
 </template>
 
 <script setup lang="ts">
 import { Setting } from '@element-plus/icons-vue'
 import { useAnalysisStore } from '@/stores/useAnalysisStore'
 import { useConstraintStore } from '@/stores/useConstraintStore'
-import AnalysisLayout from '@/components/analysis/AnalysisLayout.vue'
+import { useDiffAnalysisService } from '@/api/analyze/diff'
+import { useLinearAnalysisService } from '@/api/analyze/linear'
 import ConfigCard from '@/components/analysis/ConfigCard.vue'
 import ConstraintManager from '@/components/constraints/ConstraintManager.vue'
 
 const store = useAnalysisStore()
 const constraintStore = useConstraintStore()
+const diffService = useDiffAnalysisService()
+const linearService = useLinearAnalysisService()
 
 function onConstraintConfig() {
   constraintStore.isManagerVisible = true
 }
+
+async function submitAnalysis() {
+  if (store.fixedParams.analysisType === 'linear') {
+    await linearService.startLinearAnalysis('fixed')
+  } else {
+    await diffService.startDifferentialAnalysis('fixed')
+  }
+}
 </script>
 
 <style lang="scss" scoped>
+.fixed-mode-content {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 24px;
+  background: #f8fafc;
+}
+
+.config-section {
+  flex: 1;
+  overflow-y: auto;
+}
+
 .config-form {
   :deep(.el-form-item) {
     margin-bottom: 18px;
@@ -138,6 +162,14 @@ function onConstraintConfig() {
   }
 }
 
+.action-footer {
+  display: flex;
+  gap: 12px;
+  padding-top: 24px;
+  border-top: 1px solid #e2e8f0;
+  margin-top: 24px;
+}
+
 .run-btn {
   flex: 1;
   height: 48px;
@@ -184,6 +216,10 @@ function onConstraintConfig() {
 @media (max-width: 768px) {
   .form-row {
     grid-template-columns: 1fr;
+  }
+
+  .action-footer {
+    flex-direction: column;
   }
 }
 </style>
