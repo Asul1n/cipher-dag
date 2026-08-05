@@ -4,7 +4,8 @@ export const useAnalysisStore = defineStore('analysisStore', {
     state: () => ({
         autoParams: {
             maxWeight: 128,
-            searchMode: 'best'
+            searchMode: 'best',
+            analysisType: 'diff'
         },
         fixedParams: {
             analysisType: 'diff',

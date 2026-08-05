@@ -1,187 +1,176 @@
 <template>
-  <div class="industrial-page">
-    <!-- 顶部工具栏 -->
-    <header class="toolbar">
-      <div class="toolbar-left">
-        <span class="section-label">自动化扫描</span>
-        <span class="separator"></span>
-        <span class="breadcrumb">ANALYSIS / AUTO_SCAN</span>
-      </div>
-      <div class="toolbar-right">
-        <div class="status-indicator"></div>
-        <span class="status-text">READY</span>
-      </div>
-    </header>
-
-    <!-- 主内容区 -->
-    <div class="main-area">
-      <!-- 左侧配置 -->
-      <div class="config-column">
-        <!-- 基础策略 -->
-        <div class="config-section">
-          <div class="section-header">
-            <span class="section-number">01</span>
-            <span class="section-title">基础策略</span>
-          </div>
-
-          <div class="config-item">
-            <label class="config-label">权重阈值</label>
-            <div class="input-line">
-              <input
-                type="number"
-                v-model="store.autoParams.maxWeight"
-                class="num-input"
-              />
-              <span class="input-unit">MAX</span>
-            </div>
-          </div>
-
-          <div class="config-item">
-            <label class="config-label">返回模式</label>
-            <div class="radio-group">
-              <label class="radio-option" :class="{ active: store.autoParams.searchMode === 'best' }">
-                <input type="radio" value="best" v-model="store.autoParams.searchMode" />
-                <span class="radio-box"></span>
-                <span class="radio-label">最佳路径</span>
-              </label>
-              <label class="radio-option" :class="{ active: store.autoParams.searchMode === 'all' }">
-                <input type="radio" value="all" v-model="store.autoParams.searchMode" />
-                <span class="radio-box"></span>
-                <span class="radio-label">所有路径</span>
-              </label>
-            </div>
+  <div class="auto-mode-content">
+    <!-- 配置内容 -->
+    <div class="config-section">
+      <!-- 分析类型选择 -->
+      <ConfigCard title="分析类型" cardId="auto-analysis-type">
+        <div class="analysis-type-selector">
+          <el-radio-group v-model="store.autoParams.analysisType" size="large">
+            <el-radio-button label="diff">
+              <div class="type-option">
+                <el-icon><TrendCharts /></el-icon>
+                <span>差分分析</span>
+              </div>
+            </el-radio-button>
+            <el-radio-button label="linear">
+              <div class="type-option">
+                <el-icon><DataLine /></el-icon>
+                <span>线性分析</span>
+              </div>
+            </el-radio-button>
+          </el-radio-group>
+          <div class="type-description">
+            {{ analysisTypeDescription }}
           </div>
         </div>
+      </ConfigCard>
 
-        <!-- 求解引擎 -->
-        <div class="config-section">
-          <div class="section-header">
-            <span class="section-number">02</span>
-            <span class="section-title">求解引擎</span>
-          </div>
-
-          <div class="engine-grid">
-            <div
-              class="engine-option"
-              :class="{ active: store.solverConfig.engine === 'stp' }"
-              @click="store.setEngine('stp')"
-            >
-              <div class="engine-tag">STP</div>
-              <div class="engine-info">
-                <span class="engine-name">SMT Solver</span>
-                <span class="engine-desc">默认求解器</span>
-              </div>
+      <!-- 搜索策略 -->
+      <ConfigCard title="搜索策略" cardId="auto-search-strategy">
+        <el-form label-position="top" class="config-form">
+          <el-form-item label="权重阈值">
+            <el-input-number
+              v-model="store.autoParams.maxWeight"
+              :min="1"
+              :max="512"
+              :step="1"
+              class="full-width"
+            />
+            <div class="param-hint">
+              搜索的最大权重限制，较小的值会找到更优的路径
             </div>
-            <div
-              class="engine-option"
-              :class="{ active: store.solverConfig.engine === 'milp' }"
-              @click="store.setEngine('milp')"
-            >
-              <div class="engine-tag">MILP</div>
-              <div class="engine-info">
-                <span class="engine-name">CBC Solver</span>
-                <span class="engine-desc">优化求解</span>
-              </div>
-              <div class="engine-badge">NEW</div>
-            </div>
-          </div>
+          </el-form-item>
 
-          <!-- MILP 配置 -->
-          <transition name="expand">
-            <div v-if="store.solverConfig.engine === 'milp'" class="milp-config">
-              <div class="config-item">
-                <label class="config-label">优化目标</label>
-                <select v-model="store.solverConfig.objective" class="select-input">
-                  <option value="max_probability">最大化概率</option>
-                  <option value="min_active_sbox">最小化 S-box</option>
-                </select>
-              </div>
-
-              <div class="config-item">
-                <label class="config-label">超时时间</label>
-                <div class="input-line">
-                  <input
-                    type="number"
-                    v-model="store.solverConfig.timeout"
-                    class="num-input"
-                  />
-                  <span class="input-unit">SEC</span>
+          <el-form-item label="返回模式">
+            <el-radio-group v-model="store.autoParams.searchMode">
+              <el-radio-button label="best">
+                <div class="mode-option">
+                  <el-icon><Star /></el-icon>
+                  <span>最佳路径</span>
                 </div>
-              </div>
-
-              <div class="config-item">
-                <label class="config-label">最优间隔</label>
-                <div class="slider-line">
-                  <input
-                    type="range"
-                    v-model="store.solverConfig.gap"
-                    min="0"
-                    max="0.1"
-                    step="0.01"
-                    class="slider"
-                  />
-                  <span class="slider-value">{{ (store.solverConfig.gap * 100).toFixed(0) }}%</span>
+              </el-radio-button>
+              <el-radio-button label="all">
+                <div class="mode-option">
+                  <el-icon><List /></el-icon>
+                  <span>所有路径</span>
                 </div>
-              </div>
-            </div>
-          </transition>
-        </div>
+              </el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+        </el-form>
+      </ConfigCard>
 
-        <!-- 启动按钮 -->
-        <div class="action-bar">
-          <button class="btn-execute" @click="handleStart">
-            <span class="btn-icon">▶</span>
-            <span>执行扫描</span>
-          </button>
+      <!-- 求解引擎 -->
+      <ConfigCard title="求解引擎" cardId="auto-solver-engine">
+        <div class="engine-grid">
+          <div
+            class="engine-card"
+            :class="{ active: store.solverConfig.engine === 'stp' }"
+            @click="store.setEngine('stp')"
+          >
+            <div class="engine-header">
+              <div class="engine-logo">STP</div>
+              <el-tag v-if="store.solverConfig.engine === 'stp'" type="success" size="small">
+                当前
+              </el-tag>
+            </div>
+            <div class="engine-info">
+              <div class="engine-name">SMT Solver</div>
+              <div class="engine-desc">基于位向量的约束求解器，适合复杂的密码分析</div>
+            </div>
+          </div>
 
-          <button class="btn-constraint" @click="onConstraintConfig">
-            <span class="btn-icon">⚙</span>
-            <span>约束配置</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- 右侧状态栏 -->
-      <div class="status-column">
-        <!-- 实时状态 -->
-        <div class="status-panel">
-          <div class="panel-header">状态</div>
-          <div class="status-list">
-            <div class="status-row">
-              <span class="status-key">引擎</span>
-              <span class="status-val">{{ store.solverConfig.engine.toUpperCase() }}</span>
+          <div
+            class="engine-card"
+            :class="{ active: store.solverConfig.engine === 'milp' }"
+            @click="store.setEngine('milp')"
+          >
+            <div class="engine-header">
+              <div class="engine-logo">MILP</div>
+              <el-tag v-if="store.solverConfig.engine === 'milp'" type="success" size="small">
+                当前
+              </el-tag>
+              <el-tag type="warning" size="small">NEW</el-tag>
             </div>
-            <div class="status-row">
-              <span class="status-key">模式</span>
-              <span class="status-val">{{ store.autoParams.searchMode === 'best' ? 'BEST' : 'ALL' }}</span>
-            </div>
-            <div class="status-row">
-              <span class="status-key">权重</span>
-              <span class="status-val">{{ store.autoParams.maxWeight }}</span>
-            </div>
-            <div class="status-row" v-if="store.solverConfig.engine === 'milp'">
-              <span class="status-key">超时</span>
-              <span class="status-val">{{ store.solverConfig.timeout }}s</span>
+            <div class="engine-info">
+              <div class="engine-name">Mixed Integer LP</div>
+              <div class="engine-desc">混合整数线性规划，支持最优解搜索</div>
             </div>
           </div>
         </div>
 
-        <!-- 说明 -->
-        <div class="info-panel">
-          <div class="panel-header">说明</div>
-          <div class="info-list">
-            <p>▸ 自动机模式遍历算子状态转移图</p>
-            <p>▸ 适用于高轮次特征分析</p>
-            <p>▸ MILP 支持概率最优化</p>
-          </div>
-        </div>
+        <!-- MILP 专属配置 -->
+        <transition name="slide-fade">
+          <div v-if="store.solverConfig.engine === 'milp'" class="milp-config">
+            <el-form label-position="top" class="config-form">
+              <el-form-item label="优化目标">
+                <el-select v-model="store.solverConfig.objective" class="full-width">
+                  <el-option label="最大化概率" value="max_probability" />
+                  <el-option label="最小化 S-box 数量" value="min_active_sbox" />
+                </el-select>
+              </el-form-item>
 
-        <!-- 数据预览 -->
-        <div class="data-panel">
-          <div class="panel-header">DATA</div>
-          <pre class="data-code">{{ JSON.stringify({...store.autoParams, engine: store.solverConfig.engine}, null, 2) }}</pre>
+              <el-form-item label="求解超时">
+                <el-input-number
+                  v-model="store.solverConfig.timeout"
+                  :min="30"
+                  :max="3600"
+                  :step="30"
+                  class="full-width"
+                />
+                <span class="param-unit">秒</span>
+              </el-form-item>
+
+              <el-form-item label="最优解间隔">
+                <el-slider
+                  v-model="store.solverConfig.gap"
+                  :min="0"
+                  :max="0.1"
+                  :step="0.01"
+                  :format-tooltip="formatGap"
+                />
+              </el-form-item>
+            </el-form>
+          </div>
+        </transition>
+      </ConfigCard>
+
+      <!-- 方法论说明 -->
+      <ConfigCard title="方法论说明" cardId="auto-methodology" :defaultCollapsed="true">
+        <div class="methodology-content">
+          <p v-if="store.autoParams.analysisType === 'diff'">
+            自动差分分析通过搜索所有可能的输入差分，找到概率最高的差分路径。
+          </p>
+          <p v-else>
+            自动线性分析通过搜索所有可能的线性掩码，找到偏差最显著的线性特征。
+          </p>
+          <div class="formula-box">
+            <span v-if="store.autoParams.analysisType === 'diff'">
+              $$ \max_{\Delta X, \Delta Y} Pr[\Delta X \to \Delta Y] $$
+            </span>
+            <span v-else>
+              $$ \max_{\Gamma X, \Gamma Y} |Bias(\Gamma X \cdot X \oplus \Gamma Y \cdot Y)| $$
+            </span>
+          </div>
+          <ul class="doc-notes">
+            <li>自动探索最佳传播路径</li>
+            <li>支持 ARX 和 SPN 类算法</li>
+            <li>可结合用户约束进行定向搜索</li>
+          </ul>
         </div>
-      </div>
+      </ConfigCard>
+    </div>
+
+    <!-- 底部操作按钮 -->
+    <div class="action-footer">
+      <el-button class="run-btn" type="primary" @click="submitAnalysis">
+        <el-icon><VideoPlay /></el-icon>
+        <span>启动自动搜索</span>
+      </el-button>
+      <el-button class="constraint-btn" @click="onConstraintConfig">
+        <el-icon><Setting /></el-icon>
+        <span>高级约束</span>
+      </el-button>
     </div>
 
     <!-- 约束管理面板 -->
@@ -190,524 +179,255 @@
 </template>
 
 <script setup lang="ts">
-import { Setting } from '@element-plus/icons-vue'
+import { computed } from 'vue'
+import {
+  Setting,
+  VideoPlay,
+  TrendCharts,
+  DataLine,
+  Star,
+  List
+} from '@element-plus/icons-vue'
 import { useAnalysisStore } from '@/stores/useAnalysisStore'
 import { useConstraintStore } from '@/stores/useConstraintStore'
+import { useDiffAnalysisService } from '@/api/analyze/diff'
+import { useLinearAnalysisService } from '@/api/analyze/linear'
+import ConfigCard from '@/components/analysis/ConfigCard.vue'
 import ConstraintManager from '@/components/constraints/ConstraintManager.vue'
-import { ElMessage } from 'element-plus'
 
 const store = useAnalysisStore()
 const constraintStore = useConstraintStore()
+const diffService = useDiffAnalysisService()
+const linearService = useLinearAnalysisService()
 
-async function handleStart() {
-  await store.submitTask('auto')
-  ElMessage({ message: '已提交', type: 'success' })
-}
+// 动态描述
+const analysisTypeDescription = computed(() =>
+  store.autoParams.analysisType === 'diff'
+    ? '自动搜索最优差分路径，计算差分概率'
+    : '自动搜索最优线性特征，计算线性偏差'
+)
+
+// 格式化间隔
+const formatGap = (val: number) => `${(val * 100).toFixed(0)}%`
 
 function onConstraintConfig() {
   constraintStore.isManagerVisible = true
 }
+
+async function submitAnalysis() {
+  if (store.autoParams.analysisType === 'linear') {
+    await linearService.startLinearAnalysis('auto')
+  } else {
+    await diffService.startDifferentialAnalysis('auto')
+  }
+}
 </script>
 
 <style lang="scss" scoped>
-$gray-900: #0a0a0a;
-$gray-800: #171717;
-$gray-700: #262626;
-$gray-600: #404040;
-$gray-500: #525252;
-$gray-400: #737373;
-$gray-300: #a3a3a3;
-$gray-200: #d4d4d4;
-$gray-100: #e5e5e5;
-$gray-50: #fafafa;
-
-$accent: #3b82f6;
-$success: #22c55e;
-
-.industrial-page {
-  height: calc(100vh - 60px);
-  background: $gray-900;
-  color: $gray-100;
-  font-family: 'JetBrains Mono', 'SF Mono', monospace;
+.auto-mode-content {
   display: flex;
   flex-direction: column;
-}
-
-// 顶部工具栏
-.toolbar {
-  height: 40px;
-  background: $gray-800;
-  border-bottom: 1px solid $gray-700;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0 24px;
-
-  .toolbar-left {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-
-    .section-label {
-      font-size: 13px;
-      font-weight: 600;
-      color: $gray-50;
-    }
-
-    .separator {
-      width: 1px;
-      height: 14px;
-      background: $gray-600;
-    }
-
-    .breadcrumb {
-      font-size: 11px;
-      color: $gray-500;
-      letter-spacing: 1px;
-    }
-  }
-
-  .toolbar-right {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-
-    .status-indicator {
-      width: 6px;
-      height: 6px;
-      background: $success;
-      border-radius: 50%;
-    }
-
-    .status-text {
-      font-size: 10px;
-      color: $success;
-      letter-spacing: 1px;
-    }
-  }
-}
-
-// 主区域
-.main-area {
-  flex: 1;
-  display: grid;
-  grid-template-columns: 1fr 260px;
-  gap: 1px;
-  background: $gray-700;
-  overflow: hidden;
-}
-
-// 左侧配置
-.config-column {
-  background: $gray-900;
-  padding: 32px 40px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 32px;
+  height: 100%;
+  padding: 24px;
+  background: #f8fafc;
 }
 
 .config-section {
-  .section-header {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.config-form {
+  :deep(.el-form-item) {
+    margin-bottom: 18px;
+  }
+
+  :deep(.el-form-item__label) {
+    font-size: 13px;
+    font-weight: 600;
+    color: #475569;
+  }
+}
+
+.full-width {
+  width: 100%;
+}
+
+.param-hint {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.param-unit {
+  margin-left: 8px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+// 分析类型选择器
+.analysis-type-selector {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+
+  .type-option {
     display: flex;
     align-items: center;
-    gap: 16px;
-    margin-bottom: 20px;
-    padding-bottom: 12px;
-    border-bottom: 1px solid $gray-700;
+    gap: 8px;
+  }
 
-    .section-number {
-      font-size: 10px;
-      color: $gray-500;
-      letter-spacing: 1px;
-    }
-
-    .section-title {
-      font-size: 12px;
-      font-weight: 600;
-      color: $gray-300;
-      letter-spacing: 0.5px;
-    }
+  .type-description {
+    font-size: 13px;
+    color: #64748b;
+    padding-left: 12px;
+    border-left: 3px solid #e2e8f0;
   }
 }
 
-.config-item {
-  margin-bottom: 20px;
-
-  .config-label {
-    display: block;
-    font-size: 11px;
-    color: $gray-500;
-    letter-spacing: 0.5px;
-    margin-bottom: 8px;
-  }
-}
-
-.input-line {
+// 模式选择
+.mode-option {
   display: flex;
   align-items: center;
-  gap: 12px;
-  border: 1px solid $gray-700;
-  background: $gray-800;
-
-  .num-input {
-    flex: 1;
-    background: transparent;
-    border: none;
-    padding: 12px 16px;
-    font-size: 14px;
-    color: $gray-50;
-    font-family: inherit;
-    outline: none;
-
-    &::-webkit-inner-spin-button {
-      -webkit-appearance: none;
-    }
-  }
-
-  .input-unit {
-    font-size: 10px;
-    color: $gray-500;
-    padding-right: 16px;
-    letter-spacing: 1px;
-  }
-}
-
-.radio-group {
-  display: flex;
-  gap: 1px;
-  background: $gray-700;
-}
-
-.radio-option {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 14px 16px;
-  background: $gray-800;
-  cursor: pointer;
-  transition: background 0.15s;
-
-  input {
-    display: none;
-  }
-
-  .radio-box {
-    width: 12px;
-    height: 12px;
-    border: 1px solid $gray-500;
-    position: relative;
-
-    &::after {
-      content: '';
-      position: absolute;
-      inset: 2px;
-      background: $accent;
-      opacity: 0;
-      transition: opacity 0.15s;
-    }
-  }
-
-  .radio-label {
-    font-size: 12px;
-    color: $gray-400;
-  }
-
-  &.active {
-    background: $gray-700;
-
-    .radio-box::after {
-      opacity: 1;
-    }
-
-    .radio-label {
-      color: $gray-100;
-    }
-  }
-
-  &:hover {
-    background: $gray-700;
-  }
+  gap: 8px;
 }
 
 // 引擎选择
 .engine-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 1px;
-  background: $gray-700;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
 }
 
-.engine-option {
+.engine-card {
   padding: 20px;
-  background: $gray-800;
+  background: #fff;
+  border: 2px solid #e2e8f0;
+  border-radius: 12px;
   cursor: pointer;
-  transition: background 0.15s;
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  transition: all 0.2s;
 
-  .engine-tag {
-    font-size: 16px;
-    font-weight: 700;
-    color: $gray-300;
-    letter-spacing: 2px;
-  }
-
-  .engine-info {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-
-    .engine-name {
-      font-size: 11px;
-      color: $gray-400;
-    }
-
-    .engine-desc {
-      font-size: 10px;
-      color: $gray-500;
-    }
-  }
-
-  .engine-badge {
-    position: absolute;
-    top: 12px;
-    right: 12px;
-    font-size: 9px;
-    padding: 2px 6px;
-    background: $accent;
-    color: white;
-    letter-spacing: 0.5px;
+  &:hover {
+    border-color: #3b82f6;
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(59, 130, 246, 0.15);
   }
 
   &.active {
-    background: $gray-700;
-
-    .engine-tag {
-      color: $accent;
-    }
+    border-color: #3b82f6;
+    background: #eff6ff;
   }
 
-  &:hover {
-    background: $gray-700;
+  .engine-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+
+  .engine-logo {
+    font-size: 20px;
+    font-weight: 700;
+    color: #1e293b;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  .engine-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: #334155;
+    margin-bottom: 4px;
+  }
+
+  .engine-desc {
+    font-size: 12px;
+    color: #64748b;
   }
 }
 
 // MILP 配置
 .milp-config {
   margin-top: 16px;
-  padding: 16px;
-  background: $gray-800;
-  border-left: 2px solid $accent;
-
-  .select-input {
-    width: 100%;
-    background: $gray-900;
-    border: 1px solid $gray-700;
-    padding: 10px 12px;
-    font-size: 12px;
-    color: $gray-100;
-    font-family: inherit;
-    outline: none;
-
-    &:focus {
-      border-color: $accent;
-    }
-
-    option {
-      background: $gray-800;
-      color: $gray-100;
-    }
-  }
-
-  .slider-line {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-
-    .slider {
-      flex: 1;
-      -webkit-appearance: none;
-      height: 2px;
-      background: $gray-600;
-      outline: none;
-
-      &::-webkit-slider-thumb {
-        -webkit-appearance: none;
-        width: 12px;
-        height: 12px;
-        background: $accent;
-        cursor: pointer;
-      }
-    }
-
-    .slider-value {
-      font-size: 12px;
-      color: $accent;
-      min-width: 32px;
-    }
-  }
+  padding-top: 16px;
+  border-top: 1px solid #e2e8f0;
 }
 
-.expand-enter-active,
-.expand-leave-active {
-  transition: all 0.2s;
-  max-height: 300px;
-  overflow: hidden;
-}
-
-.expand-enter-from,
-.expand-leave-to {
-  max-height: 0;
-  opacity: 0;
-}
-
-// 启动按钮
-.action-bar {
-  margin-top: auto;
-  padding-top: 32px;
-  display: flex;
-  gap: 12px;
-
-  .btn-execute {
-    flex: 1;
-    height: 52px;
-    background: $accent;
-    border: none;
-    color: white;
-    font-size: 13px;
-    font-weight: 600;
-    font-family: inherit;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    transition: background 0.15s;
-
-    &:hover {
-      background: #2563eb;
-    }
-
-    .btn-icon {
-      font-size: 10px;
-    }
-  }
-
-  .btn-constraint {
-    height: 52px;
-    background: $gray-700;
-    border: 1px solid $gray-600;
-    color: $gray-200;
-    font-size: 13px;
-    font-weight: 600;
-    font-family: inherit;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    transition: all 0.15s;
-    padding: 0 24px;
-
-    &:hover {
-      background: $gray-600;
-      border-color: $gray-500;
-    }
-
-    .btn-icon {
-      font-size: 14px;
-    }
-  }
-}
-
-// 右侧状态栏
-.status-column {
-  background: $gray-800;
-  border-left: 1px solid $gray-700;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.status-panel,
-.info-panel,
-.data-panel {
-  border-bottom: 1px solid $gray-700;
-
-  .panel-header {
-    padding: 12px 16px;
-    font-size: 10px;
-    color: $gray-500;
-    letter-spacing: 1px;
-    background: $gray-900;
-  }
-}
-
-.status-list {
-  padding: 12px 16px;
-
-  .status-row {
-    display: flex;
-    justify-content: space-between;
-    padding: 8px 0;
-
-    .status-key {
-      font-size: 11px;
-      color: $gray-500;
-    }
-
-    .status-val {
-      font-size: 11px;
-      color: $gray-200;
-      font-weight: 500;
-    }
-  }
-}
-
-.info-list {
-  padding: 12px 16px;
+// 方法论内容
+.methodology-content {
+  font-size: 13px;
+  color: #475569;
+  line-height: 1.6;
 
   p {
-    margin: 0;
-    padding: 6px 0;
-    font-size: 11px;
-    color: $gray-400;
+    margin-bottom: 12px;
   }
 }
 
-.data-panel {
-  flex: 1;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
+.formula-box {
+  background: #fff;
+  padding: 16px;
+  margin: 12px 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  text-align: center;
+  font-family: 'JetBrains Mono', monospace;
+}
 
-  .data-code {
-    margin: 0;
-    padding: 12px;
-    font-size: 10px;
-    color: $gray-500;
-    overflow: auto;
-    flex: 1;
+.doc-notes {
+  padding-left: 20px;
+  margin-top: 12px;
+
+  li {
+    margin-bottom: 8px;
+  }
+}
+
+// 操作按钮
+.action-footer {
+  display: flex;
+  gap: 12px;
+  padding-top: 24px;
+  border-top: 1px solid #e2e8f0;
+  margin-top: 24px;
+}
+
+.run-btn {
+  flex: 1;
+  height: 48px;
+  font-weight: 700;
+  font-size: 14px;
+  border-radius: 6px;
+}
+
+.constraint-btn {
+  height: 48px;
+  background: #fff;
+  color: #1a1a1a;
+  border: 1px solid #e2e8f0;
+  font-weight: 600;
+  font-size: 14px;
+  border-radius: 6px;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  &:hover {
+    background: #f8fafc;
+    border-color: #2563eb;
+    color: #2563eb;
   }
 }
 
 // 响应式
 @media (max-width: 768px) {
-  .main-area {
-    grid-template-columns: 1fr;
-  }
-
-  .status-column {
-    border-left: none;
-    border-top: 1px solid $gray-700;
-  }
-
   .engine-grid {
     grid-template-columns: 1fr;
+  }
+
+  .action-footer {
+    flex-direction: column;
   }
 }
 </style>
