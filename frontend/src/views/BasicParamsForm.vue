@@ -1,135 +1,236 @@
 <template>
-  <div class="industrial-page">
-    <!-- 顶部工具栏 -->
-    <header class="toolbar">
-      <div class="toolbar-left">
-        <span class="section-label">参数配置</span>
-        <span class="separator"></span>
-        <span class="breadcrumb">ALGORITHM / CONFIG</span>
-      </div>
-      <div class="toolbar-right">
-        <div class="status-indicator"></div>
-        <span class="status-text">ACTIVE</span>
-      </div>
-    </header>
+  <div class="basic-params-content">
+    <!-- 配置内容 -->
+    <div class="config-section">
+      <!-- 算法标识 -->
+      <ConfigCard title="算法标识" cardId="algorithm-identity">
+        <el-form label-position="top" class="config-form">
+          <el-form-item label="算法名称">
+            <el-input
+              v-model="local.algorithmName"
+              placeholder="例如: ChaCha, AES, LEA, Speck"
+              @input="syncToStore"
+            >
+              <template #prefix>
+                <el-icon><Cpu /></el-icon>
+              </template>
+            </el-input>
+          </el-form-item>
 
-    <!-- 主内容区 -->
-    <div class="main-area">
-      <!-- 左侧表单 -->
-      <div class="form-column">
-        <!-- 算法标识 -->
-        <div class="input-group">
-          <label class="input-label">算法名称</label>
-          <input
-            type="text"
-            v-model="local.algorithmName"
-            placeholder="AES / LEA / Speck"
-            @input="syncToStore"
-            class="text-input"
-          />
-        </div>
+          <el-form-item label="算法描述（可选）">
+            <el-input
+              v-model="local.note"
+              type="textarea"
+              :rows="2"
+              placeholder="例如: 256-bit block cipher with 32 rounds"
+              @input="syncToStore"
+            />
+          </el-form-item>
+        </el-form>
+      </ConfigCard>
 
-        <!-- 几何参数 -->
-        <div class="input-group">
-          <label class="input-label">几何参数</label>
-          <div class="param-grid">
-            <div class="param-item">
-              <span class="param-label">分组</span>
-              <input
-                type="number"
+      <!-- 几何参数 -->
+      <ConfigCard title="几何参数" cardId="geometry-params">
+        <div class="geometry-grid">
+          <div class="param-card">
+            <div class="param-header">
+              <el-icon class="param-icon"><Grid /></el-icon>
+              <span class="param-label">分组长度</span>
+            </div>
+            <div class="param-content">
+              <el-input-number
                 v-model="local.blockSize"
+                :min="16"
+                :max="512"
+                :step="16"
                 @change="syncToStore"
-                class="num-input"
+                class="param-input"
               />
               <span class="param-unit">bits</span>
             </div>
-            <div class="param-item">
-              <span class="param-label">分支</span>
-              <input
-                type="number"
+            <div class="param-hint">标准值: 64, 128, 256, 512</div>
+          </div>
+
+          <div class="param-card">
+            <div class="param-header">
+              <el-icon class="param-icon"><Share /></el-icon>
+              <span class="param-label">分支数</span>
+            </div>
+            <div class="param-content">
+              <el-input-number
                 v-model="local.branchNum"
+                :min="1"
+                :max="32"
+                :step="1"
                 @change="syncToStore"
-                class="num-input"
+                class="param-input"
               />
               <span class="param-unit">个</span>
             </div>
-            <div class="param-item">
+            <div class="param-hint">应能整除分组长度</div>
+          </div>
+
+          <div class="param-card">
+            <div class="param-header">
+              <el-icon class="param-icon"><Refresh /></el-icon>
               <span class="param-label">轮数</span>
-              <input
-                type="number"
+            </div>
+            <div class="param-content">
+              <el-input-number
                 v-model="local.roundNum"
+                :min="1"
+                :max="64"
+                :step="1"
                 @change="syncToStore"
-                class="num-input"
+                class="param-input"
               />
               <span class="param-unit">轮</span>
             </div>
-          </div>
-          <div class="computed-line" v-if="local.blockSize && local.branchNum">
-            <span class="computed-label">计算:</span>
-            <span class="computed-value">{{ Math.floor(local.blockSize / local.branchNum) }} bits/分支</span>
+            <div class="param-hint">建议: 测试时用 2-5 轮</div>
           </div>
         </div>
 
-        <!-- 备注 -->
-        <div class="input-group">
-          <label class="input-label">备注</label>
-          <textarea
-            v-model="local.note"
-            placeholder="配置说明..."
-            @input="syncToStore"
-            class="text-area"
-            rows="2"
-          ></textarea>
+        <!-- 计算结果 -->
+        <div v-if="computedWordSize" class="computed-result">
+          <el-icon><Calculator /></el-icon>
+          <div class="computed-info">
+            <span class="computed-label">每分支字长：</span>
+            <span class="computed-value">{{ computedWordSize }} bits</span>
+          </div>
         </div>
-      </div>
+      </ConfigCard>
 
-      <!-- 右侧操作栏 -->
-      <div class="action-column">
-        <!-- 操作按钮 -->
-        <div class="action-group">
-          <button class="btn-primary" @click="handleSave" :disabled="saving">
-            {{ saving ? '保存中...' : '保存配置' }}
-          </button>
-          <button class="btn-secondary" @click="onReset">重置</button>
-          <button class="btn-link" @click="fillExample">加载模板</button>
+      <!-- 快速模板 -->
+      <ConfigCard title="快速模板" cardId="quick-templates" :defaultCollapsed="true">
+        <div class="template-grid">
+          <div
+            v-for="template in algorithmTemplates"
+            :key="template.name"
+            class="template-card"
+            @click="applyTemplate(template)"
+          >
+            <div class="template-icon">{{ template.icon }}</div>
+            <div class="template-info">
+              <div class="template-name">{{ template.name }}</div>
+              <div class="template-desc">{{ template.desc }}</div>
+            </div>
+          </div>
         </div>
+      </ConfigCard>
 
-        <!-- 配置预览 -->
-        <div class="preview-box">
+      <!-- 配置预览 -->
+      <ConfigCard title="配置预览" cardId="config-preview" :defaultCollapsed="true">
+        <div class="preview-container">
           <div class="preview-header">
-            <span class="preview-label">CONFIG</span>
+            <span class="preview-label">JSON CONFIG</span>
+            <el-button
+              size="small"
+              text
+              @click="copyConfig"
+            >
+              <el-icon><DocumentCopy /></el-icon>
+              复制
+            </el-button>
           </div>
           <pre class="preview-code">{{ prettyParams }}</pre>
         </div>
+      </ConfigCard>
+    </div>
 
-        <!-- 提示 -->
-        <div class="hints">
-          <div class="hint-item">
-            <span class="hint-marker">▸</span>
-            <span>分组长度建议使用标准值: 64, 128, 256</span>
-          </div>
-          <div class="hint-item">
-            <span class="hint-marker">▸</span>
-            <span>分支数应能整除分组长度</span>
-          </div>
-        </div>
-      </div>
+    <!-- 底部操作按钮 -->
+    <div class="action-footer">
+      <el-button class="save-btn" type="primary" @click="handleSave" :loading="saving">
+        <el-icon><Check /></el-icon>
+        <span>保存配置</span>
+      </el-button>
+      <el-button class="reset-btn" @click="handleReset">
+        <el-icon><RefreshRight /></el-icon>
+        <span>重置</span>
+      </el-button>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import {
+  Cpu,
+  Grid,
+  Share,
+  Refresh,
+  Calculator,
+  DocumentCopy,
+  Check,
+  RefreshRight
+} from '@element-plus/icons-vue'
 import { useBasicParamsForm } from '@/composables/useBasicParamsForm'
 import { useNodeStore } from '@/stores/useNodeStore'
 import { ElMessage } from 'element-plus'
+import ConfigCard from '@/components/analysis/ConfigCard.vue'
 
-const { formRef, local, rules, syncToStore, onReset, fillExample, store } = useBasicParamsForm()
+const { formRef, local, rules, syncToStore, onReset, store } = useBasicParamsForm()
 const saving = ref(false)
 const nodeStore = useNodeStore()
 
+// 预定义算法模板
+const algorithmTemplates = [
+  {
+    name: 'ChaCha',
+    icon: '🔐',
+    desc: '256-bit, 16 branches, 20 rounds',
+    config: { algorithmName: 'ChaCha', blockSize: 512, branchNum: 16, roundNum: 20 }
+  },
+  {
+    name: 'AES',
+    icon: '🔒',
+    desc: '128-bit, 4 branches, 10 rounds',
+    config: { algorithmName: 'AES', blockSize: 128, branchNum: 4, roundNum: 10 }
+  },
+  {
+    name: 'LEA',
+    icon: '🛡️',
+    desc: '128-bit, 4 branches, 24 rounds',
+    config: { algorithmName: 'LEA', blockSize: 128, branchNum: 4, roundNum: 24 }
+  },
+  {
+    name: 'SPECK',
+    icon: '⚙️',
+    desc: '32-bit, 2 branches, 22 rounds',
+    config: { algorithmName: 'SPECK', blockSize: 32, branchNum: 2, roundNum: 22 }
+  },
+  {
+    name: 'SIMON',
+    icon: '🔷',
+    desc: '64-bit, 2 branches, 32 rounds',
+    config: { algorithmName: 'SIMON', blockSize: 64, branchNum: 2, roundNum: 32 }
+  },
+  {
+    name: 'Custom',
+    icon: '✏️',
+    desc: '自定义配置',
+    config: { algorithmName: 'Custom', blockSize: 64, branchNum: 2, roundNum: 4 }
+  }
+]
+
+// 计算每分支字长
+const computedWordSize = computed(() => {
+  if (local.blockSize && local.branchNum && local.blockSize % local.branchNum === 0) {
+    return local.blockSize / local.branchNum
+  }
+  return null
+})
+
+// 格式化配置显示
 const prettyParams = computed(() => JSON.stringify(store.config, null, 2))
 
+// 应用模板
+function applyTemplate(template: typeof algorithmTemplates[0]) {
+  Object.assign(local, template.config)
+  syncToStore()
+  ElMessage.success(`已加载 ${template.name} 模板`)
+}
+
+// 保存配置
 async function handleSave() {
   if (!formRef.value) return
   try {
@@ -137,361 +238,276 @@ async function handleSave() {
     saving.value = true
     syncToStore()
 
-    const newBitwidth = Math.floor(local.blockSize / local.branchNum)
-    if (!isNaN(newBitwidth) && newBitwidth > 0) {
-      nodeStore.updateAllNodesBitwidth(newBitwidth)
+    // 更新节点比特宽度
+    if (computedWordSize.value && computedWordSize.value > 0) {
+      nodeStore.updateAllNodesBitwidth(computedWordSize.value)
     }
 
-    ElMessage({ message: '已保存', type: 'success' })
+    ElMessage.success('配置已保存')
   } catch (error) {
     console.error('Validate error:', error)
   } finally {
     saving.value = false
   }
 }
+
+// 重置配置
+function handleReset() {
+  onReset()
+  ElMessage.info('已重置配置')
+}
+
+// 复制配置
+function copyConfig() {
+  navigator.clipboard.writeText(prettyParams.value)
+  ElMessage.success('已复制到剪贴板')
+}
 </script>
 
 <style lang="scss" scoped>
-$gray-900: #0a0a0a;
-$gray-800: #171717;
-$gray-700: #262626;
-$gray-600: #404040;
-$gray-500: #525252;
-$gray-400: #737373;
-$gray-300: #a3a3a3;
-$gray-200: #d4d4d4;
-$gray-100: #e5e5e5;
-$gray-50: #fafafa;
-
-$accent: #3b82f6;
-$success: #22c55e;
-
-.industrial-page {
-  height: calc(100vh - 60px);
-  background: $gray-900;
-  color: $gray-100;
-  font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
+.basic-params-content {
   display: flex;
   flex-direction: column;
+  height: 100%;
+  padding: 24px;
+  background: #f8fafc;
 }
 
-// 顶部工具栏
-.toolbar {
-  height: 40px;
-  background: $gray-800;
-  border-bottom: 1px solid $gray-700;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0 24px;
-
-  .toolbar-left {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-
-    .section-label {
-      font-size: 13px;
-      font-weight: 600;
-      color: $gray-50;
-      letter-spacing: 0.5px;
-    }
-
-    .separator {
-      width: 1px;
-      height: 14px;
-      background: $gray-600;
-    }
-
-    .breadcrumb {
-      font-size: 11px;
-      color: $gray-500;
-      letter-spacing: 1px;
-    }
-  }
-
-  .toolbar-right {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-
-    .status-indicator {
-      width: 6px;
-      height: 6px;
-      background: $success;
-      border-radius: 50%;
-    }
-
-    .status-text {
-      font-size: 10px;
-      color: $success;
-      letter-spacing: 1px;
-    }
-  }
-}
-
-// 主区域
-.main-area {
+.config-section {
   flex: 1;
-  display: grid;
-  grid-template-columns: 1fr 280px;
-  gap: 1px;
-  background: $gray-700;
-}
-
-// 左侧表单
-.form-column {
-  background: $gray-900;
-  padding: 32px 40px;
-  display: flex;
-  flex-direction: column;
-  gap: 32px;
   overflow-y: auto;
 }
 
-.input-group {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+.config-form {
+  :deep(.el-form-item) {
+    margin-bottom: 18px;
+  }
 
-  .input-label {
-    font-size: 11px;
+  :deep(.el-form-item__label) {
+    font-size: 13px;
     font-weight: 600;
-    color: $gray-400;
-    letter-spacing: 1px;
-    text-transform: uppercase;
+    color: #475569;
   }
 }
 
-.text-input {
-  background: $gray-800;
-  border: 1px solid $gray-700;
-  border-radius: 0;
-  padding: 12px 16px;
-  font-size: 14px;
-  color: $gray-50;
-  font-family: inherit;
-  outline: none;
-  transition: border-color 0.15s;
-
-  &:focus {
-    border-color: $accent;
-    background: $gray-700;
-  }
-
-  &::placeholder {
-    color: $gray-500;
-  }
-}
-
-.param-grid {
+// 几何参数网格
+.geometry-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 1px;
-  background: $gray-700;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
 }
 
-.param-item {
-  background: $gray-800;
+.param-card {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
   padding: 16px;
+  transition: all 0.2s;
+
+  &:hover {
+    border-color: #3b82f6;
+    box-shadow: 0 2px 8px rgba(59, 130, 246, 0.1);
+  }
+}
+
+.param-header {
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 8px;
+  margin-bottom: 12px;
+
+  .param-icon {
+    color: #3b82f6;
+    font-size: 18px;
+  }
 
   .param-label {
-    font-size: 10px;
-    color: $gray-500;
-    letter-spacing: 0.5px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #334155;
   }
+}
 
-  .num-input {
-    background: $gray-900;
-    border: none;
-    padding: 8px 0;
-    font-size: 20px;
-    font-weight: 300;
-    color: $gray-50;
-    font-family: inherit;
-    outline: none;
-    width: 100%;
-    text-align: left;
+.param-content {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 
-    &::-webkit-inner-spin-button,
-    &::-webkit-outer-spin-button {
-      -webkit-appearance: none;
-    }
+  .param-input {
+    flex: 1;
   }
 
   .param-unit {
-    font-size: 10px;
-    color: $gray-500;
+    font-size: 12px;
+    color: #64748b;
+    font-weight: 500;
   }
 }
 
-.computed-line {
-  padding: 12px 16px;
-  background: $gray-800;
-  border-left: 2px solid $accent;
-  font-size: 12px;
+.param-hint {
+  margin-top: 8px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+// 计算结果
+.computed-result {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  background: linear-gradient(135deg, #eff6ff 0%, #f0f9ff 100%);
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  margin-top: 16px;
+
+  .el-icon {
+    font-size: 20px;
+    color: #3b82f6;
+  }
+
+  .computed-info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
 
   .computed-label {
-    color: $gray-500;
-    margin-right: 8px;
+    font-size: 13px;
+    color: #64748b;
   }
 
   .computed-value {
-    color: $accent;
-    font-weight: 500;
+    font-size: 18px;
+    font-weight: 700;
+    color: #1e40af;
+    font-family: 'JetBrains Mono', monospace;
   }
 }
 
-.text-area {
-  background: $gray-800;
-  border: 1px solid $gray-700;
-  border-radius: 0;
-  padding: 12px 16px;
-  font-size: 13px;
-  color: $gray-100;
-  font-family: inherit;
-  outline: none;
-  resize: none;
-  line-height: 1.6;
-
-  &:focus {
-    border-color: $accent;
-    background: $gray-700;
-  }
-
-  &::placeholder {
-    color: $gray-500;
-  }
+// 快速模板
+.template-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
 }
 
-// 右侧操作栏
-.action-column {
-  background: $gray-800;
-  padding: 32px 24px;
+.template-card {
   display: flex;
-  flex-direction: column;
-  gap: 24px;
-  border-left: 1px solid $gray-700;
-}
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s;
 
-.action-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-
-  button {
-    padding: 14px 16px;
-    font-size: 13px;
-    font-weight: 500;
-    font-family: inherit;
-    border: none;
-    cursor: pointer;
-    transition: all 0.15s;
-    letter-spacing: 0.5px;
+  &:hover {
+    border-color: #3b82f6;
+    background: #f8fafc;
+    transform: translateY(-2px);
   }
 
-  .btn-primary {
-    background: $gray-50;
-    color: $gray-900;
-
-    &:hover:not(:disabled) {
-      background: $accent;
-      color: white;
-    }
-
-    &:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
+  .template-icon {
+    font-size: 24px;
+    width: 40px;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #f1f5f9;
+    border-radius: 8px;
   }
 
-  .btn-secondary {
-    background: $gray-700;
-    color: $gray-200;
-
-    &:hover {
-      background: $gray-600;
-    }
+  .template-info {
+    flex: 1;
   }
 
-  .btn-link {
-    background: transparent;
-    color: $gray-400;
-    text-align: left;
-    padding: 8px 16px;
+  .template-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: #1e293b;
+  }
 
-    &:hover {
-      color: $gray-200;
-    }
+  .template-desc {
+    font-size: 11px;
+    color: #94a3b8;
+    margin-top: 2px;
   }
 }
 
-.preview-box {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  background: $gray-900;
-  border: 1px solid $gray-700;
+// 预览容器
+.preview-container {
+  background: #0f172a;
+  border-radius: 8px;
+  overflow: hidden;
 
   .preview-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
     padding: 8px 12px;
-    background: $gray-800;
-    border-bottom: 1px solid $gray-700;
+    background: #1e293b;
+    border-bottom: 1px solid #334155;
 
     .preview-label {
       font-size: 10px;
-      color: $gray-500;
+      color: #64748b;
       letter-spacing: 1px;
+      font-weight: 600;
     }
   }
 
   .preview-code {
     margin: 0;
-    padding: 12px;
-    font-size: 10px;
-    color: $gray-400;
-    overflow: auto;
-    line-height: 1.5;
-    flex: 1;
+    padding: 16px;
+    font-size: 11px;
+    color: #38bdf8;
+    font-family: 'JetBrains Mono', 'Courier New', monospace;
+    line-height: 1.6;
+    overflow-x: auto;
   }
 }
 
-.hints {
+// 操作按钮
+.action-footer {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 16px;
-  background: $gray-900;
-  border-left: 2px solid $gray-600;
+  gap: 12px;
+  padding-top: 24px;
+  border-top: 1px solid #e2e8f0;
+  margin-top: 24px;
+}
 
-  .hint-item {
-    font-size: 11px;
-    color: $gray-400;
-    display: flex;
-    gap: 8px;
+.save-btn {
+  flex: 1;
+  height: 48px;
+  font-weight: 700;
+  font-size: 14px;
+  border-radius: 6px;
+}
 
-    .hint-marker {
-      color: $gray-500;
-    }
-  }
+.reset-btn {
+  height: 48px;
+  font-weight: 600;
+  font-size: 14px;
+  border-radius: 6px;
+  padding: 0 24px;
 }
 
 // 响应式
 @media (max-width: 768px) {
-  .main-area {
+  .geometry-grid {
     grid-template-columns: 1fr;
   }
 
-  .action-column {
-    border-left: none;
-    border-top: 1px solid $gray-700;
+  .template-grid {
+    grid-template-columns: 1fr;
   }
 
-  .param-grid {
-    grid-template-columns: 1fr;
+  .action-footer {
+    flex-direction: column;
   }
 }
 </style>
