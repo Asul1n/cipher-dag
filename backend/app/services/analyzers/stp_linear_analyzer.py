@@ -23,23 +23,30 @@ class StpLinearAnalyzer(BaseAnalyzer):
         """
         声明该轮的输入输出变量
 
+        使用节点 label 作为变量名，确保与 get_var 一致
+
         Args:
             round_idx: 轮次（从1开始）
         """
         word_size = self.block_size // self.branch_num
 
-        for branch_idx in range(1, self.branch_num + 1):
-            # 输入变量：input_mask_i_rj
-            input_var = f"input_mask_{branch_idx}_r{round_idx}"
-            self.ensure_declaration(input_var, word_size)
-            self.vm.register_variable(input_var, round_idx, 'input', branch_idx)
+        # 遍历输入节点
+        input_nodes = [n for n in self.nodes if n.get('type') == 'input']
+        for node in input_nodes:
+            var_name = self.get_var(node.get('id'), round_idx)
+            if var_name:
+                self.ensure_declaration(var_name, word_size)
+                self.vm.register_variable(var_name, round_idx, 'input', None)
 
-            # 输出变量：output_mask_i_rj
-            output_var = f"output_mask_{branch_idx}_r{round_idx}"
-            self.ensure_declaration(output_var, word_size)
-            self.vm.register_variable(output_var, round_idx, 'output', branch_idx)
+        # 遍历输出节点
+        output_nodes = [n for n in self.nodes if n.get('type') == 'output']
+        for node in output_nodes:
+            var_name = self.get_var(node.get('id'), round_idx)
+            if var_name:
+                self.ensure_declaration(var_name, word_size)
+                self.vm.register_variable(var_name, round_idx, 'output', None)
 
-        logger.debug(f"第 {round_idx} 轮变量声明完成: {self.branch_num * 2} 个变量")
+        logger.debug(f"第 {round_idx} 轮变量声明完成: {len(input_nodes)} 输入, {len(output_nodes)} 输出")
 
     def _get_namespace(self) -> str:
         """算子命名空间：stp/linear"""
@@ -134,7 +141,14 @@ class StpLinearAnalyzer(BaseAnalyzer):
             if weight_var not in self.variables:
                 all_content.append(f"{weight_var} : BITVECTOR(32);")
 
-        # 4. 查询语句
+        # 4. 添加初始非零约束（至少一个输入掩码非零）
+        first_round_inputs = self.vm.get_input_variables(1)
+        if first_round_inputs:
+            non_zero_expr = " OR ".join([f"{var} != 0hex0" for var in first_round_inputs])
+            all_content.append(f"ASSERT({non_zero_expr});")
+            logger.info(f"添加初始非零约束: {len(first_round_inputs)} 个输入掩码")
+
+        # 5. 查询语句
         all_content.append("QUERY(FALSE);")
         all_content.append("COUNTEREXAMPLE;")
 
