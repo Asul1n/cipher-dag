@@ -225,7 +225,7 @@ class StpLinearAnalyzer(BaseAnalyzer):
                 self.ensure_declaration(dst_var, self.default_width)
 
                 # 获取算子处理器
-                from app.services.operators.operator_registry import OperatorRegistry
+                from services.operators.operator_registry import OperatorRegistry
                 node_type = meta['type']
                 handler = OperatorRegistry.get_handler(node_type, namespace="stp/linear")
 
