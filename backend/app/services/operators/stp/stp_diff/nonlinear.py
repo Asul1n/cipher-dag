@@ -1,5 +1,5 @@
 from ...operator_registry import OperatorRegistry
-from app.utils.stp_expr import shift, bvxor
+from utils.stp_expr import shift, bvxor
 
 # ========== 非线性算子 ==========
 

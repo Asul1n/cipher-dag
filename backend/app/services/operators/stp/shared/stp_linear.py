@@ -1,4 +1,4 @@
-from app.utils.stp_expr import shift, bvxor, zero_bin
+from utils.stp_expr import shift, bvxor, zero_bin
 
 
 def handle_xor_impl(backend, dst: str, srcs: list, props: dict):

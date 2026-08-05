@@ -1,4 +1,4 @@
-from app.utils.stp_expr import bvxor, zero_bin
+from utils.stp_expr import bvxor, zero_bin
 from ...operator_registry import OperatorRegistry
 from loguru import logger
 from typing import List
