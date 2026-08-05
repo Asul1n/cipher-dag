@@ -40,6 +40,32 @@ class BaseAnalyzer(ABC):
         self.user_constraints = constraints
         logger.info(f"设置用户约束: {len(constraints)} 条")
 
+    def parse(self) -> Dict[str, Any]:
+        """
+        解析图并生成约束（模板方法）
+
+        Workflow:
+        1. 遍历所有轮次，调用 _parse_round
+        2. 应用用户约束
+        3. 构建最终结果
+        """
+        logger.info("开始图解析...")
+
+        # 1. 遍历所有轮次
+        for round_idx in range(1, self.round_num + 1):
+            logger.debug(f"解析第 {round_idx} 轮")
+            self._parse_round(round_idx)
+
+        # 2. 应用用户约束
+        if self.user_constraints:
+            self._apply_user_constraints()
+
+        # 3. 构建结果
+        result = self._build_result()
+
+        logger.info(f"图解析完成: {len(self.constraints)} 条约束")
+        return result
+
     @abstractmethod
     def _parse_round(self, round_idx: int) -> None:
         """解析单轮约束（子类实现）"""
