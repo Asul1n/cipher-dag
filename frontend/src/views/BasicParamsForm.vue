@@ -92,7 +92,7 @@
 
         <!-- 计算结果 -->
         <div v-if="computedWordSize" class="computed-result">
-          <el-icon><Calculator /></el-icon>
+          <el-icon><Operation /></el-icon>
           <div class="computed-info">
             <span class="computed-label">每分支字长：</span>
             <span class="computed-value">{{ computedWordSize }} bits</span>
@@ -158,10 +158,10 @@ import {
   Grid,
   Share,
   Refresh,
-  Calculator,
   DocumentCopy,
   Check,
-  RefreshRight
+  RefreshRight,
+  Operation
 } from '@element-plus/icons-vue'
 import { useBasicParamsForm } from '@/composables/useBasicParamsForm'
 import { useNodeStore } from '@/stores/useNodeStore'
