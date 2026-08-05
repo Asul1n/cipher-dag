@@ -2,12 +2,11 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
-// 类型定义
 export interface AnalysisResult {
   task_id: string
   status: 'success' | 'error'
-  domain: 'differential'
-  task_type: 'diff_auto_search'
+  domain: 'differential' | 'linear'
+  task_type: 'diff_auto_search' | 'linear_auto_search'
   execution_time: number
 
   data: {
@@ -20,6 +19,11 @@ export interface AnalysisResult {
     algorithm?: string
     rounds?: number
     branches?: number
+    // Linear analysis specific fields
+    input_masks?: Array<string>
+    output_masks?: Array<string>
+    total_bias?: string
+    round_masks?: Array<Record<string, string>>
   }
 }
 

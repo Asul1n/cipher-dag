@@ -38,9 +38,8 @@
 import { Cpu, Search, Filter } from 'lucide-vue-next'
 
 const modes = [
-  { key: 'auto', label: '自动机多路线挖掘', desc: '全局扫描多条候选路线。', icon: Cpu },
-  { key: 'fixed', label: '固定场景挖掘', desc: '固定输入输出差分条件进行分析。', icon: Search },
-  { key: 'constraint', label: '条件约束挖掘', desc: '可限制比特位、轮次或特征汉明重量。', icon: Filter }
+  { key: 'auto', label: '自动搜索', desc: '全局扫描多条候选路线', icon: Cpu },
+  { key: 'fixed', label: '固定路径验证', desc: '固定输入输出条件进行分析', icon: Search }
 ]
 </script>
 

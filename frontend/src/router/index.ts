@@ -25,17 +25,14 @@ const router = createRouter({
             {
               path: 'auto',
               name: 'analysis-auto',
-              component: () => import('@/views/analysis-modes/AutoModePanel.vue')
+              component: () => import('@/views/analysis-modes/AutoModePanel.vue'),
+              meta: { title: '自动搜索' }
             },
             {
               path: 'fixed',
               name: 'analysis-fixed',
-              component: () => import('@/views/analysis-modes/FixedModePanel.vue')
-            },
-            {
-              path: 'constraint',
-              name: 'analysis-constraint',
-              component: () => import('@/views/analysis-modes/ConstraintModePanel.vue')
+              component: () => import('@/views/analysis-modes/FixedModePanel.vue'),
+              meta: { title: '固定路径验证' }
             },
             {
               path: '',

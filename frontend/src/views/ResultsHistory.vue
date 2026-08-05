@@ -55,6 +55,14 @@
 
       <el-table-column prop="algorithm" label="算法" width="120" />
 
+      <el-table-column prop="domain" label="类型" width="100">
+        <template #default="{ row }">
+          <el-tag :type="row.data?.domain === 'linear' ? 'success' : 'primary'" size="small">
+            {{ row.data?.domain === 'linear' ? '线性' : '差分' }}
+          </el-tag>
+        </template>
+      </el-table-column>
+
       <el-table-column prop="rounds" label="轮数" width="80" />
 
       <el-table-column prop="status" label="状态" width="100">
@@ -105,7 +113,13 @@
       width="60%"
       append-to-body
     >
-      <ResultsPanel :data="detailData" />
+      <!-- Linear Analysis Results -->
+      <LinearResultPanel
+        v-if="detailData?.domain === 'linear'"
+        :data="detailData"
+      />
+      <!-- Differential Analysis Results -->
+      <ResultsPanel v-else :data="detailData" />
     </el-dialog>
   </div>
 </template>
@@ -116,6 +130,7 @@ import { ElMessageBox, ElMessage } from 'element-plus'
 import { Search, Delete, ScaleToOriginal } from '@element-plus/icons-vue'
 import { useResultsStore, type ResultsHistory } from '@/stores/useResultsStore'
 import ResultsPanel from '@/components/differential/ResultsPanel.vue'
+import LinearResultPanel from '@/components/linear/LinearResultPanel.vue'
 import ResultsCompare from '@/components/differential/ResultsCompare.vue'
 
 const resultsStore = useResultsStore()
