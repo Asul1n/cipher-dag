@@ -1,6 +1,6 @@
 # backend/tests/test_base_analyzer.py
 import pytest
-from services.analyzers.base_analyzer import BaseAnalyzer
+from app.services.analyzers.base_analyzer import BaseAnalyzer
 
 
 class ConcreteAnalyzer(BaseAnalyzer):
@@ -43,3 +43,37 @@ def test_base_analyzer_init():
     assert analyzer.block_size == 64
     assert analyzer.branch_num == 2
     assert len(analyzer.nodes) == 1
+
+
+def test_get_var():
+    """Test variable name generation"""
+    payload = {
+        "basicParams": {
+            "algorithmName": "TestAlgo",
+            "roundNum": 2,
+            "blockSize": 64,
+            "branchNum": 2
+        },
+        "roundFunction": {
+            "nodes": [
+                {"id": "input1", "type": "input", "label": "input1"},
+                {"id": "output1", "type": "output", "label": "output1"},
+                {"id": "xor1", "type": "xor", "label": "xor1"}
+            ],
+            "edges": []
+        }
+    }
+
+    analyzer = ConcreteAnalyzer(payload)
+
+    # Test input variable
+    var_name = analyzer.get_var("input1", 1)
+    assert var_name == "input1_r1"
+
+    # Test output variable
+    var_name = analyzer.get_var("output1", 2)
+    assert var_name == "output1_r2"
+
+    # Test intermediate node
+    var_name = analyzer.get_var("xor1", 1)
+    assert var_name == "v_xor_xor1_r1"

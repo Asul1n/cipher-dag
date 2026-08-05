@@ -73,3 +73,30 @@ class BaseAnalyzer(ABC):
             if node.get('id') == node_id:
                 return node
         return None
+
+    def get_var(self, node_id: str, round_idx: int) -> str:
+        """
+        获取节点在指定轮次的变量名
+
+        Args:
+            node_id: 节点ID
+            round_idx: 轮次（从1开始）
+
+        Returns:
+            变量名（如 "input1_r1", "v_xor_node123_r2"）
+        """
+        node = self._find_node(node_id)
+        if not node:
+            logger.warning(f"节点不存在: {node_id}")
+            return ""
+
+        node_type = node.get('type', 'unknown')
+        label = node.get('label', '')
+
+        if node_type == 'input':
+            return f"{label}_r{round_idx}"
+        elif node_type == 'output':
+            return f"{label}_r{round_idx}"
+        else:
+            # 中间节点
+            return f"v_{node_type}_{node_id}_r{round_idx}"
