@@ -33,3 +33,32 @@ def test_linear_analyzer_init():
     assert analyzer.round_num == 2
     assert analyzer._get_namespace() == "stp/linear"
     assert analyzer.vm is not None
+
+
+def test_declare_round_variables():
+    """Test round variable declaration"""
+    payload = {
+        "basicParams": {
+            "algorithmName": "TestARX",
+            "roundNum": 2,
+            "blockSize": 64,
+            "branchNum": 2
+        },
+        "roundFunction": {
+            "nodes": [],
+            "edges": []
+        }
+    }
+
+    analyzer = StpLinearAnalyzer(payload)
+    analyzer._declare_round_variables(1)
+
+    # Check variables declared
+    assert "input_mask_1_r1" in analyzer.variables
+    assert "input_mask_2_r1" in analyzer.variables
+    assert "output_mask_1_r1" in analyzer.variables
+    assert "output_mask_2_r1" in analyzer.variables
+
+    # Check VM registered
+    assert "input_mask_1_r1" in analyzer.vm.variables
+    assert analyzer.vm.variables["input_mask_1_r1"]["type"] == "input"
