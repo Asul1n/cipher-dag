@@ -1,4 +1,4 @@
-from utils.stp_expr import shift, bvxor, zero_bin
+from app.utils.stp_expr import shift, bvxor, zero_bin
 from ...operator_registry import OperatorRegistry
 from ..shared.stp_linear import handle_xor_impl
 
