@@ -1,7 +1,8 @@
 <!-- frontend/src/views/analysis-modes/FixedModePanel.vue -->
 <template>
-  <ConfigPageLayout title="固定路径验证" subtitle="固定输入输出条件，验证特定的差分或线性传播路径。">
-    <template #content>
+  <div class="fixed-mode-wrapper">
+    <ConfigPageLayout title="固定路径验证" subtitle="固定输入输出条件，验证特定的差分或线性传播路径。">
+      <template #content>
       <ConfigCard title="分析类型" cardId="fixed-analysis-type" :index="1">
         <OptionCards
           v-model="store.fixedParams.analysisType"
@@ -128,9 +129,10 @@
         </template>
       </SummaryPanel>
     </template>
-  </ConfigPageLayout>
+    </ConfigPageLayout>
 
-  <ConstraintManager />
+    <ConstraintManager />
+  </div>
 </template>
 
 <script setup lang="ts">

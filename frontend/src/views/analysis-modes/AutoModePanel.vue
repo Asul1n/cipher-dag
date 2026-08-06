@@ -1,122 +1,124 @@
 <!-- frontend/src/views/analysis-modes/AutoModePanel.vue -->
 <template>
-  <ConfigPageLayout title="自动搜索模式" subtitle="全局扫描候选路线，自动发现最优差分或线性特征。">
-    <template #content>
-      <ConfigCard title="分析类型" cardId="auto-analysis-type" :index="1">
-        <OptionCards
-          v-model="store.autoParams.analysisType"
-          :options="analysisTypeOptions"
-        />
-        <p class="type-description">{{ analysisTypeDescription }}</p>
-      </ConfigCard>
+  <div class="auto-mode-wrapper">
+    <ConfigPageLayout title="自动搜索模式" subtitle="全局扫描候选路线，自动发现最优差分或线性特征。">
+      <template #content>
+        <ConfigCard title="分析类型" cardId="auto-analysis-type" :index="1">
+          <OptionCards
+            v-model="store.autoParams.analysisType"
+            :options="analysisTypeOptions"
+          />
+          <p class="type-description">{{ analysisTypeDescription }}</p>
+        </ConfigCard>
 
-      <ConfigCard title="搜索策略" cardId="auto-search-strategy" :index="2">
-        <div class="strategy-grid">
-          <ParamCard label="权重阈值" unit="max" hint="较小的值会找到更优的路径">
-            <el-input-number
-              v-model="store.autoParams.maxWeight"
-              :min="1"
-              :max="512"
-              :step="1"
-              class="full-width"
-            />
-          </ParamCard>
+        <ConfigCard title="搜索策略" cardId="auto-search-strategy" :index="2">
+          <div class="strategy-grid">
+            <ParamCard label="权重阈值" unit="max" hint="较小的值会找到更优的路径">
+              <el-input-number
+                v-model="store.autoParams.maxWeight"
+                :min="1"
+                :max="512"
+                :step="1"
+                class="full-width"
+              />
+            </ParamCard>
 
-          <div class="strategy-option">
-            <label class="strategy-label">返回模式</label>
-            <OptionCards
-              v-model="store.autoParams.searchMode"
-              :options="searchModeOptions"
-              direction="vertical"
-            />
+            <div class="strategy-option">
+              <label class="strategy-label">返回模式</label>
+              <OptionCards
+                v-model="store.autoParams.searchMode"
+                :options="searchModeOptions"
+                direction="vertical"
+              />
+            </div>
           </div>
-        </div>
-      </ConfigCard>
+        </ConfigCard>
 
-      <ConfigCard title="求解引擎" cardId="auto-solver-engine" :index="3">
-        <OptionCards
-          v-model="store.solverConfig.engine"
-          :options="engineOptions"
-        />
+        <ConfigCard title="求解引擎" cardId="auto-solver-engine" :index="3">
+          <OptionCards
+            v-model="store.solverConfig.engine"
+            :options="engineOptions"
+          />
 
-        <transition name="expand">
-          <div v-if="store.solverConfig.engine === 'milp'" class="milp-config">
-            <el-form label-position="top" class="config-form">
-              <el-form-item label="优化目标">
-                <el-select v-model="store.solverConfig.objective" class="full-width">
-                  <el-option label="最大化概率" value="max_probability" />
-                  <el-option label="最小化 S-box 数量" value="min_active_sbox" />
-                </el-select>
-              </el-form-item>
+          <transition name="expand">
+            <div v-if="store.solverConfig.engine === 'milp'" class="milp-config">
+              <el-form label-position="top" class="config-form">
+                <el-form-item label="优化目标">
+                  <el-select v-model="store.solverConfig.objective" class="full-width">
+                    <el-option label="最大化概率" value="max_probability" />
+                    <el-option label="最小化 S-box 数量" value="min_active_sbox" />
+                  </el-select>
+                </el-form-item>
 
-              <div class="param-row">
-                <ParamCard label="求解超时" unit="秒" hint="范围 30-3600">
-                  <el-input-number
-                    v-model="store.solverConfig.timeout"
-                    :min="30"
-                    :max="3600"
-                    :step="30"
-                    class="full-width"
+                <div class="param-row">
+                  <ParamCard label="求解超时" unit="秒" hint="范围 30-3600">
+                    <el-input-number
+                      v-model="store.solverConfig.timeout"
+                      :min="30"
+                      :max="3600"
+                      :step="30"
+                      class="full-width"
+                    />
+                  </ParamCard>
+                </div>
+
+                <el-form-item label="最优解间隔">
+                  <el-slider
+                    v-model="store.solverConfig.gap"
+                    :min="0"
+                    :max="0.1"
+                    :step="0.01"
+                    :format-tooltip="formatGap"
                   />
-                </ParamCard>
-              </div>
+                </el-form-item>
+              </el-form>
+            </div>
+          </transition>
+        </ConfigCard>
 
-              <el-form-item label="最优解间隔">
-                <el-slider
-                  v-model="store.solverConfig.gap"
-                  :min="0"
-                  :max="0.1"
-                  :step="0.01"
-                  :format-tooltip="formatGap"
-                />
-              </el-form-item>
-            </el-form>
+        <ConfigCard title="方法论说明" cardId="auto-methodology" :index="4" :defaultCollapsed="true">
+          <div class="methodology-content">
+            <p v-if="store.autoParams.analysisType === 'diff'">
+              自动差分分析通过搜索所有可能的输入差分，找到概率最高的差分路径。
+            </p>
+            <p v-else>
+              自动线性分析通过搜索所有可能的线性掩码，找到偏差最显著的线性特征。
+            </p>
+            <div class="formula-box">
+              <span v-if="store.autoParams.analysisType === 'diff'">
+                $$ \max_{\Delta X, \Delta Y} Pr[\Delta X \to \Delta Y] $$
+              </span>
+              <span v-else>
+                $$ \max_{\Gamma X, \Gamma Y} |Bias(\Gamma X \cdot X \oplus \Gamma Y \cdot Y)| $$
+              </span>
+            </div>
+            <ul class="doc-notes">
+              <li>自动探索最佳传播路径</li>
+              <li>支持 ARX 和 SPN 类算法</li>
+              <li>可结合用户约束进行定向搜索</li>
+            </ul>
           </div>
-        </transition>
-      </ConfigCard>
+        </ConfigCard>
+      </template>
 
-      <ConfigCard title="方法论说明" cardId="auto-methodology" :index="4" :defaultCollapsed="true">
-        <div class="methodology-content">
-          <p v-if="store.autoParams.analysisType === 'diff'">
-            自动差分分析通过搜索所有可能的输入差分，找到概率最高的差分路径。
-          </p>
-          <p v-else>
-            自动线性分析通过搜索所有可能的线性掩码，找到偏差最显著的线性特征。
-          </p>
-          <div class="formula-box">
-            <span v-if="store.autoParams.analysisType === 'diff'">
-              $$ \max_{\Delta X, \Delta Y} Pr[\Delta X \to \Delta Y] $$
-            </span>
-            <span v-else>
-              $$ \max_{\Gamma X, \Gamma Y} |Bias(\Gamma X \cdot X \oplus \Gamma Y \cdot Y)| $$
-            </span>
-          </div>
-          <ul class="doc-notes">
-            <li>自动探索最佳传播路径</li>
-            <li>支持 ARX 和 SPN 类算法</li>
-            <li>可结合用户约束进行定向搜索</li>
-          </ul>
-        </div>
-      </ConfigCard>
-    </template>
+      <template #summary>
+        <SummaryPanel :items="summaryItems">
+          <template #actions>
+            <el-button class="primary-action" type="primary" @click="submitAnalysis">
+              <el-icon><VideoPlay /></el-icon>
+              <span>启动自动搜索</span>
+            </el-button>
+            <el-button class="secondary-action" @click="onConstraintConfig">
+              <el-icon><Setting /></el-icon>
+              <span>高级约束</span>
+            </el-button>
+          </template>
+        </SummaryPanel>
+      </template>
+    </ConfigPageLayout>
 
-    <template #summary>
-      <SummaryPanel :items="summaryItems">
-        <template #actions>
-          <el-button class="primary-action" type="primary" @click="submitAnalysis">
-            <el-icon><VideoPlay /></el-icon>
-            <span>启动自动搜索</span>
-          </el-button>
-          <el-button class="secondary-action" @click="onConstraintConfig">
-            <el-icon><Setting /></el-icon>
-            <span>高级约束</span>
-          </el-button>
-        </template>
-      </SummaryPanel>
-    </template>
-  </ConfigPageLayout>
-
-  <ConstraintManager />
+    <ConstraintManager />
+  </div>
 </template>
 
 <script setup lang="ts">

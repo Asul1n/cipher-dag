@@ -35,6 +35,12 @@ const router = createRouter({
               meta: { title: '固定路径验证' }
             },
             {
+              path: 'constraint',
+              name: 'analysis-constraint',
+              component: () => import('@/views/analysis-modes/ConstraintModePanel.vue'),
+              meta: { title: '约束挖掘' }
+            },
+            {
               path: '',
               redirect: '/analysis/auto'
             }
