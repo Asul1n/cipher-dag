@@ -1,130 +1,95 @@
+<!-- frontend/src/views/analysis-modes/FixedModePanel.vue -->
 <template>
-  <div class="fixed-mode-content">
-    <!-- 配置内容 -->
-    <div class="config-section">
-      <!-- 分析类型选择 -->
-      <ConfigCard title="分析类型" cardId="fixed-analysis-type">
-        <div class="analysis-type-selector">
-          <el-radio-group v-model="store.fixedParams.analysisType" size="large">
-            <el-radio-button label="diff">
-              <div class="type-option">
-                <el-icon><TrendCharts /></el-icon>
-                <span>差分分析</span>
-              </div>
-            </el-radio-button>
-            <el-radio-button label="linear">
-              <div class="type-option">
-                <el-icon><DataLine /></el-icon>
-                <span>线性分析</span>
-              </div>
-            </el-radio-button>
-          </el-radio-group>
-          <div class="type-description">
-            {{ analysisTypeDescription }}
+  <ConfigPageLayout title="固定路径验证" subtitle="固定输入输出条件，验证特定的差分或线性传播路径。">
+    <template #content>
+      <ConfigCard title="分析类型" cardId="fixed-analysis-type" :index="1">
+        <OptionCards
+          v-model="store.fixedParams.analysisType"
+          :options="analysisTypeOptions"
+        />
+        <p class="type-description">{{ analysisTypeDescription }}</p>
+      </ConfigCard>
+
+      <ConfigCard title="路径约束" cardId="fixed-path-constraints" :index="2">
+        <div class="constraint-group">
+          <label class="group-label">{{ inputLabel }}</label>
+          <div class="input-combo">
+            <el-select v-model="inputFormat" class="format-select">
+              <el-option label="HEX" value="hex" />
+              <el-option label="BIN" value="bin" />
+              <el-option label="DEC" value="dec" />
+            </el-select>
+            <el-input
+              v-model="inputValue"
+              :placeholder="inputPlaceholder"
+              @input="handleInputChange"
+            >
+              <template #prefix>
+                <span class="format-prefix">{{ formatPrefix }}</span>
+              </template>
+            </el-input>
           </div>
+          <p class="input-hint">
+            <el-icon><InfoFilled /></el-icon>
+            <span>{{ inputHint }}</span>
+          </p>
+        </div>
+
+        <div class="constraint-group">
+          <label class="group-label">{{ outputLabel }}</label>
+          <div class="input-combo">
+            <el-select v-model="outputFormat" class="format-select">
+              <el-option label="HEX" value="hex" />
+              <el-option label="BIN" value="bin" />
+              <el-option label="DEC" value="dec" />
+            </el-select>
+            <el-input
+              v-model="outputValue"
+              :placeholder="outputPlaceholder"
+              @input="handleOutputChange"
+            >
+              <template #prefix>
+                <span class="format-prefix">{{ outputFormatPrefix }}</span>
+              </template>
+            </el-input>
+          </div>
+          <p class="input-hint">
+            <el-icon><InfoFilled /></el-icon>
+            <span>{{ outputHint }}</span>
+          </p>
         </div>
       </ConfigCard>
 
-      <!-- 输入输出配置 -->
-      <ConfigCard title="路径约束" cardId="fixed-path-constraints">
-        <div class="path-constraints">
-          <!-- 输入值配置 -->
-          <div class="constraint-item">
-            <div class="constraint-header">
-              <label class="constraint-label">{{ inputLabel }}</label>
-              <el-tag :type="store.fixedParams.analysisType === 'diff' ? 'danger' : 'success'" size="small">
-                {{ store.fixedParams.analysisType === 'diff' ? '差分值' : '掩码值' }}
-              </el-tag>
-            </div>
-            <div class="input-group">
-              <el-select v-model="inputFormat" class="format-select" placeholder="格式">
-                <el-option label="HEX" value="hex" />
-                <el-option label="BIN" value="bin" />
-                <el-option label="DEC" value="dec" />
-              </el-select>
-              <el-input
-                v-model="inputValue"
-                :placeholder="inputPlaceholder"
-                class="value-input"
-                @input="handleInputChange"
-              >
-                <template #prefix>
-                  <span class="format-prefix">{{ formatPrefix }}</span>
-                </template>
-              </el-input>
-            </div>
-            <div class="input-hint">
-              <el-icon><InfoFilled /></el-icon>
-              <span>{{ inputHint }}</span>
-            </div>
-          </div>
-
-          <!-- 输出值配置 -->
-          <div class="constraint-item">
-            <div class="constraint-header">
-              <label class="constraint-label">{{ outputLabel }}</label>
-              <el-tag :type="store.fixedParams.analysisType === 'diff' ? 'danger' : 'success'" size="small">
-                {{ store.fixedParams.analysisType === 'diff' ? '差分值' : '掩码值' }}
-              </el-tag>
-            </div>
-            <div class="input-group">
-              <el-select v-model="outputFormat" class="format-select" placeholder="格式">
-                <el-option label="HEX" value="hex" />
-                <el-option label="BIN" value="bin" />
-                <el-option label="DEC" value="dec" />
-              </el-select>
-              <el-input
-                v-model="outputValue"
-                :placeholder="outputPlaceholder"
-                class="value-input"
-                @input="handleOutputChange"
-              >
-                <template #prefix>
-                  <span class="format-prefix">{{ outputFormatPrefix }}</span>
-                </template>
-              </el-input>
-            </div>
-            <div class="input-hint">
-              <el-icon><InfoFilled /></el-icon>
-              <span>{{ outputHint }}</span>
-            </div>
-          </div>
-        </div>
-      </ConfigCard>
-
-      <!-- 搜索参数配置 -->
-      <ConfigCard title="搜索参数" cardId="fixed-search-params" :defaultCollapsed="true">
-        <el-form label-position="top" class="params-form">
-          <el-form-item label="搜索深度">
+      <ConfigCard title="搜索参数" cardId="fixed-search-params" :index="3" :defaultCollapsed="true">
+        <div class="param-grid">
+          <ParamCard label="搜索深度" unit="轮" hint="范围 1-32">
             <el-input-number
               v-model="store.fixedParams.searchDepth"
               :min="1"
               :max="32"
               :step="1"
+              class="full-width"
             />
-            <span class="param-unit">轮</span>
-          </el-form-item>
+          </ParamCard>
 
-          <el-form-item label="概率阈值">
-            <el-input
-              v-model="store.fixedParams.threshold"
-              placeholder="例如: 2^-32"
-            />
-          </el-form-item>
-
-          <el-form-item label="最大活跃 S-box 数">
+          <ParamCard label="最大活跃 S-box 数" unit="个" hint="范围 0-100">
             <el-input-number
               v-model="store.fixedParams.maxActiveSBoxes"
               :min="0"
               :max="100"
               :step="1"
+              class="full-width"
             />
-          </el-form-item>
-        </el-form>
+          </ParamCard>
+        </div>
+
+        <div class="threshold-row">
+          <label class="group-label">概率阈值</label>
+          <el-input v-model="store.fixedParams.threshold" placeholder="例如: 2^-32" />
+        </div>
       </ConfigCard>
 
-      <!-- 方法论说明 -->
-      <ConfigCard title="方法论说明" cardId="fixed-methodology" :defaultCollapsed="true">
+      <ConfigCard title="方法论说明" cardId="fixed-methodology" :index="4" :defaultCollapsed="true">
         <div class="methodology-content">
           <p v-if="store.fixedParams.analysisType === 'diff'">
             差分分析通过追踪输入输出差分的传播路径，计算差分概率。
@@ -147,39 +112,39 @@
           </ul>
         </div>
       </ConfigCard>
-    </div>
+    </template>
 
-    <!-- 底部操作按钮 -->
-    <div class="action-footer">
-      <el-button class="run-btn" type="primary" @click="submitAnalysis">
-        <el-icon><VideoPlay /></el-icon>
-        <span>执行验证</span>
-      </el-button>
-      <el-button class="constraint-btn" @click="onConstraintConfig">
-        <el-icon><Setting /></el-icon>
-        <span>高级约束</span>
-      </el-button>
-    </div>
+    <template #summary>
+      <SummaryPanel :items="summaryItems">
+        <template #actions>
+          <el-button class="primary-action" type="primary" @click="submitAnalysis">
+            <el-icon><VideoPlay /></el-icon>
+            <span>执行验证</span>
+          </el-button>
+          <el-button class="secondary-action" @click="onConstraintConfig">
+            <el-icon><Setting /></el-icon>
+            <span>高级约束</span>
+          </el-button>
+        </template>
+      </SummaryPanel>
+    </template>
+  </ConfigPageLayout>
 
-    <!-- 约束管理面板 -->
-    <ConstraintManager />
-  </div>
+  <ConstraintManager />
 </template>
 
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import {
-  Setting,
-  VideoPlay,
-  TrendCharts,
-  DataLine,
-  InfoFilled
-} from '@element-plus/icons-vue'
+import { Setting, VideoPlay, InfoFilled } from '@element-plus/icons-vue'
 import { useAnalysisStore } from '@/stores/useAnalysisStore'
 import { useConstraintStore } from '@/stores/useConstraintStore'
 import { useDiffAnalysisService } from '@/api/analyze/diff'
 import { useLinearAnalysisService } from '@/api/analyze/linear'
 import ConfigCard from '@/components/analysis/ConfigCard.vue'
+import ConfigPageLayout from '@/components/analysis/ConfigPageLayout.vue'
+import SummaryPanel from '@/components/analysis/SummaryPanel.vue'
+import OptionCards from '@/components/analysis/OptionCards.vue'
+import ParamCard from '@/components/analysis/ParamCard.vue'
 import ConstraintManager from '@/components/constraints/ConstraintManager.vue'
 import { ElMessage } from 'element-plus'
 
@@ -188,28 +153,24 @@ const constraintStore = useConstraintStore()
 const diffService = useDiffAnalysisService()
 const linearService = useLinearAnalysisService()
 
-// 输入输出值和格式
 const inputValue = ref(store.fixedParams.inputDiff || '0x0001')
 const outputValue = ref(store.fixedParams.outputDiff || '0x1000')
 const inputFormat = ref<'hex' | 'bin' | 'dec'>('hex')
 const outputFormat = ref<'hex' | 'bin' | 'dec'>('hex')
 
-// 计算属性：动态标签
-const inputLabel = computed(() =>
-  store.fixedParams.analysisType === 'diff' ? '输入差分' : '输入掩码'
-)
+const analysisTypeOptions = [
+  { value: 'diff', label: '差分分析', desc: '追踪差分传播路径' },
+  { value: 'linear', label: '线性分析', desc: '追踪线性掩码传播' }
+]
 
-const outputLabel = computed(() =>
-  store.fixedParams.analysisType === 'diff' ? '输出差分' : '输出掩码'
-)
-
+const inputLabel = computed(() => store.fixedParams.analysisType === 'diff' ? '输入差分' : '输入掩码')
+const outputLabel = computed(() => store.fixedParams.analysisType === 'diff' ? '输出差分' : '输出掩码')
 const analysisTypeDescription = computed(() =>
   store.fixedParams.analysisType === 'diff'
-    ? '追踪差分传播路径，计算差分概率'
-    : '追踪线性掩码传播，寻找线性特征'
+    ? '追踪差分传播路径，计算差分概率。'
+    : '追踪线性掩码传播，寻找线性特征。'
 )
 
-// 输入占位符和提示
 const inputPlaceholder = computed(() => {
   switch (inputFormat.value) {
     case 'hex': return '例如: 80000000'
@@ -242,7 +203,6 @@ const outputHint = computed(() => {
   }
 })
 
-// 格式前缀
 const formatPrefix = computed(() => {
   switch (inputFormat.value) {
     case 'hex': return '0x'
@@ -259,60 +219,46 @@ const outputFormatPrefix = computed(() => {
   }
 })
 
-// 处理输入变化
+const summaryItems = computed(() => [
+  { label: '分析类型', value: store.fixedParams.analysisType === 'diff' ? '差分分析' : '线性分析' },
+  { label: inputLabel.value, value: store.fixedParams.inputDiff || '-' },
+  { label: outputLabel.value, value: store.fixedParams.outputDiff || '-' },
+  { label: '搜索深度', value: `${store.fixedParams.searchDepth || 0} 轮` }
+])
+
 function handleInputChange() {
-  let value = inputValue.value.trim()
-
-  // 验证格式
-  if (inputFormat.value === 'hex' && !/^[0-9A-Fa-f]+$/.test(value)) {
-    ElMessage.warning('请输入有效的十六进制数')
-    return
-  }
-  if (inputFormat.value === 'bin' && !/^[01]+$/.test(value)) {
-    ElMessage.warning('请输入有效的二进制数')
-    return
-  }
-  if (inputFormat.value === 'dec' && !/^\d+$/.test(value)) {
-    ElMessage.warning('请输入有效的十进制数')
-    return
-  }
-
-  // 转换为十六进制存储
-  const hexValue = convertToHex(value, inputFormat.value)
-  store.fixedParams.inputDiff = `0x${hexValue}`
+  const value = inputValue.value.trim()
+  if (!validate(value, inputFormat.value)) return
+  store.fixedParams.inputDiff = `0x${convertToHex(value, inputFormat.value)}`
 }
 
 function handleOutputChange() {
-  let value = outputValue.value.trim()
-
-  // 验证格式
-  if (outputFormat.value === 'hex' && !/^[0-9A-Fa-f]+$/.test(value)) {
-    ElMessage.warning('请输入有效的十六进制数')
-    return
-  }
-  if (outputFormat.value === 'bin' && !/^[01]+$/.test(value)) {
-    ElMessage.warning('请输入有效的二进制数')
-    return
-  }
-  if (outputFormat.value === 'dec' && !/^\d+$/.test(value)) {
-    ElMessage.warning('请输入有效的十进制数')
-    return
-  }
-
-  // 转换为十六进制存储
-  const hexValue = convertToHex(value, outputFormat.value)
-  store.fixedParams.outputDiff = `0x${hexValue}`
+  const value = outputValue.value.trim()
+  if (!validate(value, outputFormat.value)) return
+  store.fixedParams.outputDiff = `0x${convertToHex(value, outputFormat.value)}`
 }
 
-// 转换为十六进制
+function validate(value: string, format: 'hex' | 'bin' | 'dec'): boolean {
+  if (format === 'hex' && !/^[0-9A-Fa-f]+$/.test(value)) {
+    ElMessage.warning('请输入有效的十六进制数')
+    return false
+  }
+  if (format === 'bin' && !/^[01]+$/.test(value)) {
+    ElMessage.warning('请输入有效的二进制数')
+    return false
+  }
+  if (format === 'dec' && !/^\d+$/.test(value)) {
+    ElMessage.warning('请输入有效的十进制数')
+    return false
+  }
+  return true
+}
+
 function convertToHex(value: string, format: 'hex' | 'bin' | 'dec'): string {
   switch (format) {
-    case 'hex':
-      return value.toUpperCase()
-    case 'bin':
-      return parseInt(value, 2).toString(16).toUpperCase()
-    case 'dec':
-      return parseInt(value, 10).toString(16).toUpperCase()
+    case 'hex': return value.toUpperCase()
+    case 'bin': return parseInt(value, 2).toString(16).toUpperCase()
+    case 'dec': return parseInt(value, 10).toString(16).toUpperCase()
   }
 }
 
@@ -334,187 +280,147 @@ async function submitAnalysis() {
 </script>
 
 <style lang="scss" scoped>
-.fixed-mode-content {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  padding: 24px;
-  background: #f8fafc;
+@use '@/styles/analysis' as *;
+
+.type-description {
+  margin: $spacing-md 0 0;
+  font-size: $font-size-base;
+  color: $color-text-secondary-dark;
+  padding-left: $spacing-md;
+  border-left: 3px solid $color-primary;
 }
 
-.config-section {
-  flex: 1;
-  overflow-y: auto;
-}
-
-// 分析类型选择器
-.analysis-type-selector {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-
-  .type-option {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .type-description {
-    font-size: 13px;
-    color: #64748b;
-    padding-left: 12px;
-    border-left: 3px solid #e2e8f0;
+.constraint-group {
+  & + .constraint-group {
+    margin-top: $spacing-xl;
+    padding-top: $spacing-xl;
+    border-top: 1px solid var(--border);
   }
 }
 
-// 路径约束
-.path-constraints {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
+.group-label {
+  display: block;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-semibold;
+  color: $color-text-secondary-dark;
+  margin-bottom: $spacing-md;
 }
 
-.constraint-item {
-  .constraint-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 12px;
-  }
-
-  .constraint-label {
-    font-size: 14px;
-    font-weight: 600;
-    color: #1e293b;
-  }
-}
-
-.input-group {
+.input-combo {
   display: flex;
-  gap: 12px;
+  gap: $spacing-sm;
 
   .format-select {
     width: 100px;
+    flex-shrink: 0;
   }
 
-  .value-input {
-    flex: 1;
+  :deep(.el-input__wrapper) {
+    box-shadow: 0 0 0 1px var(--border) inset !important;
+    border-radius: var(--radius-sm);
+
+    &.is-focus {
+      box-shadow: 0 0 0 1px $color-primary inset !important;
+    }
   }
 
   .format-prefix {
-    color: #64748b;
-    font-weight: 600;
-    font-family: 'JetBrains Mono', monospace;
+    color: $color-text-muted;
+    font-weight: $font-weight-semibold;
+    font-family: $font-family-mono;
   }
 }
 
 .input-hint {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-  font-size: 12px;
-  color: #64748b;
+  gap: $spacing-sm;
+  margin: $spacing-sm 0 0;
+  font-size: $font-size-xs;
+  color: $color-text-muted;
 }
 
-// 搜索参数
-.params-form {
-  :deep(.el-form-item) {
-    margin-bottom: 16px;
-  }
+.param-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: $spacing-lg;
+  margin-bottom: $spacing-lg;
+}
 
-  :deep(.el-form-item__label) {
-    font-size: 13px;
-    font-weight: 600;
-    color: #475569;
-  }
+.threshold-row {
+  margin-top: $spacing-lg;
+  padding-top: $spacing-lg;
+  border-top: 1px solid var(--border);
 
-  .param-unit {
-    margin-left: 8px;
-    font-size: 12px;
-    color: #64748b;
+  :deep(.el-input__wrapper) {
+    box-shadow: 0 0 0 1px var(--border) inset !important;
+    border-radius: var(--radius-sm);
+
+    &.is-focus {
+      box-shadow: 0 0 0 1px $color-primary inset !important;
+    }
   }
 }
 
-// 方法论内容
 .methodology-content {
-  font-size: 13px;
-  color: #475569;
-  line-height: 1.6;
+  font-size: $font-size-base;
+  color: $color-text-secondary-dark;
+  line-height: $line-height-base;
 
   p {
-    margin-bottom: 12px;
+    margin-bottom: $spacing-md;
   }
 }
 
 .formula-box {
-  background: #fff;
-  padding: 16px;
-  margin: 12px 0;
-  border: 1px solid #e2e8f0;
-  border-radius: 4px;
+  background: var(--bg-subtle);
+  padding: $spacing-lg;
+  margin: $spacing-md 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
   text-align: center;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: $font-family-mono;
 }
 
 .doc-notes {
-  padding-left: 20px;
-  margin-top: 12px;
+  padding-left: $spacing-lg;
+  margin: $spacing-md 0 0;
 
   li {
-    margin-bottom: 8px;
+    margin-bottom: $spacing-sm;
   }
 }
 
-// 操作按钮
-.action-footer {
-  display: flex;
-  gap: 12px;
-  padding-top: 24px;
-  border-top: 1px solid #e2e8f0;
-  margin-top: 24px;
+.primary-action,
+.secondary-action {
+  width: 100%;
+  border-radius: var(--radius-md);
+  font-weight: $font-weight-semibold;
 }
 
-.run-btn {
-  flex: 1;
-  height: 48px;
-  font-weight: 700;
-  font-size: 14px;
-  border-radius: 6px;
+.primary-action {
+  height: 44px;
 }
 
-.constraint-btn {
-  height: 48px;
-  background: #fff;
-  color: #1a1a1a;
-  border: 1px solid #e2e8f0;
-  font-weight: 600;
-  font-size: 14px;
-  border-radius: 6px;
-  padding: 0 24px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.secondary-action {
+  height: 40px;
+}
 
-  &:hover {
-    background: #f8fafc;
-    border-color: #2563eb;
-    color: #2563eb;
+.full-width {
+  width: 100%;
+}
+
+@media (max-width: 767px) {
+  .param-grid {
+    grid-template-columns: 1fr;
   }
-}
 
-// 响应式
-@media (max-width: 768px) {
-  .input-group {
+  .input-combo {
     flex-direction: column;
 
     .format-select {
       width: 100%;
     }
-  }
-
-  .action-footer {
-    flex-direction: column;
   }
 }
 </style>
