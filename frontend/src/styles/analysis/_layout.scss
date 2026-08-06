@@ -122,7 +122,7 @@
     .toggle-btn {
       width: 32px;
       height: 32px;
-      background: lighten($color-bg-sidebar, 10%);
+      background: #3b5a7a;
       border: none;
       border-radius: 50%;
       color: $color-text-primary-light;
@@ -133,7 +133,7 @@
       transition: background $transition-fast;
 
       &:hover {
-        background: lighten($color-bg-sidebar, 15%);
+        background: #4a6d8a;
       }
     }
   }
