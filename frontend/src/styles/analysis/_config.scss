@@ -1,68 +1,14 @@
 // frontend/src/styles/analysis/_config.scss
-
 @use 'variables' as *;
 
-// ========================================
-// 配置卡片
-// ========================================
+// ConfigCard 与通用配置组件的基础变量覆盖保留在此；
+// 具体组件样式已迁移至各 Vue 组件 scoped styles。
 
 .config-card {
   background: $color-bg-card;
   border: 1px solid $color-border-light;
-  border-radius: $radius-lg;
-  overflow: hidden;
-  transition: box-shadow $transition-fast;
-
-  &:hover {
-    box-shadow: $shadow-md;
-  }
-
-  .card-header {
-    padding: $spacing-md $spacing-lg;
-    background: $color-bg-card-header;
-    border-bottom: 1px solid $color-border-light;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    cursor: pointer;
-    user-select: none;
-
-    .card-title {
-      font-size: $font-size-md;
-      font-weight: $font-weight-semibold;
-      color: $color-text-primary-dark;
-    }
-
-    .collapse-icon {
-      transition: transform $transition-base;
-      color: $color-text-secondary-dark;
-    }
-
-    &.collapsed {
-      .collapse-icon {
-        transform: rotate(-90deg);
-      }
-    }
-  }
-
-  .card-content {
-    padding: $spacing-lg;
-    max-height: 1000px;
-    overflow: hidden;
-    transition: max-height $transition-base, padding $transition-base, opacity $transition-base;
-
-    &.collapsed {
-      max-height: 0;
-      padding-top: 0;
-      padding-bottom: 0;
-      opacity: 0;
-    }
-  }
+  border-radius: $radius-xl;
 }
-
-// ========================================
-// 配置项
-// ========================================
 
 .config-item {
   margin-bottom: $spacing-lg;
@@ -76,62 +22,9 @@
     font-size: $font-size-sm;
     color: $color-text-secondary-dark;
     margin-bottom: $spacing-sm;
-    font-weight: $font-weight-medium;
-  }
-
-  .config-input {
-    width: 100%;
-    height: 36px;
-    padding: 0 $spacing-md;
-    border: 1px solid $color-border-light;
-    border-radius: $radius-md;
-    font-size: $font-size-base;
-    color: $color-text-primary-dark;
-    transition: border-color $transition-fast;
-
-    &:focus {
-      outline: none;
-      border-color: $color-primary;
-      box-shadow: 0 0 0 2px rgba($color-primary, 0.1);
-    }
-
-    &::placeholder {
-      color: $color-text-secondary-dark;
-    }
-  }
-
-  .config-select {
-    width: 100%;
-  }
-
-  .config-number {
-    width: 100%;
-  }
-
-  .config-radio-group {
-    display: flex;
-    flex-direction: column;
-    gap: $spacing-sm;
-  }
-
-  .config-radio-option {
-    display: flex;
-    align-items: center;
-    gap: $spacing-sm;
-    padding: $spacing-sm;
-    border-radius: $radius-sm;
-    cursor: pointer;
-    transition: background $transition-fast;
-
-    &:hover {
-      background: rgba($color-primary, 0.05);
-    }
+    font-weight: $font-weight-semibold;
   }
 }
-
-// ========================================
-// 配置项网格
-// ========================================
 
 .config-grid {
   display: grid;
