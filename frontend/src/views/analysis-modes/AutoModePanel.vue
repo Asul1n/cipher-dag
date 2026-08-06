@@ -1,34 +1,18 @@
+<!-- frontend/src/views/analysis-modes/AutoModePanel.vue -->
 <template>
-  <div class="auto-mode-content">
-    <!-- 配置内容 -->
-    <div class="config-section">
-      <!-- 分析类型选择 -->
-      <ConfigCard title="分析类型" cardId="auto-analysis-type">
-        <div class="analysis-type-selector">
-          <el-radio-group v-model="store.autoParams.analysisType" size="large">
-            <el-radio-button label="diff">
-              <div class="type-option">
-                <el-icon><TrendCharts /></el-icon>
-                <span>差分分析</span>
-              </div>
-            </el-radio-button>
-            <el-radio-button label="linear">
-              <div class="type-option">
-                <el-icon><DataLine /></el-icon>
-                <span>线性分析</span>
-              </div>
-            </el-radio-button>
-          </el-radio-group>
-          <div class="type-description">
-            {{ analysisTypeDescription }}
-          </div>
-        </div>
+  <ConfigPageLayout title="自动搜索模式" subtitle="全局扫描候选路线，自动发现最优差分或线性特征。">
+    <template #content>
+      <ConfigCard title="分析类型" cardId="auto-analysis-type" :index="1">
+        <OptionCards
+          v-model="store.autoParams.analysisType"
+          :options="analysisTypeOptions"
+        />
+        <p class="type-description">{{ analysisTypeDescription }}</p>
       </ConfigCard>
 
-      <!-- 搜索策略 -->
-      <ConfigCard title="搜索策略" cardId="auto-search-strategy">
-        <el-form label-position="top" class="config-form">
-          <el-form-item label="权重阈值">
+      <ConfigCard title="搜索策略" cardId="auto-search-strategy" :index="2">
+        <div class="strategy-grid">
+          <ParamCard label="权重阈值" unit="max" hint="较小的值会找到更优的路径">
             <el-input-number
               v-model="store.autoParams.maxWeight"
               :min="1"
@@ -36,71 +20,26 @@
               :step="1"
               class="full-width"
             />
-            <div class="param-hint">
-              搜索的最大权重限制，较小的值会找到更优的路径
-            </div>
-          </el-form-item>
+          </ParamCard>
 
-          <el-form-item label="返回模式">
-            <el-radio-group v-model="store.autoParams.searchMode">
-              <el-radio-button label="best">
-                <div class="mode-option">
-                  <el-icon><Star /></el-icon>
-                  <span>最佳路径</span>
-                </div>
-              </el-radio-button>
-              <el-radio-button label="all">
-                <div class="mode-option">
-                  <el-icon><List /></el-icon>
-                  <span>所有路径</span>
-                </div>
-              </el-radio-button>
-            </el-radio-group>
-          </el-form-item>
-        </el-form>
-      </ConfigCard>
-
-      <!-- 求解引擎 -->
-      <ConfigCard title="求解引擎" cardId="auto-solver-engine">
-        <div class="engine-grid">
-          <div
-            class="engine-card"
-            :class="{ active: store.solverConfig.engine === 'stp' }"
-            @click="store.setEngine('stp')"
-          >
-            <div class="engine-header">
-              <div class="engine-logo">STP</div>
-              <el-tag v-if="store.solverConfig.engine === 'stp'" type="success" size="small">
-                当前
-              </el-tag>
-            </div>
-            <div class="engine-info">
-              <div class="engine-name">SMT Solver</div>
-              <div class="engine-desc">基于位向量的约束求解器，适合复杂的密码分析</div>
-            </div>
-          </div>
-
-          <div
-            class="engine-card"
-            :class="{ active: store.solverConfig.engine === 'milp' }"
-            @click="store.setEngine('milp')"
-          >
-            <div class="engine-header">
-              <div class="engine-logo">MILP</div>
-              <el-tag v-if="store.solverConfig.engine === 'milp'" type="success" size="small">
-                当前
-              </el-tag>
-              <el-tag type="warning" size="small">NEW</el-tag>
-            </div>
-            <div class="engine-info">
-              <div class="engine-name">Mixed Integer LP</div>
-              <div class="engine-desc">混合整数线性规划，支持最优解搜索</div>
-            </div>
+          <div class="strategy-option">
+            <label class="strategy-label">返回模式</label>
+            <OptionCards
+              v-model="store.autoParams.searchMode"
+              :options="searchModeOptions"
+              direction="vertical"
+            />
           </div>
         </div>
+      </ConfigCard>
 
-        <!-- MILP 专属配置 -->
-        <transition name="slide-fade">
+      <ConfigCard title="求解引擎" cardId="auto-solver-engine" :index="3">
+        <OptionCards
+          v-model="store.solverConfig.engine"
+          :options="engineOptions"
+        />
+
+        <transition name="expand">
           <div v-if="store.solverConfig.engine === 'milp'" class="milp-config">
             <el-form label-position="top" class="config-form">
               <el-form-item label="优化目标">
@@ -110,16 +49,17 @@
                 </el-select>
               </el-form-item>
 
-              <el-form-item label="求解超时">
-                <el-input-number
-                  v-model="store.solverConfig.timeout"
-                  :min="30"
-                  :max="3600"
-                  :step="30"
-                  class="full-width"
-                />
-                <span class="param-unit">秒</span>
-              </el-form-item>
+              <div class="param-row">
+                <ParamCard label="求解超时" unit="秒" hint="范围 30-3600">
+                  <el-input-number
+                    v-model="store.solverConfig.timeout"
+                    :min="30"
+                    :max="3600"
+                    :step="30"
+                    class="full-width"
+                  />
+                </ParamCard>
+              </div>
 
               <el-form-item label="最优解间隔">
                 <el-slider
@@ -135,8 +75,7 @@
         </transition>
       </ConfigCard>
 
-      <!-- 方法论说明 -->
-      <ConfigCard title="方法论说明" cardId="auto-methodology" :defaultCollapsed="true">
+      <ConfigCard title="方法论说明" cardId="auto-methodology" :index="4" :defaultCollapsed="true">
         <div class="methodology-content">
           <p v-if="store.autoParams.analysisType === 'diff'">
             自动差分分析通过搜索所有可能的输入差分，找到概率最高的差分路径。
@@ -159,40 +98,39 @@
           </ul>
         </div>
       </ConfigCard>
-    </div>
+    </template>
 
-    <!-- 底部操作按钮 -->
-    <div class="action-footer">
-      <el-button class="run-btn" type="primary" @click="submitAnalysis">
-        <el-icon><VideoPlay /></el-icon>
-        <span>启动自动搜索</span>
-      </el-button>
-      <el-button class="constraint-btn" @click="onConstraintConfig">
-        <el-icon><Setting /></el-icon>
-        <span>高级约束</span>
-      </el-button>
-    </div>
+    <template #summary>
+      <SummaryPanel :items="summaryItems">
+        <template #actions>
+          <el-button class="primary-action" type="primary" @click="submitAnalysis">
+            <el-icon><VideoPlay /></el-icon>
+            <span>启动自动搜索</span>
+          </el-button>
+          <el-button class="secondary-action" @click="onConstraintConfig">
+            <el-icon><Setting /></el-icon>
+            <span>高级约束</span>
+          </el-button>
+        </template>
+      </SummaryPanel>
+    </template>
+  </ConfigPageLayout>
 
-    <!-- 约束管理面板 -->
-    <ConstraintManager />
-  </div>
+  <ConstraintManager />
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import {
-  Setting,
-  VideoPlay,
-  TrendCharts,
-  DataLine,
-  Star,
-  List
-} from '@element-plus/icons-vue'
+import { Setting, VideoPlay } from '@element-plus/icons-vue'
 import { useAnalysisStore } from '@/stores/useAnalysisStore'
 import { useConstraintStore } from '@/stores/useConstraintStore'
 import { useDiffAnalysisService } from '@/api/analyze/diff'
 import { useLinearAnalysisService } from '@/api/analyze/linear'
 import ConfigCard from '@/components/analysis/ConfigCard.vue'
+import ConfigPageLayout from '@/components/analysis/ConfigPageLayout.vue'
+import SummaryPanel from '@/components/analysis/SummaryPanel.vue'
+import OptionCards from '@/components/analysis/OptionCards.vue'
+import ParamCard from '@/components/analysis/ParamCard.vue'
 import ConstraintManager from '@/components/constraints/ConstraintManager.vue'
 
 const store = useAnalysisStore()
@@ -200,15 +138,35 @@ const constraintStore = useConstraintStore()
 const diffService = useDiffAnalysisService()
 const linearService = useLinearAnalysisService()
 
-// 动态描述
+const analysisTypeOptions = [
+  { value: 'diff', label: '差分分析', desc: '搜索最优差分路径' },
+  { value: 'linear', label: '线性分析', desc: '搜索最优线性特征' }
+]
+
+const searchModeOptions = [
+  { value: 'best', label: '最佳路径', desc: '仅返回概率最高的一条' },
+  { value: 'all', label: '所有路径', desc: '返回所有满足阈值的路线' }
+]
+
+const engineOptions = [
+  { value: 'stp', label: 'STP', desc: '基于位向量的 SMT 求解器' },
+  { value: 'milp', label: 'MILP', desc: '混合整数线性规划' }
+]
+
 const analysisTypeDescription = computed(() =>
   store.autoParams.analysisType === 'diff'
-    ? '自动搜索最优差分路径，计算差分概率'
-    : '自动搜索最优线性特征，计算线性偏差'
+    ? '自动搜索最优差分路径，计算差分概率。'
+    : '自动搜索最优线性特征，计算线性偏差。'
 )
 
-// 格式化间隔
 const formatGap = (val: number) => `${(val * 100).toFixed(0)}%`
+
+const summaryItems = computed(() => [
+  { label: '分析类型', value: store.autoParams.analysisType === 'diff' ? '差分分析' : '线性分析' },
+  { label: '返回模式', value: store.autoParams.searchMode === 'best' ? '最佳路径' : '所有路径' },
+  { label: '求解引擎', value: store.solverConfig.engine.toUpperCase() },
+  { label: '权重阈值', value: store.autoParams.maxWeight }
+])
 
 function onConstraintConfig() {
   constraintStore.isManagerVisible = true
@@ -224,210 +182,127 @@ async function submitAnalysis() {
 </script>
 
 <style lang="scss" scoped>
-.auto-mode-content {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  padding: 24px;
-  background: #f8fafc;
+@use '@/styles/analysis' as *;
+
+.type-description {
+  margin: $spacing-md 0 0;
+  font-size: $font-size-base;
+  color: $color-text-secondary-dark;
+  padding-left: $spacing-md;
+  border-left: 3px solid $color-primary;
 }
 
-.config-section {
-  flex: 1;
-  overflow-y: auto;
+.strategy-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: $spacing-lg;
+}
+
+.strategy-option {
+  .strategy-label {
+    display: block;
+    font-size: $font-size-sm;
+    font-weight: $font-weight-semibold;
+    color: $color-text-secondary-dark;
+    margin-bottom: $spacing-md;
+  }
+}
+
+.milp-config {
+  margin-top: $spacing-lg;
+  padding-top: $spacing-lg;
+  border-top: 1px solid var(--border);
 }
 
 .config-form {
   :deep(.el-form-item) {
-    margin-bottom: 18px;
+    margin-bottom: $spacing-lg;
   }
 
   :deep(.el-form-item__label) {
-    font-size: 13px;
-    font-weight: 600;
-    color: #475569;
+    font-size: $font-size-sm;
+    font-weight: $font-weight-semibold;
+    color: $color-text-secondary-dark;
+    padding-bottom: $spacing-xs;
   }
+
+  :deep(.el-input__wrapper),
+  :deep(.el-select .el-input__wrapper) {
+    box-shadow: 0 0 0 1px var(--border) inset !important;
+    border-radius: var(--radius-sm);
+
+    &.is-focus {
+      box-shadow: 0 0 0 1px $color-primary inset !important;
+    }
+  }
+}
+
+.param-row {
+  margin-bottom: $spacing-lg;
+}
+
+.methodology-content {
+  font-size: $font-size-base;
+  color: $color-text-secondary-dark;
+  line-height: $line-height-base;
+
+  p {
+    margin-bottom: $spacing-md;
+  }
+}
+
+.formula-box {
+  background: var(--bg-subtle);
+  padding: $spacing-lg;
+  margin: $spacing-md 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  text-align: center;
+  font-family: $font-family-mono;
+}
+
+.doc-notes {
+  padding-left: $spacing-lg;
+  margin: $spacing-md 0 0;
+
+  li {
+    margin-bottom: $spacing-sm;
+  }
+}
+
+.primary-action,
+.secondary-action {
+  width: 100%;
+  border-radius: var(--radius-md);
+  font-weight: $font-weight-semibold;
+}
+
+.primary-action {
+  height: 44px;
+}
+
+.secondary-action {
+  height: 40px;
 }
 
 .full-width {
   width: 100%;
 }
 
-.param-hint {
-  margin-top: 8px;
-  font-size: 12px;
-  color: #94a3b8;
+.expand-enter-active,
+.expand-leave-active {
+  transition: opacity $transition-base, transform $transition-base;
 }
 
-.param-unit {
-  margin-left: 8px;
-  font-size: 12px;
-  color: #64748b;
+.expand-enter-from,
+.expand-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
 }
 
-// 分析类型选择器
-.analysis-type-selector {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-
-  .type-option {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .type-description {
-    font-size: 13px;
-    color: #64748b;
-    padding-left: 12px;
-    border-left: 3px solid #e2e8f0;
-  }
-}
-
-// 模式选择
-.mode-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-// 引擎选择
-.engine-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 16px;
-  margin-bottom: 16px;
-}
-
-.engine-card {
-  padding: 20px;
-  background: #fff;
-  border: 2px solid #e2e8f0;
-  border-radius: 12px;
-  cursor: pointer;
-  transition: all 0.2s;
-
-  &:hover {
-    border-color: #3b82f6;
-    transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(59, 130, 246, 0.15);
-  }
-
-  &.active {
-    border-color: #3b82f6;
-    background: #eff6ff;
-  }
-
-  .engine-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 12px;
-  }
-
-  .engine-logo {
-    font-size: 20px;
-    font-weight: 700;
-    color: #1e293b;
-    font-family: 'JetBrains Mono', monospace;
-  }
-
-  .engine-name {
-    font-size: 14px;
-    font-weight: 600;
-    color: #334155;
-    margin-bottom: 4px;
-  }
-
-  .engine-desc {
-    font-size: 12px;
-    color: #64748b;
-  }
-}
-
-// MILP 配置
-.milp-config {
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid #e2e8f0;
-}
-
-// 方法论内容
-.methodology-content {
-  font-size: 13px;
-  color: #475569;
-  line-height: 1.6;
-
-  p {
-    margin-bottom: 12px;
-  }
-}
-
-.formula-box {
-  background: #fff;
-  padding: 16px;
-  margin: 12px 0;
-  border: 1px solid #e2e8f0;
-  border-radius: 4px;
-  text-align: center;
-  font-family: 'JetBrains Mono', monospace;
-}
-
-.doc-notes {
-  padding-left: 20px;
-  margin-top: 12px;
-
-  li {
-    margin-bottom: 8px;
-  }
-}
-
-// 操作按钮
-.action-footer {
-  display: flex;
-  gap: 12px;
-  padding-top: 24px;
-  border-top: 1px solid #e2e8f0;
-  margin-top: 24px;
-}
-
-.run-btn {
-  flex: 1;
-  height: 48px;
-  font-weight: 700;
-  font-size: 14px;
-  border-radius: 6px;
-}
-
-.constraint-btn {
-  height: 48px;
-  background: #fff;
-  color: #1a1a1a;
-  border: 1px solid #e2e8f0;
-  font-weight: 600;
-  font-size: 14px;
-  border-radius: 6px;
-  padding: 0 24px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-
-  &:hover {
-    background: #f8fafc;
-    border-color: #2563eb;
-    color: #2563eb;
-  }
-}
-
-// 响应式
-@media (max-width: 768px) {
-  .engine-grid {
+@media (max-width: 1023px) {
+  .strategy-grid {
     grid-template-columns: 1fr;
-  }
-
-  .action-footer {
-    flex-direction: column;
   }
 }
 </style>
