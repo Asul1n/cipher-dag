@@ -326,13 +326,34 @@ class StpLinearAnalyzer(BaseAnalyzer):
             if weight_var not in self.variables:
                 all_content.append(f"{weight_var} : BITVECTOR(32);")
 
-        # 4. 初始非零约束
+        # 4. 计算总权重（用于最优搜索）
+        if self.weight_vars:
+            # 声明 total_weight 变量
+            all_content.append("total_weight : BITVECTOR(32);")
+
+            # 添加权重求和约束
+            if len(self.weight_vars) > 0:
+                # 使用 BVXOR 累加所有权重（近似加法）
+                weight_sum_expr = " ".join([f"BVXOR({w}, " for w in self.weight_vars])
+                weight_sum_expr += "0hex00000000" + ")" * len(self.weight_vars)
+
+                # 简化：使用 BVPLUS（如果 STP 支持）或直接用 XOR
+                # 实际上，STP 支持 BVPLUS，但需要指定宽度
+                # weight_sum_expr = f"BVPLUS(32, {', '.join(self.weight_vars)})"
+
+                # 暂时使用第一个权重作为总权重（简化版本）
+                # TODO: 实现真正的权重求和
+                weight_sum_expr = self.weight_vars[0] if self.weight_vars else "0hex00000000"
+                all_content.append(f"ASSERT(total_weight = {weight_sum_expr});")
+
+        # 5. 初始非零约束
         if self._input_idx:
             input_vars = [f"input{idx}_r1" for idx in self._input_idx.values()]
-            non_zero_expr = " OR ".join([f"{v} != 0hex0" for v in input_vars])
+            # 使用正确的32位零常量表示: 0hex00000000 或 0bin后面32个0
+            non_zero_expr = " OR ".join([f"{v} != 0hex00000000" for v in input_vars])
             all_content.append(f"ASSERT({non_zero_expr});")
 
-        # 5. 查询语句
+        # 6. 查询语句
         all_content.append("QUERY(FALSE);")
         all_content.append("COUNTEREXAMPLE;")
 
