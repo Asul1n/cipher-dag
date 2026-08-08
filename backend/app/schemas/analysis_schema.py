@@ -32,10 +32,14 @@ class AnalysisTaskType(str, Enum):
 
     # 线性领域下的子模式
     LINEAR_AUTO_SEARCH = "linear_auto_search"  # 线性特征搜索
+    LINEAR_ZERO_CORRELATION = "linear_zero_correlation"  # 零相关线性
 
     # 代数领域下的子模式
     ALG_BOOLEAN_SOLVE = "alg_boolean_solve"    # 布尔方程求解
     ALG_BIAS_COMPUTE = "alg_bias_compute"      # 偏差计算 (DATF)
+
+    # 积分领域（Phase 2）
+    INTEGRAL_ANALYZE = "integral_analyze"      # 积分分析
 
     # 通用模式
     FULL_SEARCH = "full_search"                # 全搜索模式
@@ -117,3 +121,9 @@ class UniversalAnalysisResponse(BaseModel):
     class Config:
         # 允许枚举类自动序列化为字符串
         use_enum_values = True
+
+class IntegralConfig(BaseModel):
+    """积分分析配置"""
+    active_positions: List[int] = Field(..., description="ACTIVE 状态的比特位置")
+    constant_positions: List[int] = Field(default_factory=list, description="CONSTANT 状态的比特位置")
+    propagation_rounds: int = Field(..., description="传播轮数")
