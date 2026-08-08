@@ -201,6 +201,11 @@ class StpLinearAnalyzer(BaseGraphParser):
             # 4. 权重累加约束
             if self.backend.weights:
                 all_content.extend(self._build_weight_constraints())
+            else:
+                # 即使没有权重变量，也要声明 total_weight（用于最优搜索）
+                all_content.append("% --- Default Weight (no weights) ---")
+                all_content.append("total_weight : BITVECTOR(16);")
+                all_content.append("ASSERT(total_weight = 0hex0000);")
 
             # 5. 查询
             all_content.append("QUERY(FALSE);")
