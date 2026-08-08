@@ -8,7 +8,13 @@
       :class="{ active: modelValue === option.value }"
       @click="select(option.value)"
     >
-      <span class="option-indicator"></span>
+      <div class="option-header">
+        <span class="option-indicator">
+          <el-icon v-if="modelValue === option.value" class="check-icon">
+            <Check />
+          </el-icon>
+        </span>
+      </div>
       <div class="option-body">
         <div class="option-title">{{ option.label }}</div>
         <div v-if="option.desc" class="option-desc">{{ option.desc }}</div>
@@ -18,6 +24,8 @@
 </template>
 
 <script setup lang="ts">
+import { Check } from '@element-plus/icons-vue'
+
 interface Option {
   value: string
   label: string
@@ -58,53 +66,88 @@ function select(value: string) {
 
 .option-card {
   position: relative;
-  padding: $spacing-md $spacing-lg;
+  padding: $spacing-lg;
   background: var(--bg-card);
-  border: 1px solid var(--border);
+  border: 2px solid var(--border);
   border-radius: var(--radius-lg);
   cursor: pointer;
-  transition: border-color $transition-fast, background $transition-fast;
+  transition: all $transition-base;
+  box-shadow: $shadow-sm;
 
   &:hover {
     border-color: var(--border-strong);
+    transform: translateY(-2px);
+    box-shadow: $shadow-md;
   }
 
   &.active {
     border-color: $color-primary;
-    background: $color-primary-subtle;
+    border-width: 2px;
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.08), rgba(16, 185, 129, 0.03));
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.15), $shadow-md;
+
+    .option-header {
+      opacity: 1;
+    }
 
     .option-indicator {
-      transform: scale(1);
+      background: $color-primary;
+      border-color: $color-primary;
     }
 
     .option-title {
       color: $color-primary;
+      font-weight: $font-weight-bold;
+    }
+
+    .option-desc {
+      color: #059669; // darker shade of primary color
     }
   }
 }
 
+.option-header {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: $spacing-sm;
+  opacity: 0;
+  transition: opacity $transition-base;
+}
+
 .option-indicator {
-  position: absolute;
-  top: $spacing-md;
-  right: $spacing-md;
-  width: 8px;
-  height: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
-  background: $color-primary;
-  transform: scale(0);
-  transition: transform $transition-base;
+  background: transparent;
+  border: 2px solid var(--border);
+  transition: all $transition-base;
+
+  .check-icon {
+    color: white;
+    font-size: 14px;
+    font-weight: bold;
+  }
+}
+
+.option-body {
+  min-height: 40px;
 }
 
 .option-title {
   font-size: $font-size-md;
   font-weight: $font-weight-semibold;
   color: $color-text-primary-dark;
-  margin-bottom: 4px;
+  margin-bottom: $spacing-xs;
+  transition: color $transition-fast;
 }
 
 .option-desc {
   font-size: $font-size-sm;
   color: $color-text-secondary-dark;
   line-height: $line-height-base;
+  transition: color $transition-fast;
 }
 </style>
