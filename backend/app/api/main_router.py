@@ -1,7 +1,8 @@
 from fastapi import APIRouter
-from . import diff_router, linear_router, fixed_router
+from . import diff_router, linear_router, fixed_router, dlct_router
 
 api_router = APIRouter()
 api_router.include_router(diff_router.router)
 api_router.include_router(linear_router.router)
 api_router.include_router(fixed_router.router)
+api_router.include_router(dlct_router.router)
