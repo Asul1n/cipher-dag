@@ -27,7 +27,7 @@ from services.dlct.exceptions import (
 )
 from services.dlct.base_dlct_computer import DLCTResult
 
-router = APIRouter(prefix="/analyze", tags=["DLCT Analysis"])
+router = APIRouter(tags=["DLCT Analysis"])
 
 
 @router.post("/dlct", response_model=DLCTAnalysisResponse)
