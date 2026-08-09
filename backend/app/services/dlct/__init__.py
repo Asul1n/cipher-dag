@@ -33,7 +33,11 @@ from .base_dlct_computer import BaseDLCTComputer, DLCTResult
 
 # Import implementations
 from .walsh_dlct_computer import WalshDLCTComputer
+from .structural_dlct_computer import StructuralDLCTComputer
 from .milp_dlct_computer import MILPDLCTComputer
+
+# Import analyzer
+from .dlct_analyzer import DLCTAnalyzer
 
 # Define public API
 __all__ = [
@@ -49,7 +53,10 @@ __all__ = [
     'DLCTResult',
     # Implementations
     'WalshDLCTComputer',
+    'StructuralDLCTComputer',
     'MILPDLCTComputer',
+    # Analyzer
+    'DLCTAnalyzer',
 ]
 
 # Version info
