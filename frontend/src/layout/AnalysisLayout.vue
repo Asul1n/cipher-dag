@@ -35,12 +35,13 @@
 </template>
 
 <script setup lang="ts">
-import { Cpu, Search, Filter } from 'lucide-vue-next'
+import { Cpu, Search, Filter, Activity } from 'lucide-vue-next'
 
 const modes = [
   { key: 'auto', label: '自动搜索', desc: '全局扫描多条候选路线', icon: Cpu },
   { key: 'fixed', label: '固定路径验证', desc: '固定输入输出条件进行分析', icon: Search },
-  { key: 'constraint', label: '约束挖掘', desc: '基于条件约束定向搜索', icon: Filter }
+  { key: 'constraint', label: '约束挖掘', desc: '基于约束的路径挖掘', icon: Filter },
+  { key: 'dlct', label: 'DLCT 分析', desc: '差分线性连接表分析', icon: Activity },
 ]
 </script>
 

@@ -41,6 +41,12 @@ const router = createRouter({
               meta: { title: '约束挖掘' }
             },
             {
+              path: 'dlct',
+              name: 'analysis-dlct',
+              component: () => import('@/views/analysis-modes/DLCTModePanel.vue'),
+              meta: { title: 'DLCT 分析' }
+            },
+            {
               path: '',
               redirect: '/analysis/auto'
             }
