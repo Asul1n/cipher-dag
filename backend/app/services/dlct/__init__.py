@@ -31,6 +31,9 @@ from .exceptions import (
 # Import base classes
 from .base_dlct_computer import BaseDLCTComputer, DLCTResult
 
+# Import implementations
+from .walsh_dlct_computer import WalshDLCTComputer
+
 # Define public API
 __all__ = [
     # Exceptions
@@ -43,6 +46,8 @@ __all__ = [
     # Base classes
     'BaseDLCTComputer',
     'DLCTResult',
+    # Implementations
+    'WalshDLCTComputer',
 ]
 
 # Version info
