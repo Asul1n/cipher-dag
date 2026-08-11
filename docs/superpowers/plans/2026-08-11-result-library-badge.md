@@ -55,7 +55,7 @@ import {
 } from './roundfuncGraph'
 import type { RoundFunctionEntry } from '@/types/roundfunc'
 
-const g = (nodes: any[], edges: any[] = []) => ({ version: 1, nodes, edges })
+const g = (nodes: any[], edges: any[] = []): CanonicalRoundFunction => ({ version: 1, nodes, edges })
 const n = (id: string, type = 'xor', extra: any = {}) => ({ id, name: id, type, x: 1, y: 2, props: { bitwidth: 8, ...extra } })
 const e = (source: string, sourcePort = 'out', target: string, targetPort = 'in') => ({ source, sourcePort, target, targetPort })
 
