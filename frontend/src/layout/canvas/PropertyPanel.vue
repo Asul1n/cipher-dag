@@ -63,7 +63,7 @@
           <el-button type="primary" class="industrial-btn" @click="handleSaveToLibrary">
             <el-icon><Upload /></el-icon> 保存当前画布
           </el-button>
-          <el-button class="industrial-btn" @click="handleNewCanvas">
+          <el-button class="industrial-btn" @click="handleNewCanvasAndReset">
             <el-icon><Delete /></el-icon> Clear
           </el-button>
         </div>
@@ -126,10 +126,9 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useNodeStore } from '@/stores/useNodeStore'
 import { useX6Graph } from '@/hooks/useX6Graph'
 import { useSnapshotActions } from '@/composables/useSnapshotActions'
-import { useProjectStore } from '@/stores/useProjectStore'
 import { useRoundFunctionStore } from '@/stores/useRoundFunctionStore'
 import { useRoundFunctionGraph } from '@/composables/useRoundFunctionGraph'
-import { inferBranchNum, inferBitwidth, defaultTagsFor, runSnapshotMigration } from '@/utils/roundfuncGraph'
+import { runSnapshotMigration, prepareSaveForm } from '@/utils/roundfuncGraph'
 import RoundFunctionSaveDialog from '@/components/roundfunc/RoundFunctionSaveDialog.vue'
 import { Camera, Plus, Edit, Delete, Upload } from '@element-plus/icons-vue'
 import SBoxPropertyEditor from '@/components/sbox/SBoxPropertyEditor.vue'
@@ -148,7 +147,6 @@ const {
   snapshotStore
 } = useSnapshotActions(graph)
 
-const projectStore = useProjectStore()
 const libraryStore = useRoundFunctionStore()
 const { exportCurrentToRoundFunction, renderRoundFunctionToGraph } = useRoundFunctionGraph()
 
@@ -178,16 +176,9 @@ async function handleSaveToLibrary() {
     ElMessage.warning('画布为空，无法保存')
     return
   }
-  const branchNum = inferBranchNum(canonical.nodes)
-  const bitwidth = inferBitwidth(canonical.nodes, projectStore.exportConfig.blockSize / projectStore.exportConfig.branchNum || 8)
   dialogMode.value = 'save'
   editingEntryId.value = null
-  dialogInitial.value = {
-    name: `轮函数_${new Date().toLocaleTimeString()}`,
-    branchNum,
-    bitwidth,
-    tags: defaultTagsFor(branchNum, bitwidth, canonical.nodes),
-  }
+  dialogInitial.value = prepareSaveForm(canonical, `轮函数_${new Date().toLocaleTimeString()}`)
   dialogVisible.value = true
   // 记住画布，确认时再导出一次以拿到最新图
   pendingSaveGraph.value = canonical
@@ -195,7 +186,7 @@ async function handleSaveToLibrary() {
 
 async function handleDialogConfirm(form: { name: string; branchNum: number; bitwidth: number; tags: string[] }) {
   if (dialogMode.value === 'save') {
-    await libraryStore.saveNew({
+    const created = await libraryStore.saveNew({
       name: form.name,
       branchNum: form.branchNum,
       bitwidth: form.bitwidth,
@@ -203,6 +194,7 @@ async function handleDialogConfirm(form: { name: string; branchNum: number; bitw
       source: 'custom',
       graph: pendingSaveGraph.value,
     })
+    libraryStore.setActiveEntry(created)
     ElMessage.success('已保存到轮函数库')
   } else if (editingEntryId.value) {
     await libraryStore.updateEntry(editingEntryId.value, {
@@ -211,6 +203,12 @@ async function handleDialogConfirm(form: { name: string; branchNum: number; bitw
     ElMessage.success('已更新')
   }
   dialogVisible.value = false
+}
+
+/** 清空画布并清除 activeEntry */
+async function handleNewCanvasAndReset() {
+  await handleNewCanvas()          // 现有确认清空逻辑
+  libraryStore.setActiveEntry(null)
 }
 
 function toggleTagFilter(tag: string) {
@@ -226,6 +224,7 @@ function handleLoadEntry(entry: any) {
     type: 'warning'
   }).then(() => {
     renderRoundFunctionToGraph(entry.graph)
+    libraryStore.setActiveEntry(entry)
     ElMessage.success(`已加载 "${entry.name}"`)
   }).catch(() => {})
 }
