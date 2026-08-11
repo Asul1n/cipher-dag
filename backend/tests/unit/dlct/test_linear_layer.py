@@ -390,3 +390,52 @@ class TestLinearLayerProcessorIntegration:
 
         # 两次交换等于恒等操作
         assert result2 == lambda_mask
+
+class TestXorRotations:
+    """测试 XOR_ROTATIONS 线性层（旋转+XOR 组合）的矩阵构建与转置传播。"""
+
+    def test_build_matrix_identity_rotation_zero(self):
+        # rotations=[0] => identity matrix
+        matrix = LinearLayerProcessor.build_matrix_from_rotations([0], 4)
+        assert matrix.shape == (4, 4)
+        np.testing.assert_array_equal(matrix, np.eye(4, dtype=int))
+
+    def test_build_matrix_single_rotation(self):
+        # rotate left by 1 on 4-bit: output bit i = input bit (i-1) mod 4
+        matrix = LinearLayerProcessor.build_matrix_from_rotations([1], 4)
+        expected = np.array([
+            [0, 1, 0, 0],
+            [0, 0, 1, 0],
+            [0, 0, 0, 1],
+            [1, 0, 0, 0],
+        ], dtype=int)
+        np.testing.assert_array_equal(matrix, expected)
+
+    def test_build_matrix_xor_of_two_rotations(self):
+        # L(B) = B ^ (B <<< 2) on 4-bit
+        matrix = LinearLayerProcessor.build_matrix_from_rotations([0, 2], 4)
+        expected = np.array([
+            [1, 0, 1, 0],
+            [0, 1, 0, 1],
+            [1, 0, 1, 0],
+            [0, 1, 0, 1],
+        ], dtype=int)
+        np.testing.assert_array_equal(matrix, expected)
+
+    def test_propagate_transpose_xor_rotations(self):
+        # L(B) = B ^ B<<<2 on 4-bit. λ' = M^T λ; with λ=bit0 => λ'[i] = M[0][i].
+        # M[0] = [1,0,1,0] => λ' = 0b0101 = 5
+        layer = {'type': 'XOR_ROTATIONS', 'rotations': [0, 2], 'bitwidth': 4}
+        result = LinearLayerProcessor.propagate_transpose(0b0001, layer, bit_width=4)
+        assert result == 0b0101
+
+    def test_xor_rotations_equivalent_to_matrix(self):
+        # 8-bit rotations via matrix and via xor_rotations must match
+        rotations = [0, 2, 10, 18, 24]
+        bitwidth = 32
+        matrix = LinearLayerProcessor.build_matrix_from_rotations(rotations, bitwidth)
+        layer = {'type': 'XOR_ROTATIONS', 'rotations': rotations, 'bitwidth': bitwidth}
+        for lam in [0x1, 0xFF, 0x1234, 0x80000001, 0xDEADBEEF]:
+            via_matrix = LinearLayerProcessor.propagate_matrix_transpose(lam, matrix)
+            via_layer = LinearLayerProcessor.propagate_transpose(lam, layer, bit_width=bitwidth)
+            assert via_matrix == via_layer, f"mismatch for λ={lam:#x}"

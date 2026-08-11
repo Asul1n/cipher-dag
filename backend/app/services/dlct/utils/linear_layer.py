@@ -30,6 +30,7 @@ class LinearLayerProcessor:
     LAYER_TYPE_MATRIX = 'MATRIX'
     LAYER_TYPE_XOR = 'XOR'
     LAYER_TYPE_ROTATE = 'ROTATE'
+    LAYER_TYPE_XOR_ROTATIONS = 'XOR_ROTATIONS'
 
     @classmethod
     def propagate_transpose(
@@ -86,6 +87,14 @@ class LinearLayerProcessor:
             direction = linear_layer.get('direction', 'left')
             logger.debug(f"ROTATE 层：掩码保持不变 {lambda_mask:#x} (shift={shift}, dir={direction})")
             return lambda_mask
+
+        elif layer_type == cls.LAYER_TYPE_XOR_ROTATIONS:
+            rotations = linear_layer.get('rotations')
+            if rotations is None:
+                raise ValueError("XOR_ROTATIONS 层缺少 'rotations' 参数")
+            return cls.propagate_xor_rotations_transpose(
+                lambda_mask, rotations, bit_width
+            )
 
         else:
             raise ValueError(f"未知的线性层类型: {layer_type}")
@@ -189,6 +198,43 @@ class LinearLayerProcessor:
         )
 
         return result_mask
+
+    @classmethod
+    def build_matrix_from_rotations(
+        cls,
+        rotations: List[int],
+        bit_width: int
+    ) -> np.ndarray:
+        """把「旋转+XOR」线性层折叠成 GF(2) 矩阵。
+
+        L(x) = ⊕_{r in rotations} rotate_left(x, r)
+
+        rotate_left(x, r) 的输出位 i = 输入位 (i - r) mod bit_width。
+
+        Args:
+            rotations: 旋转量列表（含 0）
+            bit_width: 位宽
+
+        Returns:
+            bit_width x bit_width 的 numpy 矩阵，matrix[i][j] = 1 当输出位 i 依赖输入位 j
+        """
+        matrix = np.zeros((bit_width, bit_width), dtype=int)
+        for i in range(bit_width):
+            for r in rotations:
+                j = (i - r) % bit_width
+                matrix[i][j] ^= 1  # XOR 累加
+        return matrix
+
+    @classmethod
+    def propagate_xor_rotations_transpose(
+        cls,
+        lambda_mask: int,
+        rotations: List[int],
+        bit_width: int
+    ) -> int:
+        """处理 XOR_ROTATIONS 线性层的转置传播（λ' = L^T(λ)）。"""
+        matrix = cls.build_matrix_from_rotations(rotations, bit_width)
+        return cls.propagate_matrix_transpose(lambda_mask, matrix)
 
     @staticmethod
     def _compute_inverse_permutation(perm_table: List[int]) -> List[int]:
