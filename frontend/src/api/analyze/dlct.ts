@@ -6,6 +6,58 @@ const apiClient = axios.create({
 })
 
 /**
+ * 结构化输入：S盒定义
+ */
+export interface SBoxDef {
+  inputSize: number
+  outputSize: number
+  table: number[]
+}
+
+/**
+ * 结构化输入：线性层配置
+ */
+export interface LinearLayerConfig {
+  type: 'none' | 'matrix' | 'permutation' | 'xor_rotations'
+  matrix?: number[][]
+  permTable?: number[]
+  rotations?: number[]
+  bitwidth?: number
+}
+
+/**
+ * 结构化输入：ARX 操作
+ */
+export interface ARXOp {
+  op: 'modadd' | 'rotate' | 'xor'
+  inputs?: string[]
+  input?: string
+  output: string
+  shift?: number
+  direction?: string
+}
+
+/**
+ * 结构化输入：ARX 配置
+ */
+export interface ARXConfig {
+  bitwidth: number
+  inputs: string[]
+  outputs: string[]
+  ops: ARXOp[]
+}
+
+/**
+ * 结构化输入配置（与 roundFunction 二选一）
+ */
+export interface StructuredConfig {
+  structure: 'sbox' | 'spn' | 'arx' | 'feistel'
+  sboxes?: SBoxDef[]
+  linearLayer?: LinearLayerConfig
+  arx?: ARXConfig
+}
+
+/**
  * DLCT 分析请求接口
  */
 export interface DLCTAnalysisRequest {
@@ -20,7 +72,7 @@ export interface DLCTAnalysisRequest {
     edges: any[]
   }
   analysisScope: 'sbox' | 'round' | 'multi_round'
-  computationMethod: 'walsh' | 'structural' | 'milp' | 'auto'
+  computationMethod: 'walsh' | 'structural' | 'milp' | 'arx' | 'auto'
   biasThreshold?: number
   maxResults?: number
   solverConfig?: {
@@ -32,6 +84,7 @@ export interface DLCTAnalysisRequest {
     delta?: number
     lambda_mask?: number
   }
+  structuredConfig?: StructuredConfig
 }
 
 /**
@@ -49,6 +102,15 @@ export interface DLCTValuePair {
 }
 
 /**
+ * 方法选择依据（教学展示）
+ */
+export interface MethodSelection {
+  detectedStructure: string
+  recommendedMethod: string
+  reasoning: string
+}
+
+/**
  * DLCT 分析响应接口
  */
 export interface DLCTAnalysisResponse {
@@ -60,11 +122,24 @@ export interface DLCTAnalysisResponse {
   dlctTable?: number[][]
   highBiasPairs: DLCTValuePair[]
   intermediateResults?: any
+  methodSelection?: MethodSelection
   metadata: {
     inputSize: number
     outputSize: number
     algorithmName: string
   }
+}
+
+/**
+ * DLCT 演示预设
+ */
+export interface DLCTPreset {
+  id: string
+  name: string
+  structure: string
+  description: string
+  basicParams: DLCTAnalysisRequest['basicParams']
+  structuredConfig: StructuredConfig
 }
 
 /**
@@ -88,5 +163,14 @@ export async function analyzeDLCT(
  */
 export async function getDLCTMethods() {
   const response = await apiClient.get('/analyze/dlct/methods')
+  return response.data
+}
+
+/**
+ * 获取内置 DLCT 演示预设
+ * @returns 演示预设列表
+ */
+export async function getDLCTPresets(): Promise<DLCTPreset[]> {
+  const response = await apiClient.get('/analyze/dlct/presets')
   return response.data
 }

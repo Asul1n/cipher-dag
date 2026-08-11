@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import type { StructuredConfig, DLCTAnalysisResponse } from '@/api/analyze/dlct'
 
 /**
  * DLCT 分析功能的 Pinia Store
@@ -34,7 +35,7 @@ export const useDLCTStore = defineStore('dlct', () => {
   /**
    * 计算方法
    */
-  const computationMethod = ref<'walsh' | 'structural' | 'milp' | 'auto'>('auto')
+  const computationMethod = ref<'walsh' | 'structural' | 'milp' | 'arx' | 'auto'>('auto')
 
   /**
    * 偏差阈值
@@ -70,6 +71,35 @@ export const useDLCTStore = defineStore('dlct', () => {
    */
   const specificLambda = ref('0x00')
 
+  // ==================== 结构化输入 ====================
+
+  /**
+   * 输入方式：graph（图形） | structured（结构化参数）
+   */
+  const inputChannel = ref<'graph' | 'structured'>('graph')
+
+  /**
+   * 结构化参数配置
+   */
+  const structuredConfig = ref<StructuredConfig | null>(null)
+
+  /**
+   * 当前选中的演示预设 ID
+   */
+  const presetName = ref('')
+
+  // ==================== 分析结果 ====================
+
+  /**
+   * 分析结果
+   */
+  const result = ref<DLCTAnalysisResponse | null>(null)
+
+  /**
+   * 方法选择理由
+   */
+  const methodSelection = ref<{ detectedStructure: string; recommendedMethod: string; reasoning: string } | null>(null)
+
   // ==================== Actions ====================
 
   /**
@@ -98,6 +128,11 @@ export const useDLCTStore = defineStore('dlct', () => {
     enableSpecificQuery.value = false
     specificDelta.value = '0x00'
     specificLambda.value = '0x00'
+    inputChannel.value = 'graph'
+    structuredConfig.value = null
+    presetName.value = ''
+    result.value = null
+    methodSelection.value = null
   }
 
   /**
@@ -128,6 +163,37 @@ export const useDLCTStore = defineStore('dlct', () => {
     }
   }
 
+  /**
+   * 应用演示预设
+   */
+  function applyPreset(preset: {
+    name: string
+    basicParams: { algorithmName: string; roundNum: number; blockSize: number; branchNum: number }
+    structuredConfig: StructuredConfig
+  }) {
+    presetName.value = preset.name
+    structuredConfig.value = preset.structuredConfig
+    basicParams.value = {
+      algorithmName: preset.basicParams.algorithmName,
+      roundNum: preset.basicParams.roundNum,
+      blockSize: preset.basicParams.blockSize,
+      branchNum: preset.basicParams.branchNum
+    }
+    // 结构决定默认方法
+    const structure = preset.structuredConfig.structure
+    if (structure === 'sbox') computationMethod.value = 'walsh'
+    else if (structure === 'spn') computationMethod.value = 'structural'
+    else if (structure === 'arx') computationMethod.value = 'arx'
+  }
+
+  /**
+   * 设置分析结果
+   */
+  function setResult(res: DLCTAnalysisResponse | null) {
+    result.value = res
+    methodSelection.value = res?.methodSelection ?? null
+  }
+
   return {
     // State
     basicParams,
@@ -140,9 +206,16 @@ export const useDLCTStore = defineStore('dlct', () => {
     enableSpecificQuery,
     specificDelta,
     specificLambda,
+    inputChannel,
+    structuredConfig,
+    presetName,
+    result,
+    methodSelection,
 
     // Actions
     reset,
-    syncFromGlobal
+    syncFromGlobal,
+    applyPreset,
+    setResult
   }
 })
