@@ -10,6 +10,8 @@ export const useRoundFunctionStore = defineStore('roundFunction', () => {
   const loading = ref(false)
   const searchQuery = ref('')
   const activeTag = ref('')
+  // 当前画布对应的库条目（null = 未入库/从零搭建）
+  const activeEntry = ref<RoundFunctionEntry | null>(null)
 
   const allTags = computed<string[]>(() => {
     const set = new Set<string>()
@@ -62,9 +64,13 @@ export const useRoundFunctionStore = defineStore('roundFunction', () => {
     return api.migrate(legacy)
   }
 
+  function setActiveEntry(entry: RoundFunctionEntry | null) {
+    activeEntry.value = entry
+  }
+
   return {
-    entries, loading, searchQuery, activeTag,
+    entries, loading, searchQuery, activeTag, activeEntry,
     allTags, filteredEntries,
-    fetchAll, saveNew, updateEntry, removeEntry, migrate,
+    fetchAll, saveNew, updateEntry, removeEntry, migrate, setActiveEntry,
   }
 })

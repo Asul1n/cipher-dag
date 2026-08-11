@@ -61,3 +61,21 @@ describe('useRoundFunctionStore', () => {
     expect(store.entries.length).toBe(0)
   })
 })
+
+describe('activeEntry', () => {
+  it('starts null and can be set and cleared', () => {
+    const store = useRoundFunctionStore()
+    expect(store.activeEntry).toBeNull()
+
+    const entry = {
+      id: 'e1', name: 'SPECK', branchNum: 2, bitwidth: 32, tags: ['ARX'],
+      isPreset: true, source: 'preset' as const,
+      graph: { version: 1, nodes: [], edges: [] },
+    }
+    store.setActiveEntry(entry as any)
+    expect(store.activeEntry?.id).toBe('e1')
+
+    store.setActiveEntry(null)
+    expect(store.activeEntry).toBeNull()
+  })
+})
