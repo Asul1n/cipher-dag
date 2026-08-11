@@ -1560,8 +1560,11 @@ export function useRoundFunctionGraph() {
       zIndex: 1,
     }))
 
-    // silent 避免 node:added / change 事件重复写 store，随后手动同步
-    instance.fromJSON([...cells, ...edges], { silent: true })
+    // 关键：不能传 { silent: true } —— X6 渲染调度器靠 model 的 'reseted'/'cell:added'
+    // 事件创建视图，silent 会抑制这些事件导致画布空白（cell 存在于 model 但没有视图）。
+    // 不带 silent 也不会触发 node:added（reset 内部对 collection.add 恒用 silent），
+    // store 由下方手动同步，不会重复写入。抽出为 renderCellsIntoGraph 以便测试。
+    instance.fromJSON([...cells, ...edges])
 
     canonical.nodes.forEach((n) => {
       nodeStore.addNode({

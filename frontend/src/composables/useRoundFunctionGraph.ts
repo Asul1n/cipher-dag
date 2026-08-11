@@ -60,12 +60,10 @@ export function useRoundFunctionGraph() {
     const instance = graph.value
     if (!instance) return
 
-    instance.clearCells()
     nodeStore.clearNodes()
     edgeStore.clearEdges()
 
-    // silent 避免 node:added / change 事件重复写 store，随后手动同步
-    instance.fromJSON(buildRenderCells(canonical), { silent: true })
+    renderCellsIntoGraph(instance, canonical)
 
     canonical.nodes.forEach((n) => {
       nodeStore.addNode({
@@ -123,4 +121,19 @@ export function buildRenderCells(canonical: CanonicalRoundFunction): any[] {
   }))
 
   return [...cells, ...edges]
+}
+
+/**
+ * 把规范格式渲染进给定 graph 实例（清空画布 + fromJSON）。
+ *
+ * 单独抽出以便测试直接走真实渲染路径。两个关键约束：
+ * 1. 边的 cell 必须带 `shape: 'edge'`（buildRenderCells 已处理），否则 fromJSON throw；
+ * 2. fromJSON 不能传 `{ silent: true }` —— X6 的渲染调度器靠 model 的
+ *    'reseted'/'cell:added' 事件创建视图，silent 会抑制这些事件导致画布空白
+ *    （cell 存在于 model 但没有视图）。不带 silent 也不会触发 node:added
+ *    （reset 内部对 collection.add 恒用 silent），store 由调用方手动同步。
+ */
+export function renderCellsIntoGraph(instance: any, canonical: CanonicalRoundFunction): void {
+  instance.clearCells()
+  instance.fromJSON(buildRenderCells(canonical))
 }
