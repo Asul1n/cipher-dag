@@ -1819,7 +1819,7 @@ vi.mock('@/api/roundfunc', () => {
       create: vi.fn(async (p) => ({ id: 'new-1', ...p, isPreset: false })),
       update: vi.fn(async (id, patch) => ({ id, name: 'AES', branchNum: 4, bitwidth: 8, tags: ['SPN'], isPreset: true, source: 'preset', graph: { version: 1, nodes: [], edges: [] }, ...patch })),
       remove: vi.fn(async () => {}),
-      migrate: vi.fn(async (entries) => entries.map((_, i) => `m-${i}`)),
+      migrate: vi.fn(async (entries: unknown[]) => entries.map((_, i) => `m-${i}`)),
     }),
   }
 })
@@ -1834,7 +1834,7 @@ describe('useRoundFunctionStore', () => {
     const store = useRoundFunctionStore()
     await store.fetchAll()
     expect(store.entries.length).toBe(1)
-    expect(store.entries[0].name).toBe('AES')
+    expect(store.entries[0]!.name).toBe('AES')
   })
 
   it('saveNew adds to entries', async () => {
@@ -1854,7 +1854,7 @@ describe('useRoundFunctionStore', () => {
     ] as RoundFunctionEntry[]
     store.searchQuery = 'ARX'
     expect(store.filteredEntries.length).toBe(1)
-    expect(store.filteredEntries[0].name).toBe('SPECK')
+    expect(store.filteredEntries[0]!.name).toBe('SPECK')
   })
 
   it('removeEntry deletes from entries', async () => {
