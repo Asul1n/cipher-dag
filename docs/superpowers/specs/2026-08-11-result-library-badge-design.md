@@ -119,7 +119,9 @@ const activeEntry = ref<RoundFunctionEntry | null>(null)
 ├─ 有条目 → 取 name/branchNum/bitwidth/tags/entryId
 │          → exportCurrentToRoundFunction() 导出当前画布
 │          → compareRoundFunctionStructures(画布, 条目.graph) → modified
-└─ 无条目 → source:'none', modified:false, name 取画布标识或 "未命名"
+└─ 无条目 → source:'none', modified:false
+          name 取项目配置 algorithmName（为空则 "未命名"）
+          branchNum/bitwidth 用 inferBranchNum / inferBitwidth 从画布推断（无输入则 0）
 挂到 result.roundFunction → 存入历史
 ```
 
