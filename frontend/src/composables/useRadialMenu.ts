@@ -1,20 +1,22 @@
 import { useMenuStore } from '@/stores/useMenuStore'
-import { useVueFlow } from '@vue-flow/core'
 import { useProjectStore } from '@/stores/useProjectStore'
 import { useNodeStore } from '@/stores/useNodeStore'
 import { useEdgeStore } from '@/stores/useEdgeStore'
 import { useExportGraph } from '@/composables/useExportGraph'
-import { useSnapshotStore, type GraphSnapshot } from '@/stores/useSnapshotStore'
+import { useSnapshotStore } from '@/stores/useSnapshotStore'
+import { useRoundFunctionGraph } from '@/composables/useRoundFunctionGraph'
+import { convertLegacySnapshotToEntry } from '@/utils/roundfuncGraph'
+import type { CanonicalRoundFunction } from '@/types/roundfunc'
 import { ElMessageBox, ElMessage } from 'element-plus'
 
 export function useRadialMenu() {
-    const { toObject, fromObject } = useVueFlow()
     const menuStore = useMenuStore()
     const snapshotStore = useSnapshotStore()
     const projectStore = useProjectStore()
     const nodeStore = useNodeStore()
     const edgeStore = useEdgeStore()
     const { exportGraph, exportAnfGraph } = useExportGraph()
+    const { exportCurrentToRoundFunction, renderRoundFunctionToGraph } = useRoundFunctionGraph()
 
     // 1. 事件拦截逻辑：将 VueFlow 的事件数据转发给 Pinia Store
     const menuHandlers = {
@@ -87,41 +89,47 @@ export function useRadialMenu() {
         }
     }
 
-    /** 1. 保存当前快照 */
+    /** 1. 保存当前快照（规范格式） */
     const handleSaveSnapshot = async () => {
         try {
-            // 使用类型断言强制指定返回结构
             const result = await ElMessageBox.prompt('请输入轮函数/快照名称', 'SAVE_SNAPSHOT', {
                 confirmButtonText: '保存',
                 cancelButtonText: '取消',
                 inputValue: `Round_Func_${new Date().toLocaleTimeString()}`
             }) as { value: string; action: string };
 
-            const name = result.value; // 现在不会报错了
-            
-            const flowObject = toObject(); 
-            const newSnapshot = {
+            const name = result.value;
+            const canonical = exportCurrentToRoundFunction();
+            if (canonical.nodes.length === 0) {
+                ElMessage.warning('画布为空，无法保存');
+                return;
+            }
+            snapshotStore.saveSnapshot(name, {
                 id: `snap_${Date.now()}`,
                 name: name,
-                nodes: flowObject.nodes,
-                edges: flowObject.edges,
-                viewport: flowObject.viewport,
+                graph: canonical,
                 timestamp: new Date().toLocaleString()
-            };
-
-            snapshotStore.saveSnapshot(newSnapshot.name ,newSnapshot); // 对应你 useSnapshotStore 的参数
+            });
             ElMessage.success('快照已存入本地库');
         } catch (e) {
             // 用户点击取消或关闭弹窗
         }
     }
-    /** 2. 切换/加载快照 */
+    /** 2. 切换/加载快照（统一渲染器，兼容未迁移的旧快照） */
     const loadSnapshot = (id: string) => {
         const snap = snapshotStore.savedSnapshots[id]
         if (snap) {
-            // fromObject 会自动恢复节点、边和视角
-            fromObject(snap) 
-            ElMessage.success(`已切换至: ${snap.name}`)
+            let canonical: CanonicalRoundFunction | null = null
+            if (snap.graph?.nodes) {
+                canonical = snap.graph
+            } else {
+                const legacy = convertLegacySnapshotToEntry(snap as any)
+                canonical = legacy?.graph ?? null
+            }
+            if (canonical && canonical.nodes.length > 0) {
+                renderRoundFunctionToGraph(canonical)
+                ElMessage.success(`已切换至: ${snap.name}`)
+            }
         }
     }
 
