@@ -183,7 +183,7 @@ backend/app/api/roundfunc_router.py       # REST API，注册进 main_router.py
 - **按 `props.mode` 重建 plain-var 端口**（input → 只有 out 口，output → 只有 in 口），否则恢复后端口数量不对、边连不上。
 - 边用 `source/sourcePort → target/targetPort` 精确对接。
 - 恢复期间用 `silent/imported` 标记，避免 `node:added` 事件把节点重复写进 store，结束后手动同步 store。
-- S 盒节点存完整表内容（自包含），恢复不依赖重新拉取。
+- S 盒节点存完整表内容（自包含），恢复不依赖重新拉取。现有 `/analyze/sbox` 的 S 盒节点预设功能**保留不动**，仍作为 S 盒节点的预设数据来源；本轮函数库新增的是"完整轮函数"这一层预设。
 
 ### 5.2 重写 `useSnapshotActions.ts`
 
@@ -196,7 +196,7 @@ backend/app/api/roundfunc_router.py       # REST API，注册进 main_router.py
 点保存 → 弹窗（名称必填，分支数/比特数预填可改，标签自动生成可追加）：
 
 - **分支数**：数 input 模式的 plain-var 节点数。
-- **比特数**：取 input 节点的 bitwidth（不一致时取多数），回退用项目配置 `blockSize / branchNum`。
+- **比特数**：取 input 节点的 bitwidth（不一致时取出现次数最多的值），回退用项目配置 `blockSize / branchNum`。
 
 ### 5.4 API 层 + Pinia store
 
