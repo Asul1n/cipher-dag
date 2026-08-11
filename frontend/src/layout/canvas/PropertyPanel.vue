@@ -127,6 +127,7 @@ import { useNodeStore } from '@/stores/useNodeStore'
 import { useX6Graph } from '@/hooks/useX6Graph'
 import { useSnapshotActions } from '@/composables/useSnapshotActions'
 import { useRoundFunctionStore } from '@/stores/useRoundFunctionStore'
+import { useProjectStore } from '@/stores/useProjectStore'
 import { useRoundFunctionGraph } from '@/composables/useRoundFunctionGraph'
 import { runSnapshotMigration, prepareSaveForm } from '@/utils/roundfuncGraph'
 import RoundFunctionSaveDialog from '@/components/roundfunc/RoundFunctionSaveDialog.vue'
@@ -148,6 +149,7 @@ const {
 } = useSnapshotActions(graph)
 
 const libraryStore = useRoundFunctionStore()
+const projectStore = useProjectStore()
 const { exportCurrentToRoundFunction, renderRoundFunctionToGraph } = useRoundFunctionGraph()
 
 // 保存/编辑弹窗状态
@@ -225,6 +227,8 @@ function handleLoadEntry(entry: any) {
   }).then(() => {
     renderRoundFunctionToGraph(entry.graph)
     libraryStore.setActiveEntry(entry)
+    // 同步声明的算法名，让结果/历史里的"算法"列显示正确的轮函数名
+    projectStore.updateConfig({ algorithmName: entry.name })
     ElMessage.success(`已加载 "${entry.name}"`)
   }).catch(() => {})
 }

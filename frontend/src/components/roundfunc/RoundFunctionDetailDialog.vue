@@ -142,6 +142,7 @@ function handleLoad() {
   }).then(() => {
     renderRoundFunctionToGraph(entry.value!.graph)
     libraryStore.setActiveEntry(entry.value)
+    projectStore.updateConfig({ algorithmName: entry.value!.name })
     emit('update:visible', false)
     ElMessage.success(`已加载 "${entry.value!.name}"`)
   }).catch(() => {})

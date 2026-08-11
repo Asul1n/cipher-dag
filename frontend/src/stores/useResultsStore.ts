@@ -85,25 +85,36 @@ export const useResultsStore = defineStore('results', () => {
     const roundStore = useRoundFunctionStore()
     const projectStore = useProjectStore()
     const { exportCurrentToRoundFunction } = useRoundFunctionGraph()
+
+    // 后端不回显 algorithm：用前端声明的算法名补齐，避免结果展示显示 Unknown
+    const declaredAlgorithm = projectStore.config.algorithmName
+    const algorithm = result.data?.algorithm || declaredAlgorithm || 'Unknown'
+    const dataWithAlgorithm = result.data
+      ? { ...result.data, algorithm }
+      : result.data
+    const resultWithAlgorithm: AnalysisResult = dataWithAlgorithm
+      ? { ...result, data: dataWithAlgorithm }
+      : result
+
     let context: RoundFunctionResultContext | undefined
     try {
       context = buildResultContext(
         roundStore.activeEntry,
         exportCurrentToRoundFunction(),
-        projectStore.exportConfig.algorithmName,
+        declaredAlgorithm || '未命名',
       )
     } catch (e) {
       // 画布未就绪等异常：保守置未入库上下文，不阻断结果展示
       console.warn('构建轮函数上下文失败', e)
-      context = { name: projectStore.exportConfig.algorithmName || '未命名', branchNum: 0, bitwidth: 0, tags: [], source: 'none', modified: false }
+      context = { name: declaredAlgorithm || '未命名', branchNum: 0, bitwidth: 0, tags: [], source: 'none', modified: false }
     }
-    currentResult.value = context ? { ...result, roundFunction: context } : result
+    currentResult.value = context ? { ...resultWithAlgorithm, roundFunction: context } : resultWithAlgorithm
 
     // Add to history（historyItem 用 currentResult.value）
     const historyItem: ResultsHistory = {
       id: generateId(),
       timestamp: new Date(),
-      algorithm: result.data?.algorithm || 'Unknown',
+      algorithm,
       rounds: result.data?.rounds || 0,
       status: result.data?.solve_status || 'unknown',
       paths_count: result.data?.solutions?.length || 0,

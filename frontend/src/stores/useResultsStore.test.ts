@@ -52,4 +52,16 @@ describe('useResultsStore.setCurrentResult', () => {
     expect(store.currentResult?.roundFunction?.source).toBe('none')
     expect(store.currentResult?.roundFunction?.name).toBe('LEA')
   })
+
+  it('fills data.algorithm from declared project config when backend omits it', () => {
+    // baseResult.data.algorithm 为 'LEA'（项目配置默认值）；构造一个后端没回显 algorithm 的结果
+    const noAlgResult: AnalysisResult = {
+      ...baseResult,
+      data: { ...baseResult.data, algorithm: undefined as any },
+    }
+    const store = useResultsStore()
+    store.setCurrentResult(noAlgResult)
+    expect(store.currentResult?.data?.algorithm).toBe('LEA')
+    expect(store.historyResults[0]?.algorithm).toBe('LEA')
+  })
 })
