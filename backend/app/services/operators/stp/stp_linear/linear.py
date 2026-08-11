@@ -25,7 +25,13 @@ def handle_stp_linear_rotate(backend, dst: str, srcs: list, props: dict):
     direction = props.get('direction', 'left')  # 'left' or 'right'
     width = props.get('width', 32)
 
-    if direction == 'left':
+    # 处理边界情况：旋转 0 或 width 位等于不旋转
+    shift_amount = shift_amount % width
+
+    if shift_amount == 0:
+        # 旋转 0 位，直接赋值
+        constraint = f"ASSERT({dst} = {src_var});"
+    elif direction == 'left':
         # 左循环移位
         constraint = f"ASSERT({dst} = {src_var} << {shift_amount} | {src_var} >> {width - shift_amount});"
     else:

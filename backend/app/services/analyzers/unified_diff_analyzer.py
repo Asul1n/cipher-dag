@@ -14,7 +14,7 @@ from services.constraint_builders import StpConstraintBuilder, MilpConstraintBui
 from services.constraint_builders.base import ConstraintBuilder, ConstraintResult
 from services.solvers.milp_solver import MilpSolver
 from services.solvers.stp_solver import STPSolver
-from services.analyzer.GraphParser import BaseGraphParser
+from services.analyzers.GraphParser import BaseGraphParser
 from schemas.analysis_schema import SolveStatus, SearchMode, SearchConfig
 
 

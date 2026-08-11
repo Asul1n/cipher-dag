@@ -5,7 +5,7 @@ import time
 import asyncio
 from loguru import logger
 from fastapi import APIRouter, HTTPException, Body
-from services.analyzers.stp_linear_analyzer import StpLinearAnalyzer
+from services.analyzer.stp_linear_analyzer import StpLinearAnalyzer
 from services.solvers.stp_solver import STPSolver
 from schemas.analysis_schema import (
     UniversalAnalysisResponse,
@@ -67,8 +67,9 @@ async def analyze_linear(payload: dict = Body(...)):
         mode_mapping = {
             'single': 'single',
             'optimal': 'optimal',
+            'best': 'optimal',      # 最佳路径 -> optimal
             'all_sat': 'all_sat',
-            'auto': 'all_sat',
+            'all': 'all_sat',       # 所有路径 -> all_sat
             'fixed': 'single'
         }
         mapped_mode = mode_mapping.get(mode_str, 'single')
@@ -88,7 +89,8 @@ async def analyze_linear(payload: dict = Body(...)):
             config,
             algorithm_name=algorithm_name,
             branch_num=branch_num,
-            round_num=round_num
+            round_num=round_num,
+            analysis_type="linear"  # 线性分析
         )
 
         # 6. 构建响应

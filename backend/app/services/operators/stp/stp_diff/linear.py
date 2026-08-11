@@ -40,21 +40,27 @@ def handle_rotate(backend, dst, srcs, props):
     """
     if not srcs:
         return
-    
+
     offset = props.get('offset', 0)
     direction = props.get('direction', 'left')
     w = backend.config.word_size
-    
+
     src = srcs[0]
-    
-    if direction == 'left':
+
+    # 处理边界情况：旋转 0 或 width 位等于不旋转
+    offset = offset % w
+
+    if offset == 0:
+        # 旋转 0 位，直接赋值
+        backend.constraints.append(f"ASSERT({dst} = {src});")
+    elif direction == 'left':
         # 循环左移：高位移出部分补到低位
         expr = f"(({src} << {offset})[{w-1}:0] | ({src} >> {w - offset})[{w-1}:0])"
+        backend.constraints.append(f"ASSERT({dst} = {expr});")
     else:
         # 循环右移
         expr = f"(({src} >> {offset})[{w-1}:0] | ({src} << {w - offset})[{w-1}:0])"
-    
-    backend.constraints.append(f"ASSERT({dst} = {expr});")
+        backend.constraints.append(f"ASSERT({dst} = {expr});")
 
 @OperatorRegistry.register(
     "permute",

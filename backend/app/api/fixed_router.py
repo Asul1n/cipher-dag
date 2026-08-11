@@ -85,7 +85,8 @@ async def analyze_impossible_differential(payload: dict = Body(...)):
             config,
             algorithm_name=algorithm_name,
             branch_num=branch_num,
-            round_num=round_num
+            round_num=round_num,
+            analysis_type="differential"  # 不可能差分分析
         )
 
         # 4. 构建响应
@@ -189,7 +190,8 @@ async def analyze_zero_correlation(payload: dict = Body(...)):
             config,
             algorithm_name=algorithm_name,
             branch_num=branch_num,
-            round_num=round_num
+            round_num=round_num,
+            analysis_type="linear"  # 零相关分析（线性）
         )
 
         # 4. 构建响应

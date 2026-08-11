@@ -1,0 +1,11 @@
+{
+  "algorithm": "LEA",
+  "rounds": 3,
+  "branches": 4,
+  "mode": "all_sat",
+  "timestamp": "20260805_231122",
+  "solution_count": 1,
+  "solutions": [
+    {}
+  ]
+}

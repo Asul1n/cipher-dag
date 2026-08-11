@@ -4,6 +4,59 @@ from loguru import logger
 from typing import List
 
 
+@OperatorRegistry.register(
+    "sbox",
+    namespace="stp/linear",
+    description="S盒线性传播约束",
+    required_props=[],
+    min_srcs=1,
+)
+def handle_stp_linear_sbox(backend, dst: str, srcs: List[str], props: dict):
+    """
+    S盒层线性约束
+
+    原理：线性近似
+    Γout · S(x) = Γin · x ⊕ bias
+
+    对于线性分析，我们假设输入掩码和输出掩码的关系。
+    在最简单的情况下，使用 XOR 近似。
+
+    Args:
+        backend: 后端上下文
+        dst: 目标变量（输出掩码）
+        srcs: 源变量列表 [input_mask]
+        props: 配置属性，包括 sbox_bit 和 sbox_config
+    """
+    if len(srcs) < 1:
+        logger.warning("S-box 需要至少1个输入")
+        return
+
+    in_var = srcs[0]
+    out_var = dst
+
+    # 提取 S-box 配置
+    sbox_config = props.get('sbox_config', {})
+    bitwidth = sbox_config.get('bitwidth', 8)
+
+    logger.info(f"应用 S-box 线性近似: {in_var} -> {out_var} (bitwidth={bitwidth})")
+
+    # 简化模型：假设输入掩码和输出掩码相同
+    # 这是理想 S-box 的线性近似（实际应根据 DDT/LAT 计算）
+    constraint = f"ASSERT({out_var} = {in_var});"
+    backend.constraints.append(constraint)
+
+    # 添加权重变量（用于最优线性搜索）
+    weight_var = f"weight_{out_var}"
+    backend.ensure_declaration(weight_var, 32)
+
+    # 权重约束：对于理想 S-box，权重为 0（完全线性）
+    # 实际应用中应根据 LAT 计算
+    backend.constraints.append(f"ASSERT({weight_var} = 0hex00000000);")
+    backend.weight_vars.append(weight_var)
+
+    logger.debug(f"S-box 线性约束已生成: {constraint}")
+
+
 @OperatorRegistry.register("modadd", namespace="stp/linear", min_srcs=2)
 def handle_stp_linear_modadd(backend, dst: str, srcs: List[str], props: dict):
     """

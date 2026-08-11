@@ -147,6 +147,50 @@ def log_differential_trail(
     logger.info(f"========== 分析结束 ==========")
 
 
+def log_linear_trail(
+    source: Union[str, Path],
+    algorithm_name: str = "Unknown",
+    branch_num: int = 4,
+    round_num: Optional[int] = None
+) -> None:
+    """
+    解析并打印线性特征到日志。
+
+    Usage
+    -----
+    >>> log_linear_trail("stp_output.txt", algorithm_name="LEA", branch_num=4, round_num=3)
+    """
+    masks = parse_stp_counterexample(source, branch_num)
+    total_weight = extract_total_weight(source)
+
+    logger.info(f"========== {algorithm_name} 线性特征分析 ==========")
+    if total_weight:
+        try:
+            weight_int = parse_weight_value(total_weight)
+            # 线性分析中，权重表示偏差的相关优势（correlation advantage）
+            logger.info(f"总权重: {total_weight} (相关优势 2^{weight_int})")
+        except (ValueError, AttributeError) as e:
+            logger.warning(f"无法解析权重值 '{total_weight}': {e}")
+
+    max_round = round_num or max(masks.keys()) if masks else 0
+
+    for r in range(1, max_round + 1):
+        if r not in masks:
+            logger.warning(f"Round {r}: 无数据")
+            continue
+
+        logger.info(f"--- Round {r} ---")
+        inp = masks[r].get('input', {})
+        out = masks[r].get('output', {})
+
+        for b in range(1, branch_num + 1):
+            in_val = inp.get(b, 'N/A')
+            out_val = out.get(b, 'N/A')
+            logger.info(f"  Branch {b}: 线性掩码={in_val:<12} -> 输出掩码={out_val}")
+
+    logger.info(f"========== 分析结束 ==========")
+
+
 # ==================== 使用示例 ====================
 
 if __name__ == "__main__":

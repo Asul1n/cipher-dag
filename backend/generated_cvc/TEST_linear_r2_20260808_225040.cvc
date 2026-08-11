@@ -1,0 +1,11 @@
+input1_r1 : BITVECTOR(16);
+input2_r1 : BITVECTOR(16);
+input3_r1 : BITVECTOR(16);
+input4_r1 : BITVECTOR(16);
+input1_r2 : BITVECTOR(16);
+input2_r2 : BITVECTOR(16);
+input3_r2 : BITVECTOR(16);
+input4_r2 : BITVECTOR(16);
+ASSERT(input1_r1 != 0hex00000000 OR input2_r1 != 0hex00000000 OR input3_r1 != 0hex00000000 OR input4_r1 != 0hex00000000);
+QUERY(FALSE);
+COUNTEREXAMPLE;

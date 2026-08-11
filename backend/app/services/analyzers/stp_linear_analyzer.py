@@ -207,6 +207,22 @@ class StpLinearAnalyzer(BaseAnalyzer):
                 if meta['role'] in ['input', 'output', 'key']:
                     continue
 
+                # 特殊处理：S-box 节点
+                if meta['type'] == 'sbox':
+                    # 获取源变量
+                    src_vars = []
+                    for src_id in self.reverse_adj.get(nid, []):
+                        src_var = self.get_var(src_id, round_idx)
+                        if src_var:
+                            src_vars.append(src_var)
+
+                    # 目标变量
+                    dst_var = self.get_var(nid, round_idx)
+                    if dst_var:
+                        props = self.nodes[nid].get('props', {})
+                        self._handle_sbox_node_linear(nid, src_vars, dst_var, props)
+                    continue
+
                 # 获取源变量
                 src_vars = []
                 for src_id in self.reverse_adj.get(nid, []):
@@ -332,19 +348,18 @@ class StpLinearAnalyzer(BaseAnalyzer):
             all_content.append("total_weight : BITVECTOR(32);")
 
             # 添加权重求和约束
-            if len(self.weight_vars) > 0:
-                # 使用 BVXOR 累加所有权重（近似加法）
-                weight_sum_expr = " ".join([f"BVXOR({w}, " for w in self.weight_vars])
-                weight_sum_expr += "0hex00000000" + ")" * len(self.weight_vars)
+            if len(self.weight_vars) == 1:
+                # 只有一个权重变量，直接赋值
+                weight_sum_expr = self.weight_vars[0]
+            elif len(self.weight_vars) > 1:
+                # 多个权重变量，使用 BVPLUS 累加
+                # STP 语法：BVPLUS(width, var1, var2, ...)
+                weight_sum_expr = f"BVPLUS(32, {', '.join(self.weight_vars)})"
+            else:
+                # 没有权重变量（不应该发生）
+                weight_sum_expr = "0hex00000000"
 
-                # 简化：使用 BVPLUS（如果 STP 支持）或直接用 XOR
-                # 实际上，STP 支持 BVPLUS，但需要指定宽度
-                # weight_sum_expr = f"BVPLUS(32, {', '.join(self.weight_vars)})"
-
-                # 暂时使用第一个权重作为总权重（简化版本）
-                # TODO: 实现真正的权重求和
-                weight_sum_expr = self.weight_vars[0] if self.weight_vars else "0hex00000000"
-                all_content.append(f"ASSERT(total_weight = {weight_sum_expr});")
+            all_content.append(f"ASSERT(total_weight = {weight_sum_expr});")
 
         # 5. 初始非零约束
         if self._input_idx:
@@ -393,3 +408,70 @@ class StpLinearAnalyzer(BaseAnalyzer):
     def _process_node(self, node: Dict, round_idx: int) -> None:
         """已整合到 parse() 方法中"""
         pass
+
+    def _handle_sbox_node_linear(self, node_id: str, src_vars: List[str], dst_var: str, props: Dict):
+        """
+        处理 S-box 节点（线性分析）
+
+        为 S-box 节点生成线性传播约束。
+
+        Args:
+            node_id: 节点 ID
+            src_vars: 输入变量列表
+            dst_var: 输出变量
+            props: 节点属性
+        """
+        logger.info(f"处理 S-box 节点（线性）: {node_id}")
+
+        # 标准化 props
+        if hasattr(props, 'model_dump'):
+            local_props = props.model_dump()
+        elif hasattr(props, 'dict'):
+            local_props = props.dict()
+        elif isinstance(props, dict):
+            local_props = props.copy()
+        else:
+            local_props = {}
+
+        # 提取 S-box 配置
+        sbox_config = local_props.get('sboxConfig', {})
+        if not sbox_config:
+            # 尝试从 props 中直接获取
+            sbox_config = local_props.get('sbox_config', {})
+
+        bitwidth = sbox_config.get('bitwidth', 8)
+        logger.info(f"  S-box 配置: bitwidth={bitwidth}, config={sbox_config}")
+
+        # 检查输入变量
+        if not src_vars:
+            logger.warning(f"  S-box 节点 {node_id} 没有输入变量，跳过")
+            return
+
+        # 确保输出变量已声明
+        self.ensure_declaration(dst_var, self.default_width)
+
+        # 调用 S-box 线性操作符
+        from services.operators.operator_registry import OperatorRegistry
+        handler = OperatorRegistry.get_handler("sbox", namespace="stp/linear")
+
+        if handler:
+            logger.info(f"  -> 调用 S-box 线性算子")
+
+            # 构造操作符需要的参数
+            sbox_props = {
+                'sbox_bit': bitwidth,
+                'sbox_config': sbox_config,
+                '_node_id': node_id
+            }
+
+            handler(self, dst_var, src_vars, sbox_props)
+        else:
+            logger.warning(f"  S-box 线性算子未找到，使用默认约束")
+
+            # 默认约束：简单的 XOR 关系
+            # 实际应该根据 S-box 的 LAT 生成正确的约束
+            constraint = f"ASSERT({dst_var} = {src_vars[0]});"
+            self.constraints.append(constraint)
+            logger.info(f"  使用默认约束: {constraint}")
+
+        logger.info(f"  S-box 节点 {node_id} 处理完成（线性）")

@@ -11,7 +11,7 @@ from loguru import logger
 from schemas.analysis_schema import SearchConfig, SearchMode
 
 # 导入提取器
-from services.exporters.extractor import parse_stp_counterexample, extract_total_weight, log_differential_trail, parse_weight_value
+from services.exporters.extractor import parse_stp_counterexample, extract_total_weight, log_differential_trail, log_linear_trail, parse_weight_value
 
 class STPSolver:
     def __init__(self, binary_path: str = "stp", timeout: int = 120, save_results: bool = True):
@@ -30,7 +30,7 @@ class STPSolver:
             r"ASSERT\(\s*([A-Za-z0-9_]+)\s*[:=]?=\s*(0(?:bin|hex|x)?[0-9A-Fa-f]+)\s*\);"
         )
 
-    def solve(self, base_cvc: str, config: SearchConfig, algorithm_name: str = "Unknown", branch_num: int = 4, round_num: int = 1) -> List[Dict[str, str]]:
+    def solve(self, base_cvc: str, config: SearchConfig, algorithm_name: str = "Unknown", branch_num: int = 4, round_num: int = 1, analysis_type: str = "differential") -> List[Dict[str, str]]:
         """
         利用 match-case 实现的模式分发中心
 
@@ -46,6 +46,8 @@ class STPSolver:
             分支数（用于提取结果）
         round_num : int
             轮数（用于提取结果）
+        analysis_type : str
+            分析类型：'differential' 或 'linear'（用于日志输出）
 
         Returns
         -------
@@ -83,7 +85,8 @@ class STPSolver:
                 algorithm_name=algorithm_name,
                 branch_num=branch_num,
                 round_num=round_num,
-                mode=mode.value
+                mode=mode.value,
+                analysis_type=analysis_type
             )
 
         return results
@@ -273,7 +276,8 @@ class STPSolver:
         algorithm_name: str,
         branch_num: int,
         round_num: int,
-        mode: str
+        mode: str,
+        analysis_type: str = "differential"
     ) -> None:
         """
         保存 STP 求解结果到文件，并提取分析信息输出到日志。
@@ -292,6 +296,8 @@ class STPSolver:
             轮数
         mode : str
             求解模式（single/all_sat/optimal）
+        analysis_type : str
+            分析类型：'differential' 或 'linear'
         """
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         base_filename = f"{algorithm_name}_r{round_num}_{timestamp}"
@@ -315,37 +321,60 @@ class STPSolver:
         json_file.write_text(json.dumps(result_data, indent=2, ensure_ascii=False), encoding='utf-8')
         logger.info(f"求解结果已保存: {json_file}")
 
-        # 3. 提取并输出每条路径的差分信息到日志
+        # 3. 提取并输出每条路径的分析信息到日志
         for idx, solution in enumerate(results, 1):
             logger.info(f"\n{'='*60}")
-            logger.info(f"差分路径 #{idx} (模式: {mode})")
+
+            # 根据分析类型输出不同的日志
+            if analysis_type == "linear":
+                logger.info(f"线性特征 #{idx} (模式: {mode})")
+            else:
+                logger.info(f"差分路径 #{idx} (模式: {mode})")
+
             logger.info(f"{'='*60}")
 
             # 将 solution 转换为 STP 输出格式（ASSERT 格式）
             stp_output = self._format_solution_as_stp_output(solution)
 
-            # 使用 extractor 提取并输出日志
-            log_differential_trail(
-                source=stp_output,
-                algorithm_name=algorithm_name,
-                branch_num=branch_num,
-                round_num=round_num
-            )
+            # 根据分析类型调用不同的日志函数
+            if analysis_type == "linear":
+                log_linear_trail(
+                    source=stp_output,
+                    algorithm_name=algorithm_name,
+                    branch_num=branch_num,
+                    round_num=round_num
+                )
+            else:
+                log_differential_trail(
+                    source=stp_output,
+                    algorithm_name=algorithm_name,
+                    branch_num=branch_num,
+                    round_num=round_num
+                )
 
             # 提取概率（total_weight）
             total_weight = extract_total_weight(stp_output)
             if total_weight:
                 try:
                     weight_int = parse_weight_value(total_weight)
-                    probability_bits = 64 - weight_int  # 假设 64 位分组密码
-                    logger.info(f"总权重: {total_weight} ({weight_int} 比特)")
-                    logger.info(f"差分概率: 2^{-probability_bits}")
+                    if analysis_type == "linear":
+                        # 线性分析：权重表示相关优势
+                        logger.info(f"总权重: {total_weight} (相关优势 2^{weight_int})")
+                    else:
+                        # 差分分析：权重表示概率
+                        probability_bits = 64 - weight_int  # 假设 64 位分组密码
+                        logger.info(f"总权重: {total_weight} ({weight_int} 比特)")
+                        logger.info(f"差分概率: 2^{-probability_bits}")
                 except (ValueError, AttributeError) as e:
                     logger.warning(f"无法解析权重值 '{total_weight}': {e}")
             else:
                 logger.info("未找到权重信息")
 
-        logger.info(f"\n共找到 {len(results)} 条差分路径")
+        # 根据分析类型输出不同的总结信息
+        if analysis_type == "linear":
+            logger.info(f"\n共找到 {len(results)} 条线性特征")
+        else:
+            logger.info(f"\n共找到 {len(results)} 条差分路径")
 
     @staticmethod
     def _format_solution_as_stp_output(solution: Dict[str, str]) -> str:

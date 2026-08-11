@@ -4,7 +4,7 @@ import time
 import asyncio
 from loguru import logger
 from fastapi import APIRouter, HTTPException, Depends, Body
-from services.analyzer.stp_diff_analyzer import StpDiffAnalyzer
+from services.analyzers.stp_diff_analyzer import StpDiffAnalyzer
 from services.analyzers.unified_diff_analyzer import UnifiedDiffAnalyzer
 from services.solvers.stp_solver import STPSolver
 from schemas.algrithm_model import CipherRequest

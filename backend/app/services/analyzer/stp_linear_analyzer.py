@@ -1,5 +1,5 @@
 # backend/app/services/analyzers/stp_linear_analyzer.py
-from .GraphParser import BaseGraphParser
+from ..analyzers.GraphParser import BaseGraphParser
 from schemas.cipher_config import CipherConfig
 from services.operators import OperatorRegistry
 from services.vm.stp_linear_vm import StpLinearVM
