@@ -2387,7 +2387,7 @@ describe('collectLegacySnapshots', () => {
     }))
     const entries = collectLegacySnapshots()
     expect(entries.length).toBe(1)
-    expect(entries[0].source).toBe('migrated')
+    expect(entries[0]!.source).toBe('migrated')
     localStorage.clear()
   })
 })
