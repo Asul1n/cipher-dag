@@ -9,11 +9,17 @@ from app.main import app
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    """用临时文件存储的 store 替换默认 store，避免污染真实数据"""
-    from app.services.roundfunc.library import LibraryStore
+    """用临时文件存储的 store 替换默认 store，避免污染真实数据。
+
+    注意：应用内部用 `api.*`/`services.*` 顶层命名空间导入（backend/app 下运行），
+    因此 monkeypatch 目标必须是 `api.roundfunc_router.store`（sys.modules 里应用实际用的模块）。
+    若用 `app.api.roundfunc_router.store` 会触发该模块的二次导入，生成一个幽灵副本，
+    patch 到副本上对端点无效，导致测试写入真实数据文件。
+    """
+    from services.roundfunc.library import LibraryStore
 
     tmp_store = LibraryStore(path=str(tmp_path / "test_roundfunc.json"))
-    monkeypatch.setattr("app.api.roundfunc_router.store", tmp_store)
+    monkeypatch.setattr("api.roundfunc_router.store", tmp_store)
     return TestClient(app)
 
 
