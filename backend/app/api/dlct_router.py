@@ -26,6 +26,7 @@ from services.dlct.exceptions import (
     DLCTResourceError
 )
 from services.dlct.base_dlct_computer import DLCTResult
+from services.dlct.presets import list_presets, get_preset
 
 router = APIRouter(tags=["DLCT Analysis"])
 
@@ -77,7 +78,8 @@ async def analyze_dlct(request: DLCTAnalysisRequest = Body(...)):
         kwargs = {
             'bias_threshold': request.biasThreshold,
             'max_results': request.maxResults,
-            'analysis_scope': request.analysisScope.value
+            'analysis_scope': request.analysisScope.value,
+            'structured_config': request.structuredConfig.model_dump() if request.structuredConfig else None,
         }
 
         # Add specific query parameters if provided
@@ -88,7 +90,8 @@ async def analyze_dlct(request: DLCTAnalysisRequest = Body(...)):
         # Prepare payload
         payload = {
             'basicParams': request.basicParams,
-            'roundFunction': request.roundFunction
+            'roundFunction': request.roundFunction,
+            'structuredConfig': request.structuredConfig.model_dump() if request.structuredConfig else None,
         }
 
         # Execute analysis asynchronously
@@ -225,6 +228,28 @@ async def get_dlct_methods():
     return methods
 
 
+@router.get("/dlct/presets")
+async def get_dlct_presets():
+    """
+    Get built-in DLCT demo presets.
+
+    Returns a list of preset dictionaries, each containing a structured
+    config ready for DLCT analysis.
+    """
+    presets = []
+    for preset_id in list_presets():
+        preset = get_preset(preset_id)
+        presets.append({
+            'id': preset_id,
+            'name': preset['name'],
+            'structure': preset['structure'],
+            'description': preset['description'],
+            'basicParams': preset['basicParams'],
+            'structuredConfig': preset['structuredConfig'],
+        })
+    return presets
+
+
 def _convert_result_to_response(
     result: DLCTResult,
     task_id: str,
@@ -254,18 +279,27 @@ def _convert_result_to_response(
     Returns:
         DLCTAnalysisResponse object
     """
-    # Extract high bias pairs from result metadata
+    # Extract high bias pairs: prefer metadata, fallback to result.trail
+    # (各 DLCT 计算机把高偏差对存放在 result.trail；metadata 里的是兼容旧路径)
     high_bias_pairs_data = result.metadata.get('high_bias_pairs', [])
     if not high_bias_pairs_data and 'highBiasPairs' in result.metadata:
         high_bias_pairs_data = result.metadata['highBiasPairs']
+    if not high_bias_pairs_data and result.trail:
+        high_bias_pairs_data = result.trail
 
     # Convert to DLCTValuePair list with ranking
     high_bias_pairs = []
     for rank, pair_data in enumerate(high_bias_pairs_data, start=1):
         delta = pair_data.get('delta', pair_data.get('input', 0))
-        lambda_mask = pair_data.get('lambda_mask', pair_data.get('output', 0))
+        lambda_mask = pair_data.get(
+            'lambda',
+            pair_data.get('lambda_mask', pair_data.get('output', 0))
+        )
         dlct_value = pair_data.get('dlct_value', pair_data.get('dlctValue', 0.0))
-        normalized_bias = pair_data.get('normalized_bias', pair_data.get('normalizedBias', 0.0))
+        normalized_bias = pair_data.get(
+            'normalized_bias',
+            pair_data.get('normalizedBias', abs(dlct_value))
+        )
 
         # Create DLCTValuePair
         pair = DLCTValuePair(
@@ -301,6 +335,18 @@ def _convert_result_to_response(
     # Determine actual computation method used (may differ from requested if 'auto' was used)
     actual_method = result.metadata.get('method', computation_method)
 
+    # Build method selection info
+    method_selection = None
+    detected_structure = result.metadata.get('structure')
+    recommended = result.metadata.get('recommended_method', computation_method)
+    reasoning = result.metadata.get('reasoning', '')
+    if detected_structure is not None or recommended is not None:
+        method_selection = {
+            'detectedStructure': detected_structure or 'unknown',
+            'recommendedMethod': recommended,
+            'reasoning': reasoning,
+        }
+
     return DLCTAnalysisResponse(
         taskId=task_id,
         status="success",
@@ -310,5 +356,6 @@ def _convert_result_to_response(
         dlctTable=dlct_table,
         highBiasPairs=high_bias_pairs,
         intermediateResults=intermediate_results,
+        methodSelection=method_selection,
         metadata=metadata
     )

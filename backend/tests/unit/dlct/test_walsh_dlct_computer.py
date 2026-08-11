@@ -533,3 +533,48 @@ class TestWalshDLCTComputer:
 
         assert result.success is False
         assert "doesn't match" in result.error_message.lower()
+
+class TestWalshNormalization:
+    """测试 Walsh DLCT 的归一化（值域 [-0.5, 0.5]）。"""
+
+    def test_dlct_values_normalized_range(self):
+        """PRESENT S盒的 DLCT 值应在 [-0.5, 0.5]。"""
+        present_sbox = [0xC, 0x5, 0x6, 0xB, 0x9, 0x0, 0xA, 0xD,
+                        0x3, 0xE, 0xF, 0x8, 0x4, 0x7, 0x1, 0x2]
+        payload = {
+            'basicParams': {
+                'algorithmName': 'PRESENT',
+                'roundNum': 1,
+                'blockSize': 16,
+                'branchNum': 1,
+            }
+        }
+        computer = WalshDLCTComputer(payload)
+        result = computer.compute(sbox_table=present_sbox, input_size=4, output_size=4, threshold=0.0)
+        assert result.success is True
+        table = computer.get_dlct_table()
+        assert table is not None
+        assert np.min(table) >= -0.5 - 1e-9
+        assert np.max(table) <= 0.5 + 1e-9
+
+    def test_dlct_matches_brute_force_cache(self):
+        """Walsh 结果应与暴力枚举（sbox_dlct_table）一致。"""
+        from backend.app.services.dlct.utils.sbox_dlct_table import SBoxDLCTTableCache
+        present_sbox = [0xC, 0x5, 0x6, 0xB, 0x9, 0x0, 0xA, 0xD,
+                        0x3, 0xE, 0xF, 0x8, 0x4, 0x7, 0x1, 0x2]
+        payload = {
+            'basicParams': {
+                'algorithmName': 'PRESENT',
+                'roundNum': 1,
+                'blockSize': 16,
+                'branchNum': 1,
+            }
+        }
+        computer = WalshDLCTComputer(payload)
+        computer.compute(sbox_table=present_sbox, input_size=4, output_size=4)
+        walsh_table = computer.get_dlct_table()
+
+        cache = SBoxDLCTTableCache()
+        brute_table = cache.compute_dlct_table(present_sbox, 4, 4)
+
+        np.testing.assert_allclose(walsh_table, brute_table, atol=1e-9)

@@ -269,3 +269,56 @@ class TestDLCTValuePairConversion:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+PRESENT_SBOX = [0xC, 0x5, 0x6, 0xB, 0x9, 0x0, 0xA, 0xD,
+                0x3, 0xE, 0xF, 0x8, 0x4, 0x7, 0x1, 0x2]
+
+
+class TestDLCTRouterEndpoints:
+    """新增端点的 HTTP 集成测试。"""
+
+    @pytest.fixture
+    def client(self):
+        from fastapi.testclient import TestClient
+        from app.main import app
+        return TestClient(app)
+
+    def test_presets_endpoint(self, client):
+        resp = client.get("/analyze/dlct/presets")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert isinstance(data, list)
+        names = [p['id'] for p in data]
+        assert 'present_sbox' in names
+        assert 'sms4_round' in names
+        assert 'speck_round' in names
+
+    def test_dlct_structured_input_endpoint(self, client):
+        payload = {
+            'basicParams': {
+                'algorithmName': 'PRESENT S-box',
+                'roundNum': 1,
+                'blockSize': 4,
+                'branchNum': 1,
+            },
+            'roundFunction': {'nodes': [], 'edges': []},
+            'analysisScope': 'sbox',
+            'computationMethod': 'walsh',
+            'biasThreshold': 0.3,
+            'maxResults': 10,
+            'structuredConfig': {
+                'structure': 'sbox',
+                'sboxes': [{
+                    'inputSize': 4,
+                    'outputSize': 4,
+                    'table': PRESENT_SBOX,
+                }],
+            },
+        }
+        resp = client.post("/analyze/dlct", json=payload)
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        assert data['status'] == 'success'
+        assert data['methodSelection'] is not None
+        assert data['methodSelection']['recommendedMethod'] == 'walsh'
+        assert len(data['highBiasPairs']) > 0

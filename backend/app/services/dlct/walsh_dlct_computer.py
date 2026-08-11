@@ -120,9 +120,10 @@ class WalshDLCTComputer(BaseDLCTComputer):
             )
             logger.debug(f"Computed autocorrelation: shape={self.autocorrelation.shape}")
 
-            # Step 4: Compute DLCT table (normalize by dividing by 2)
-            # According to task specification: dlct_table = ACF / 2
-            self.dlct_table = self.autocorrelation / 2.0
+            # Step 4: Compute DLCT table (normalize to [-0.5, 0.5])
+            # DLCT = ACF / 2，且 ACF = 2·count - 2^n => DLCT = count - 2^(n-1)。
+            # 归一化：DLCT_bar = DLCT / 2^n = count/2^n - 0.5 ∈ [-0.5, 0.5]
+            self.dlct_table = self.autocorrelation / 2.0 / (1 << input_size)
 
             # Ensure zero delta and zero lambda entries are 0
             num_output_masks = 1 << output_size
@@ -138,6 +139,13 @@ class WalshDLCTComputer(BaseDLCTComputer):
             logger.info(f"Found {len(high_bias_pairs)} high bias pairs")
 
             # Prepare result
+            # 仅当表规模可控时把完整 DLCT 表放入 metadata（供前端热力图展示）
+            total_cells = (1 << input_size) * (1 << output_size)
+            dlct_table_list = (
+                self.dlct_table.tolist()
+                if total_cells <= 65536
+                else None
+            )
             result = DLCTResult(
                 success=True,
                 metadata={
@@ -147,7 +155,8 @@ class WalshDLCTComputer(BaseDLCTComputer):
                     'high_bias_count': len(high_bias_pairs),
                     'dlct_table_shape': self.dlct_table.shape,
                     'max_dlct_value': float(np.max(np.abs(self.dlct_table))),
-                    'sbox_type': 'custom' if sbox_table else 'extracted'
+                    'sbox_type': 'custom' if sbox_table else 'extracted',
+                    'dlct_table': dlct_table_list,
                 },
                 trail=high_bias_pairs[:100] if high_bias_pairs else [],  # Limit to top 100
                 constraints=[
