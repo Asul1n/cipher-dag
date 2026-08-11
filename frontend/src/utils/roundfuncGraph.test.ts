@@ -3,6 +3,7 @@ import {
   inferBranchNum,
   inferBitwidth,
   convertLegacySnapshotToEntry,
+  collectLegacySnapshots,
 } from './roundfuncGraph'
 import type { CanonicalNode } from '@/types/roundfunc'
 
@@ -79,5 +80,23 @@ describe('convertLegacySnapshotToEntry', () => {
       id: 's', name: '空', timestamp: 'x', nodes: [], edges: [],
     } as any)
     expect(entry).toBeNull()
+  })
+})
+
+describe('collectLegacySnapshots', () => {
+  it('reads and converts legacy localStorage snapshots', () => {
+    localStorage.setItem('analysis-snapshots', JSON.stringify({
+      savedSnapshots: {
+        m1: {
+          id: 'm1', name: '旧映射', timestamp: 'x',
+          nodes: [{ id: 'n1', type: 'xor', position: { x: 1, y: 2 }, data: { bitwidth: 8 } }],
+          edges: [],
+        },
+      },
+    }))
+    const entries = collectLegacySnapshots()
+    expect(entries.length).toBe(1)
+    expect(entries[0]!.source).toBe('migrated')
+    localStorage.clear()
   })
 })

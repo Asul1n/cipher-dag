@@ -4,6 +4,7 @@ import type {
   CanonicalRoundFunction,
   RoundFunctionEntry,
 } from '@/types/roundfunc'
+import type { CreateRoundFunctionPayload } from '@/api/roundfunc'
 
 /** 旧快照中节点/边的形状（来自 useSnapshotStore） */
 interface LegacySnapNode {
@@ -126,3 +127,44 @@ export function convertLegacySnapshotToEntry(
 }
 
 export type { CanonicalRoundFunction }
+
+/** 读取 localStorage 旧快照并转成可迁入的条目载荷 */
+export function collectLegacySnapshots(): CreateRoundFunctionPayload[] {
+  const raw = localStorage.getItem('analysis-snapshots')
+  if (!raw) return []
+  try {
+    const store = JSON.parse(raw)
+    const snapshots = store?.savedSnapshots ?? store ?? {}
+    const entries: CreateRoundFunctionPayload[] = []
+    Object.values(snapshots).forEach((snap: any) => {
+      const entry = convertLegacySnapshotToEntry(snap)
+      if (entry) {
+        entries.push({
+          name: entry.name,
+          branchNum: entry.branchNum,
+          bitwidth: entry.bitwidth,
+          tags: entry.tags,
+          source: 'migrated',
+          graph: entry.graph,
+        })
+      }
+    })
+    return entries
+  } catch (e) {
+    console.warn('解析旧快照失败', e)
+    return []
+  }
+}
+
+/** 执行迁移：转储 → 调 API → 清 localStorage */
+export async function runSnapshotMigration(
+  migrate: (entries: CreateRoundFunctionPayload[]) => Promise<string[]>,
+): Promise<number> {
+  const legacy = collectLegacySnapshots()
+  if (legacy.length === 0) return 0
+  const ids = await migrate(legacy)
+  if (ids.length > 0) {
+    localStorage.removeItem('analysis-snapshots')
+  }
+  return ids.length
+}

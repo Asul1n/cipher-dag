@@ -129,7 +129,7 @@ import { useSnapshotActions } from '@/composables/useSnapshotActions'
 import { useProjectStore } from '@/stores/useProjectStore'
 import { useRoundFunctionStore } from '@/stores/useRoundFunctionStore'
 import { useRoundFunctionGraph } from '@/composables/useRoundFunctionGraph'
-import { inferBranchNum, inferBitwidth, defaultTagsFor } from '@/utils/roundfuncGraph'
+import { inferBranchNum, inferBitwidth, defaultTagsFor, runSnapshotMigration } from '@/utils/roundfuncGraph'
 import RoundFunctionSaveDialog from '@/components/roundfunc/RoundFunctionSaveDialog.vue'
 import { Camera, Plus, Edit, Delete, Upload } from '@element-plus/icons-vue'
 import SBoxPropertyEditor from '@/components/sbox/SBoxPropertyEditor.vue'
@@ -159,7 +159,17 @@ const dialogInitial = ref<{ name: string; branchNum: number; bitwidth: number; t
 const editingEntryId = ref<string | null>(null)
 const pendingSaveGraph = ref<any>(null)
 
-onMounted(() => { libraryStore.fetchAll() })
+onMounted(() => {
+  libraryStore.fetchAll()
+  runSnapshotMigration((entries) => libraryStore.migrate(entries))
+    .then((count) => {
+      if (count > 0) {
+        ElMessage.success(`已迁移 ${count} 条旧快照`)
+        libraryStore.fetchAll()
+      }
+    })
+    .catch((e) => console.warn('旧快照迁移失败', e))
+})
 
 /** 保存当前画布到库 */
 async function handleSaveToLibrary() {
