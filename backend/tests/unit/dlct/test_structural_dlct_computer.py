@@ -568,3 +568,35 @@ class TestStructuralStructuredInput:
         assert result.success is True
         assert 'dlct_value' in result.metadata
         assert isinstance(result.metadata['dlct_value'], float)
+
+
+class TestStructuralFallback:
+    """测试无超阈值对时回退到最强局部对。"""
+
+    def test_fallback_when_high_threshold(self):
+        """阈值设得极高时，应回退返回各 S盒 的最强局部对。"""
+        sbox = [0xC, 0x5, 0x6, 0xB, 0x9, 0x0, 0xA, 0xD,
+                0x3, 0xE, 0xF, 0x8, 0x4, 0x7, 0x1, 0x2]
+        sbox_layer = {
+            'sbox_0': {'node_id': 'sbox_0', 'input_size': 4, 'output_size': 4, 'table': sbox, 'position': 0},
+        }
+        payload = {
+            'basicParams': {
+                'algorithmName': 'Test',
+                'roundNum': 1,
+                'blockSize': 16,
+                'branchNum': 4,
+            },
+            'roundFunction': {'nodes': [], 'edges': []},
+        }
+        computer = StructuralDLCTComputer(payload)
+        result = computer.compute(
+            sbox_layer=sbox_layer,
+            linear_layer={'type': 'none'},
+            threshold=1.0,  # 极高阈值，无任何对超过
+            max_pairs=10,
+        )
+        assert result.success is True
+        assert len(result.trail) > 0
+        # 回退对应带 decomposition 标记
+        assert result.trail[0].get('decomposition') is not None

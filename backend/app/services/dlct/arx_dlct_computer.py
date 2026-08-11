@@ -126,6 +126,18 @@ class ARXDLCTComputer(BaseDLCTComputer):
             logger.error(f"ARX DLCT computation error: {e}")
             return DLCTResult(success=False, error_message=f"ARX DLCT failed: {str(e)}")
 
+    @staticmethod
+    def _random_value(rng: np.random.Generator, bits: int) -> int:
+        """生成 [0, 2^bits) 的随机整数，按 32 位分块避免 int64 溢出。"""
+        value = 0
+        remaining = bits
+        while remaining > 0:
+            take = min(32, remaining)
+            chunk = int(rng.integers(0, 1 << take))
+            value = (value << take) | chunk
+            remaining -= take
+        return value
+
     def _split_state(self, value: int, names: List[str], bitwidth: int) -> Dict[str, int]:
         """把整体状态整数拆成各输入变量。names[0] 取最低 bitwidth 位。"""
         mask = (1 << bitwidth) - 1
@@ -179,11 +191,11 @@ class ARXDLCTComputer(BaseDLCTComputer):
         # 蒙特卡洛
         if rng is None:
             rng = np.random.default_rng()
-        xs = rng.integers(0, 1 << total_input_bits, size=num_samples, dtype=np.int64)
         agree = 0
-        for p in xs:
-            p2 = int(p) ^ delta
-            out1 = self._evaluate_round(ops, inputs, outputs, bitwidth, int(p))
+        for _ in range(num_samples):
+            p = self._random_value(rng, total_input_bits)
+            p2 = p ^ delta
+            out1 = self._evaluate_round(ops, inputs, outputs, bitwidth, p)
             out2 = self._evaluate_round(ops, inputs, outputs, bitwidth, p2)
             if dot_with_output(out1 ^ out2) == 0:
                 agree += 1
@@ -203,8 +215,12 @@ class ARXDLCTComputer(BaseDLCTComputer):
 
         best = []
         for _ in range(num_candidates):
-            delta = int(rng.integers(1, 1 << total_input_bits))
-            lambda_mask = int(rng.integers(1, 1 << total_output_bits))
+            delta = self._random_value(rng, total_input_bits)
+            if delta == 0:
+                delta = 1
+            lambda_mask = self._random_value(rng, total_output_bits)
+            if lambda_mask == 0:
+                lambda_mask = 1
             dlct_value = self._evaluate_pair(
                 ops, inputs, outputs, bitwidth, delta, lambda_mask,
                 num_samples=num_samples, rng=rng,

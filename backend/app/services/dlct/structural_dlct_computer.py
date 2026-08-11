@@ -482,6 +482,7 @@ class StructuralDLCTComputer(BaseDLCTComputer):
             List of high bias pairs with DLCT values and decomposition info
         """
         high_bias_pairs = []
+        fallback_pairs = []  # 每个 S盒 的最强局部对（无超阈值对时回退用）
 
         # Sort S-boxes by position for consistent bit placement
         sorted_sboxes = sorted(
@@ -495,17 +496,29 @@ class StructuralDLCTComputer(BaseDLCTComputer):
             dlct_table = self.sbox_dlct_tables[sbox_id]
             bit_offset = idx * input_size
 
-            # Find local high-bias pairs for this S-box
+            # 找该 S盒 中超过阈值的局部高偏差对，同时记录最强对作回退
+            strongest = None
             local_pairs = []
             for d in range(1, 1 << input_size):
                 for l in range(1, 1 << output_size):
                     dlct_val = dlct_table[d, l]
-                    if abs(dlct_val) > threshold:
+                    abs_val = abs(dlct_val)
+                    if abs_val > threshold:
                         local_pairs.append({
                             'delta_local': d,
                             'lambda_local': l,
                             'dlct_value': dlct_val,
                         })
+                    if strongest is None or abs_val > strongest[0]:
+                        strongest = (abs_val, d, l, dlct_val)
+
+            # 回退：每个 S盒 保留最强对
+            if strongest is not None:
+                fallback_pairs.append({
+                    'delta_local': strongest[1],
+                    'lambda_local': strongest[2],
+                    'dlct_value': strongest[3],
+                })
 
             local_pairs.sort(key=lambda x: abs(x['dlct_value']), reverse=True)
 
@@ -527,6 +540,33 @@ class StructuralDLCTComputer(BaseDLCTComputer):
                         'note': '单活跃 S盒 局部高偏差对（组合对的构建块）',
                     },
                 })
+
+        # 无任何对超过阈值时，回退到各 S盒 的最强局部对（保证演示有结果）
+        if not high_bias_pairs:
+            logger.info(
+                f"No pairs above threshold={threshold}, falling back to per-S-box strongest pairs"
+            )
+            for idx, (sbox_id, sbox_props) in enumerate(sorted_sboxes):
+                input_size = sbox_props['input_size']
+                if idx < len(fallback_pairs):
+                    fp = fallback_pairs[idx]
+                    bit_offset = idx * input_size
+                    delta_combined = fp['delta_local'] << bit_offset
+                    lambda_combined = fp['lambda_local'] << bit_offset
+                    high_bias_pairs.append({
+                        'delta': delta_combined,
+                        'lambda': lambda_combined,
+                        'dlct_value': fp['dlct_value'],
+                        'abs_dlct': abs(fp['dlct_value']),
+                        'sbox_id': sbox_id,
+                        'decomposition': {
+                            'active_sbox': sbox_id,
+                            'position': idx,
+                            'delta_local_hex': f"0x{fp['delta_local']:x}",
+                            'lambda_local_hex': f"0x{fp['lambda_local']:x}",
+                            'note': '回退：该 S盒 最强局部对（未超过阈值）',
+                        },
+                    })
 
         # Sort by absolute DLCT value and limit
         high_bias_pairs.sort(key=lambda x: x['abs_dlct'], reverse=True)
