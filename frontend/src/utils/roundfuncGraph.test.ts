@@ -66,12 +66,12 @@ describe('convertLegacySnapshotToEntry', () => {
     expect(entry).not.toBeNull()
     expect(entry!.name).toBe('旧映射')
     expect(entry!.source).toBe('migrated')
-    expect(entry!.graph.nodes[0].x).toBe(10)
-    expect(entry!.graph.nodes[0].props.bitwidth).toBe(8)
+    expect(entry!.graph.nodes[0]!.x).toBe(10)
+    expect(entry!.graph.nodes[0]!.props.bitwidth).toBe(8)
     // 端口缺失的边回退到默认端口
-    expect(entry!.graph.edges[0].sourcePort).toBe('out')
-    expect(entry!.graph.edges[0].targetPort).toBe('in')
-    expect(entry!.graph.edges[0].target).toBe('n2')
+    expect(entry!.graph.edges[0]!.sourcePort).toBe('out')
+    expect(entry!.graph.edges[0]!.targetPort).toBe('in')
+    expect(entry!.graph.edges[0]!.target).toBe('n2')
   })
 
   it('returns null when snapshot has no nodes', () => {

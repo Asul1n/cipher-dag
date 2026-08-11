@@ -1,4 +1,5 @@
 import type {
+  CanonicalEdge,
   CanonicalNode,
   CanonicalRoundFunction,
   RoundFunctionEntry,

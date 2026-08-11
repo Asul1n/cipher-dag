@@ -1092,12 +1092,12 @@ describe('convertLegacySnapshotToEntry', () => {
     expect(entry).not.toBeNull()
     expect(entry!.name).toBe('旧映射')
     expect(entry!.source).toBe('migrated')
-    expect(entry!.graph.nodes[0].x).toBe(10)
-    expect(entry!.graph.nodes[0].props.bitwidth).toBe(8)
+    expect(entry!.graph.nodes[0]!.x).toBe(10)
+    expect(entry!.graph.nodes[0]!.props.bitwidth).toBe(8)
     // 边两端节点都存在，且 target 是字符串 id（无 port）→ 回退默认端口
-    expect(entry!.graph.edges[0].sourcePort).toBe('out')
-    expect(entry!.graph.edges[0].targetPort).toBe('in')
-    expect(entry!.graph.edges[0].target).toBe('n2')
+    expect(entry!.graph.edges[0]!.sourcePort).toBe('out')
+    expect(entry!.graph.edges[0]!.targetPort).toBe('in')
+    expect(entry!.graph.edges[0]!.target).toBe('n2')
   })
 
   it('returns null when snapshot has no nodes', () => {
@@ -1161,6 +1161,7 @@ export interface RoundFunctionEntry {
 
 ```ts
 import type {
+  CanonicalEdge,
   CanonicalNode,
   CanonicalRoundFunction,
   RoundFunctionEntry,
@@ -1565,7 +1566,7 @@ export function useRoundFunctionGraph() {
   return {
     exportCurrentToRoundFunction,
     renderRoundFunctionToGraph,
-    graph: graph as shallowRef<any>,
+    graph,
   }
 }
 ```
