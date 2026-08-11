@@ -2,16 +2,20 @@
   <el-dialog
     v-model="visible"
     :title="`${sboxName} S-box 矩阵 (${bitwidth}-bit)`"
-    width="90%"
-    top="5vh"
+    width="800px"
+    top="10vh"
+    :z-index="3000"
+    append-to-body
     @close="$emit('update:modelValue', false)"
   >
     <div class="matrix-container">
       <!-- 4-bit S-box (4x4) -->
       <div v-if="bitwidth === 4" class="sbox-matrix small">
-        <div class="matrix-label">
-          <span></span>
-          <span v-for="j in 4" :key="j" class="col-label">{{ (j-1).toString(16).toUpperCase() }}</span>
+        <div class="matrix-header">
+          <div class="matrix-label">
+            <span class="corner"></span>
+            <span v-for="j in 4" :key="j" class="col-label">{{ (j-1).toString(16).toUpperCase() }}</span>
+          </div>
         </div>
         <div v-for="i in 4" :key="i" class="matrix-row">
           <span class="row-label">{{ (i-1).toString(16).toUpperCase() }}</span>
@@ -23,9 +27,11 @@
 
       <!-- 8-bit S-box (16x16) -->
       <div v-else class="sbox-matrix large">
-        <div class="matrix-label">
-          <span class="corner"></span>
-          <span v-for="j in 16" :key="j" class="col-label">{{ (j-1).toString(16).toUpperCase() }}</span>
+        <div class="matrix-header">
+          <div class="matrix-label">
+            <span class="corner"></span>
+            <span v-for="j in 16" :key="j" class="col-label">{{ (j-1).toString(16).toUpperCase() }}</span>
+          </div>
         </div>
         <div v-for="i in 16" :key="i" class="matrix-row">
           <span class="row-label">{{ (i-1).toString(16).toUpperCase() }}</span>
@@ -44,6 +50,9 @@
       <div class="info-section">
         <el-tag>总长度: {{ table.length }} 个值</el-tag>
         <el-tag type="info">位宽: {{ bitwidth }}-bit</el-tag>
+        <el-tag type="success">
+          示例: 输入 0x{{ '00' }} → 输出 0x{{ table[0]?.toString(16).toUpperCase() || '00' }}
+        </el-tag>
       </div>
     </div>
   </el-dialog>
@@ -96,7 +105,8 @@ function getCellTooltip(row: number, col: number): string {
 
 <style scoped lang="scss">
 .matrix-container {
-  padding: 20px;
+  max-height: 70vh;
+  overflow-y: auto;
 }
 
 .sbox-matrix {
@@ -106,27 +116,40 @@ function getCellTooltip(row: number, col: number): string {
   background: #f5f7fa;
   padding: 15px;
   border-radius: 8px;
+  overflow-x: auto;
 
-  &.small .cell {
-    width: 60px;
-    height: 60px;
-    font-size: 18px;
+  &.small {
+    .cell {
+      width: 80px;
+      height: 80px;
+      font-size: 24px;
+    }
   }
 
-  &.large .cell {
-    width: 40px;
-    height: 40px;
-    font-size: 12px;
+  &.large {
+    .cell {
+      width: 38px;
+      height: 38px;
+      font-size: 13px;
+    }
+  }
+
+  .matrix-header {
+    margin-bottom: 5px;
   }
 
   .matrix-label {
     display: flex;
     align-items: center;
-    margin-bottom: 5px;
 
-    .corner { width: 40px; }
+    .corner {
+      width: 40px;
+      flex-shrink: 0;
+    }
+
     .col-label {
       flex: 1;
+      min-width: 38px;
       text-align: center;
       font-weight: 600;
       color: #409eff;
@@ -141,6 +164,7 @@ function getCellTooltip(row: number, col: number): string {
 
     .row-label {
       width: 40px;
+      flex-shrink: 0;
       font-weight: 600;
       color: #409eff;
       font-size: 13px;
@@ -155,6 +179,13 @@ function getCellTooltip(row: number, col: number): string {
     background: white;
     border: 1px solid #dcdfe6;
     border-radius: 4px;
+    transition: all 0.2s;
+
+    &:hover {
+      transform: scale(1.1);
+      z-index: 10;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+    }
 
     .cell-value {
       font-family: 'Courier New', monospace;
@@ -168,5 +199,6 @@ function getCellTooltip(row: number, col: number): string {
   margin-top: 20px;
   display: flex;
   gap: 10px;
+  flex-wrap: wrap;
 }
 </style>
