@@ -98,7 +98,7 @@ def modadd_dlct_estimate(dx: int, dy: int, lz: int, n: int,
     z1 = (xs + ys) & mask
     z2 = ((xs ^ dx) + (ys ^ dy)) & mask
     xor_output = z1 ^ z2
-    parity = np.bitwise_and(lz, xor_output).bit_count() % 2
+    parity = np.bitwise_count(np.bitwise_and(lz, xor_output)) % 2
 
     count = int(np.count_nonzero(parity == 0))
     return count / num_samples - 0.5
