@@ -402,12 +402,14 @@ class TestXorRotations:
 
     def test_build_matrix_single_rotation(self):
         # rotate left by 1 on 4-bit: output bit i = input bit (i-1) mod 4
+        # ROL(b3 b2 b1 b0, 1) = b2 b1 b0 b3，即 bit0→bit1, bit1→bit2, bit2→bit3, bit3→bit0
+        # 矩阵 matrix[out][in]=1：out0←in3, out1←in0, out2←in1, out3←in2
         matrix = LinearLayerProcessor.build_matrix_from_rotations([1], 4)
         expected = np.array([
-            [0, 1, 0, 0],
-            [0, 0, 1, 0],
             [0, 0, 0, 1],
             [1, 0, 0, 0],
+            [0, 1, 0, 0],
+            [0, 0, 1, 0],
         ], dtype=int)
         np.testing.assert_array_equal(matrix, expected)
 
