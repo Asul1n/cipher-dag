@@ -64,4 +64,16 @@ describe('useResultsStore.setCurrentResult', () => {
     expect(store.currentResult?.data?.algorithm).toBe('LEA')
     expect(store.historyResults[0]?.algorithm).toBe('LEA')
   })
+
+  it('fills data.rounds from declared project config when backend omits it', () => {
+    // projectStore.config.roundNum 默认 5；构造一个后端没回显 rounds 的结果
+    const noRoundsResult: AnalysisResult = {
+      ...baseResult,
+      data: { ...baseResult.data, rounds: undefined as any },
+    }
+    const store = useResultsStore()
+    store.setCurrentResult(noRoundsResult)
+    expect(store.currentResult?.data?.rounds).toBe(5)
+    expect(store.historyResults[0]?.rounds).toBe(5)
+  })
 })
