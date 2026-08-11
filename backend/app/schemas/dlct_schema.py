@@ -4,10 +4,69 @@ DLCT (Double Linear Characteristics Table) Analysis Schema Definitions
 该模块定义了 DLCT 分析的请求和响应模型，用于支持密码算法的线性分析。
 """
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from typing import Dict, Any, Optional, List
 from enum import Enum
 import uuid
+
+
+class SBoxDef(BaseModel):
+    """结构化输入中的单个 S 盒定义。"""
+    inputSize: int = Field(4, ge=1, le=20, description="S盒输入位宽")
+    outputSize: int = Field(4, ge=1, le=20, description="S盒输出位宽")
+    table: List[int] = Field(..., description="S盒查表（2^inputSize 项）")
+
+    @field_validator("table")
+    @classmethod
+    def validate_table_length(cls, v: List[int], info):
+        input_size = info.data.get("inputSize")
+        if input_size is not None and len(v) != (1 << input_size):
+            raise ValueError(
+                f"S-box table length {len(v)} does not match 2^{input_size}={1 << input_size}"
+            )
+        return v
+
+
+class LinearLayerConfig(BaseModel):
+    """结构化输入中的线性层定义。"""
+    type: str = Field("none", description="none | matrix | permutation | xor_rotations")
+    matrix: Optional[List[List[int]]] = Field(None, description="GF(2) 矩阵，matrix[i][j] 表示输出位 i 依赖输入位 j")
+    permTable: Optional[List[int]] = Field(None, description="置换表")
+    rotations: Optional[List[int]] = Field(None, description="xor_rotations 的旋转量列表，L(B)=⊕ rotate(B, r)")
+    bitwidth: int = Field(32, ge=1, le=64, description="线性层位宽")
+
+
+class ARXOp(BaseModel):
+    """ARX 操作序列中的单个操作。"""
+    op: str = Field(..., description="modadd | rotate | xor")
+    inputs: List[str] = Field(default_factory=list, description="操作输入变量名（modadd/xor 用）")
+    input: Optional[str] = Field(None, description="单输入变量名（rotate 用）")
+    output: str = Field(..., description="操作输出变量名")
+    shift: Optional[int] = Field(None, description="rotate 的位移量")
+    direction: Optional[str] = Field("left", description="rotate 方向：left | right")
+
+
+class ARXConfig(BaseModel):
+    """ARX 结构的完整定义。"""
+    bitwidth: int = Field(32, ge=1, le=64, description="每个变量的位宽（统一位宽）")
+    inputs: List[str] = Field(..., description="输入变量名列表")
+    outputs: List[str] = Field(..., description="输出变量名列表")
+    ops: List[ARXOp] = Field(..., description="按依赖顺序排列的操作序列")
+
+
+class StructuredConfig(BaseModel):
+    """结构化参数输入（与 roundFunction 二选一）。"""
+    structure: str = Field("spn", description="sbox | spn | arx | feistel")
+    sboxes: Optional[List[SBoxDef]] = Field(None, description="S盒层（sbox/spn 结构）")
+    linearLayer: Optional[LinearLayerConfig] = Field(None, description="线性层（spn 结构）")
+    arx: Optional[ARXConfig] = Field(None, description="ARX 结构（arx 结构）")
+
+
+class MethodSelection(BaseModel):
+    """方法选择依据，用于教学展示。"""
+    detectedStructure: str = Field(..., description="结构识别结果：sbox/spn/arx/feistel")
+    recommendedMethod: str = Field(..., description="推荐方法：walsh/structural/arx/milp")
+    reasoning: str = Field(..., description="推荐理由（人类可读）")
 
 
 class DLCTAnalysisScope(str, Enum):
@@ -22,6 +81,7 @@ class DLCTComputationMethod(str, Enum):
     WALSH = "walsh"                    # Walsh 变换方法
     STRUCTURAL = "structural"          # 结构化方法
     MILP = "milp"                      # MILP 优化方法
+    ARX = "arx"                        # ARX 模加/实验估计
     AUTO = "auto"                      # 自动选择最优方法
 
 
@@ -38,6 +98,10 @@ class DLCTAnalysisRequest(BaseModel):
     roundFunction: Dict[str, Any] = Field(
         ...,
         description="轮函数图数据，包含节点和边的信息"
+    )
+    structuredConfig: Optional[StructuredConfig] = Field(
+        None,
+        description="结构化参数输入，与 roundFunction 二选一"
     )
     analysisScope: DLCTAnalysisScope = Field(
         DLCTAnalysisScope.ROUND,
@@ -191,6 +255,10 @@ class DLCTAnalysisResponse(BaseModel):
     intermediateResults: Optional[Dict[str, Any]] = Field(
         None,
         description="中间结果，用于调试和验证"
+    )
+    methodSelection: Optional[MethodSelection] = Field(
+        None,
+        description="方法选择依据（教学展示）"
     )
     metadata: Dict[str, Any] = Field(
         default_factory=dict,
