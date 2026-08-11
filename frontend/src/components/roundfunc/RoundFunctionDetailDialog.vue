@@ -4,6 +4,7 @@
     :title="context.source === 'none' ? '未入库轮函数' : '轮函数详情'"
     width="520px"
     :close-on-click-modal="false"
+    append-to-body
     @update:model-value="(v: boolean) => emit('update:visible', v)"
   >
     <template v-if="entry">

@@ -4,6 +4,7 @@
     :title="mode === 'save' ? '保存到轮函数库' : '编辑轮函数条目'"
     width="480px"
     :close-on-click-modal="false"
+    append-to-body
     @update:model-value="(v: boolean) => emit('update:visible', v)"
   >
     <el-form label-position="top" size="small">
