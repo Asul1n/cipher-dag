@@ -200,6 +200,87 @@ class LinearLayerProcessor:
         return result_mask
 
     @classmethod
+    def propagate_forward(
+        cls,
+        lambda_mask: int,
+        linear_layer: Dict,
+        bit_width: int = 32
+    ) -> int:
+        """执行线性层的正向传播（非转置）。
+
+        转置传播用于「输入掩码 → S盒层掩码」（DLCT 分析 λ' = L^T(λ)）。
+        正向传播用于「S盒层掩码 → 轮函数输出掩码」（展示轮函数级的 λ = L(λ')）。
+
+        Args:
+            lambda_mask: 待传播的掩码（S盒层掩码）
+            linear_layer: 线性层定义字典
+            bit_width: 位宽
+
+        Returns:
+            正向传播后的掩码（轮函数输出掩码）
+        """
+        layer_type = linear_layer.get('type')
+
+        if layer_type == cls.LAYER_TYPE_PERMUTATION:
+            perm_table = linear_layer.get('perm_table')
+            if perm_table is None:
+                raise ValueError("PERMUTATION 层缺少 'perm_table' 参数")
+            return cls.apply_permutation_direct(lambda_mask, perm_table, bit_width)
+
+        elif layer_type == cls.LAYER_TYPE_MATRIX:
+            matrix = linear_layer.get('matrix')
+            if matrix is None:
+                raise ValueError("MATRIX 层缺少 'matrix' 参数")
+            return cls.propagate_matrix_forward(lambda_mask, matrix)
+
+        elif layer_type == cls.LAYER_TYPE_XOR_ROTATIONS:
+            rotations = linear_layer.get('rotations')
+            if rotations is None:
+                raise ValueError("XOR_ROTATIONS 层缺少 'rotations' 参数")
+            matrix = cls.build_matrix_from_rotations(rotations, bit_width)
+            return cls.propagate_matrix_forward(lambda_mask, matrix)
+
+        elif layer_type in (cls.LAYER_TYPE_XOR, cls.LAYER_TYPE_ROTATE, 'none'):
+            return lambda_mask
+
+        else:
+            raise ValueError(f"未知的线性层类型: {layer_type}")
+
+    @classmethod
+    def propagate_matrix_forward(
+        cls,
+        lambda_mask: int,
+        matrix: np.ndarray
+    ) -> int:
+        """处理矩阵线性层的正向传播。
+
+        公式：λ_out = M @ λ（模 2 矩阵乘法）
+
+        Args:
+            lambda_mask: 输入的线性掩码
+            matrix: 线性变换矩阵（numpy 数组）
+
+        Returns:
+            应用正向矩阵乘法后的线性掩码
+        """
+        matrix = np.asarray(matrix, dtype=int)
+        n_rows, n_cols = matrix.shape
+
+        lambda_vector = np.zeros((n_cols, 1), dtype=int)
+        for i in range(min(n_cols, 64)):
+            if (lambda_mask >> i) & 1:
+                lambda_vector[i, 0] = 1
+
+        result_vector = np.mod(np.dot(matrix, lambda_vector), 2)
+
+        result_mask = 0
+        for i in range(min(n_rows, 64)):
+            if result_vector[i, 0] & 1:
+                result_mask |= (1 << i)
+
+        return result_mask
+
+    @classmethod
     def build_matrix_from_rotations(
         cls,
         rotations: List[int],

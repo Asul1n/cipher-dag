@@ -441,3 +441,43 @@ class TestXorRotations:
             via_matrix = LinearLayerProcessor.propagate_matrix_transpose(lam, matrix)
             via_layer = LinearLayerProcessor.propagate_transpose(lam, layer, bit_width=bitwidth)
             assert via_matrix == via_layer, f"mismatch for λ={lam:#x}"
+
+
+class TestPropagateForward:
+    """测试线性层正向传播（S盒层掩码 → 轮函数输出掩码）。"""
+
+    def test_forward_permutation(self):
+        # 逆序置换 perm=[3,2,1,0]：forward 直接把 bit0 → bit3
+        perm = [3, 2, 1, 0]
+        layer = {'type': 'PERMUTATION', 'perm_table': perm}
+        result = LinearLayerProcessor.propagate_forward(0b0001, layer, bit_width=4)
+        assert result == 0b1000
+
+    def test_forward_permutation_inverse_of_transpose(self):
+        # forward 与 transpose 应互为逆
+        perm = [2, 0, 3, 1]
+        layer = {'type': 'PERMUTATION', 'perm_table': perm}
+        for mask in [0b1, 0b101, 0b1111]:
+            fwd = LinearLayerProcessor.propagate_forward(mask, layer, bit_width=4)
+            back = LinearLayerProcessor.propagate_transpose(fwd, layer, bit_width=4)
+            assert back == mask, f"mask={mask:b}"
+
+    def test_forward_matrix(self):
+        # 交换矩阵：M = [[0,1],[1,0]]，forward: bit0 → bit1
+        matrix = np.array([[0, 1], [1, 0]], dtype=int)
+        layer = {'type': 'MATRIX', 'matrix': matrix}
+        result = LinearLayerProcessor.propagate_forward(0b01, layer, bit_width=2)
+        assert result == 0b10
+
+    def test_forward_xor_rotations(self):
+        # L(B)=B ^ B<<<2（4-bit）。λ=0b0101 => L = 0b0101 ^ 0b0101<<<2
+        # 0b0101 <<<2 = 0b0101 (rotate 4-bit by 2: 0101->0101) 实际上：
+        # rotate_left(0b0101, 2) on 4 bits: 0b0101 -> bits: [1,0,1,0] rotate left 2 -> [1,0,1,0] = 0b0101
+        layer = {'type': 'XOR_ROTATIONS', 'rotations': [0, 2], 'bitwidth': 4}
+        result = LinearLayerProcessor.propagate_forward(0b0101, layer, bit_width=4)
+        # 0b0101 ^ 0b0101 = 0
+        assert result == 0b0000
+
+    def test_forward_none(self):
+        layer = {'type': 'none'}
+        assert LinearLayerProcessor.propagate_forward(0b1010, layer, bit_width=4) == 0b1010

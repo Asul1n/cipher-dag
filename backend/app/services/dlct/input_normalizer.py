@@ -128,6 +128,7 @@ def _normalize_linear_layer(linear_layer: Optional[Dict]) -> Dict:
         return {
             'type': LinearLayerProcessor.LAYER_TYPE_MATRIX,
             'matrix': matrix,
+            'bitwidth': linear_layer.get('bitwidth', 32),
         }
     if layer_type == 'permutation':
         perm = linear_layer.get('permTable')
@@ -136,6 +137,7 @@ def _normalize_linear_layer(linear_layer: Optional[Dict]) -> Dict:
         return {
             'type': LinearLayerProcessor.LAYER_TYPE_PERMUTATION,
             'perm_table': perm,
+            'bitwidth': linear_layer.get('bitwidth', 32),
         }
     if layer_type == 'xor_rotations':
         rotations = linear_layer.get('rotations')

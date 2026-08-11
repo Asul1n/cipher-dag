@@ -12,6 +12,12 @@ from typing import Dict, List
 PRESENT_SBOX = [0xC, 0x5, 0x6, 0xB, 0x9, 0x0, 0xA, 0xD,
                 0x3, 0xE, 0xF, 0x8, 0x4, 0x7, 0x1, 0x2]
 
+# PRESENT pLayer（64-bit 比特置换）：bit i 移到位置 P(i) = 16·i mod 63（i≠63），P(63)=63
+PRESENT_PLAYER = [
+    16 * i % 63 if i != 63 else 63
+    for i in range(64)
+]
+
 # SMS4 S盒（标准公开参数，256 项）
 SMS4_SBOX = [
     0xd6, 0x90, 0xe9, 0xfe, 0xcc, 0xe1, 0x3d, 0xb7, 0x16, 0xb6, 0x14, 0xc2, 0x28, 0xfb, 0x2c, 0x05,
@@ -59,6 +65,44 @@ DLCT_PRESETS: Dict[str, Dict] = {
             'roundNum': 1,
             'blockSize': 4,
             'branchNum': 1,
+        },
+    },
+    'present_round': {
+        'name': 'PRESENT 轮函数',
+        'structure': 'spn',
+        'description': 'PRESENT 轮函数：addRoundKey → 16×4bit S盒层 → pLayer 置换。'
+                       '（密钥加在 DLCT 中抵消，分析 sBoxLayer + pLayer）',
+        'structuredConfig': {
+            'structure': 'spn',
+            'sboxes': [
+                {'inputSize': 4, 'outputSize': 4, 'table': PRESENT_SBOX},
+                {'inputSize': 4, 'outputSize': 4, 'table': PRESENT_SBOX},
+                {'inputSize': 4, 'outputSize': 4, 'table': PRESENT_SBOX},
+                {'inputSize': 4, 'outputSize': 4, 'table': PRESENT_SBOX},
+                {'inputSize': 4, 'outputSize': 4, 'table': PRESENT_SBOX},
+                {'inputSize': 4, 'outputSize': 4, 'table': PRESENT_SBOX},
+                {'inputSize': 4, 'outputSize': 4, 'table': PRESENT_SBOX},
+                {'inputSize': 4, 'outputSize': 4, 'table': PRESENT_SBOX},
+                {'inputSize': 4, 'outputSize': 4, 'table': PRESENT_SBOX},
+                {'inputSize': 4, 'outputSize': 4, 'table': PRESENT_SBOX},
+                {'inputSize': 4, 'outputSize': 4, 'table': PRESENT_SBOX},
+                {'inputSize': 4, 'outputSize': 4, 'table': PRESENT_SBOX},
+                {'inputSize': 4, 'outputSize': 4, 'table': PRESENT_SBOX},
+                {'inputSize': 4, 'outputSize': 4, 'table': PRESENT_SBOX},
+                {'inputSize': 4, 'outputSize': 4, 'table': PRESENT_SBOX},
+                {'inputSize': 4, 'outputSize': 4, 'table': PRESENT_SBOX},
+            ],
+            'linearLayer': {
+                'type': 'permutation',
+                'permTable': PRESENT_PLAYER,
+                'bitwidth': 64,
+            },
+        },
+        'basicParams': {
+            'algorithmName': 'PRESENT round',
+            'roundNum': 1,
+            'blockSize': 64,
+            'branchNum': 16,
         },
     },
     'sms4_round': {

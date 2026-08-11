@@ -522,13 +522,17 @@ class StructuralDLCTComputer(BaseDLCTComputer):
 
             local_pairs.sort(key=lambda x: abs(x['dlct_value']), reverse=True)
 
-            # Project to full state
+            # Project to full state；lambda 显示为轮函数级输出掩码（正向传播）
+            bit_width = linear_layer.get('bitwidth', self.block_size)
             for lp in local_pairs:
                 delta_combined = lp['delta_local'] << bit_offset
-                lambda_combined = lp['lambda_local'] << bit_offset
+                lambda_local_combined = lp['lambda_local'] << bit_offset
+                lambda_round = LinearLayerProcessor.propagate_forward(
+                    lambda_local_combined, linear_layer, bit_width
+                )
                 high_bias_pairs.append({
                     'delta': delta_combined,
-                    'lambda': lambda_combined,
+                    'lambda': lambda_round,
                     'dlct_value': lp['dlct_value'],
                     'abs_dlct': abs(lp['dlct_value']),
                     'sbox_id': sbox_id,
@@ -537,7 +541,8 @@ class StructuralDLCTComputer(BaseDLCTComputer):
                         'position': idx,
                         'delta_local_hex': f"0x{lp['delta_local']:x}",
                         'lambda_local_hex': f"0x{lp['lambda_local']:x}",
-                        'note': '单活跃 S盒 局部高偏差对（组合对的构建块）',
+                        'lambda_round_hex': f"0x{lambda_round:x}",
+                        'note': '单活跃 S盒 局部高偏差对；lambda 为轮函数级输出掩码（经线性层正向传播）',
                     },
                 })
 
@@ -546,16 +551,20 @@ class StructuralDLCTComputer(BaseDLCTComputer):
             logger.info(
                 f"No pairs above threshold={threshold}, falling back to per-S-box strongest pairs"
             )
+            bit_width = linear_layer.get('bitwidth', self.block_size)
             for idx, (sbox_id, sbox_props) in enumerate(sorted_sboxes):
                 input_size = sbox_props['input_size']
                 if idx < len(fallback_pairs):
                     fp = fallback_pairs[idx]
                     bit_offset = idx * input_size
                     delta_combined = fp['delta_local'] << bit_offset
-                    lambda_combined = fp['lambda_local'] << bit_offset
+                    lambda_local_combined = fp['lambda_local'] << bit_offset
+                    lambda_round = LinearLayerProcessor.propagate_forward(
+                        lambda_local_combined, linear_layer, bit_width
+                    )
                     high_bias_pairs.append({
                         'delta': delta_combined,
-                        'lambda': lambda_combined,
+                        'lambda': lambda_round,
                         'dlct_value': fp['dlct_value'],
                         'abs_dlct': abs(fp['dlct_value']),
                         'sbox_id': sbox_id,
@@ -564,7 +573,8 @@ class StructuralDLCTComputer(BaseDLCTComputer):
                             'position': idx,
                             'delta_local_hex': f"0x{fp['delta_local']:x}",
                             'lambda_local_hex': f"0x{fp['lambda_local']:x}",
-                            'note': '回退：该 S盒 最强局部对（未超过阈值）',
+                            'lambda_round_hex': f"0x{lambda_round:x}",
+                            'note': '回退：该 S盒 最强局部对（未超过阈值）；lambda 为轮函数级输出掩码',
                         },
                     })
 

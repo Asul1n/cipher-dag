@@ -45,3 +45,28 @@ class TestDLCTPresets:
             assert False, "should raise KeyError"
         except KeyError:
             pass
+
+
+class TestPresentRoundPreset:
+    def test_present_round_structure(self):
+        preset = get_preset('present_round')
+        assert preset['structure'] == 'spn'
+        sboxes = preset['structuredConfig']['sboxes']
+        assert len(sboxes) == 16
+        for sb in sboxes:
+            assert sb['inputSize'] == 4
+            assert len(sb['table']) == 16
+        ll = preset['structuredConfig']['linearLayer']
+        assert ll['type'] == 'permutation'
+        assert len(ll['permTable']) == 64
+        assert ll['bitwidth'] == 64
+
+    def test_present_player_correctness(self):
+        """PRESENT pLayer：P(i)=16i mod 63（i≠63），P(63)=63。"""
+        preset = get_preset('present_round')
+        perm = preset['structuredConfig']['linearLayer']['permTable']
+        for i in range(63):
+            assert perm[i] == (16 * i) % 63
+        assert perm[63] == 63
+        # 置换应是一一映射（0..63 各出现一次）
+        assert sorted(perm) == list(range(64))
