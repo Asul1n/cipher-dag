@@ -1,4 +1,5 @@
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from config.middlewar import register_cors
@@ -39,7 +40,7 @@ async def validation_exception_handler(request, exc):
     print(f"参数校验失败: {exc.errors()}")
     return JSONResponse(
         status_code=400,
-        content={"detail": exc.errors(), "body": exc.body},
+        content={"detail": jsonable_encoder(exc.errors()), "body": exc.body},
     )
 
 @app.middleware("http")
