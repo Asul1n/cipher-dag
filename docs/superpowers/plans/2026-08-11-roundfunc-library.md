@@ -457,7 +457,9 @@ def _spn_round(name: str, bitwidth: int, sbox_preset: str, branches: int = 4) ->
         base_x = 80 + i * 180
         nodes.append(_n(f"in{i}", f"P{i}", "plain-var", base_x, 40, bitwidth=bw, mode="input"))
         nodes.append(_n(f"sbox{i}", f"S{i}", "sbox", base_x, 140,
-                        bitwidth=bw, sbox_type="preset", preset_name=sbox_preset))
+                        bitwidth=bw, sboxType="preset", presetName=sbox_preset))
+        # 注意：S 盒节点 props 用前端 camelCase（sboxType/presetName），
+        # 与 SBoxPropertyEditor 读取的字段一致；用 snake_case 会导致预设加载后 S 盒数据损坏。
         nodes.append(_n(f"key{i}", f"K{i}", "key-var", base_x - 60, 260, bitwidth=bw))
         nodes.append(_n(f"xor{i}", f"X{i}", "xor", base_x, 280, bitwidth=bw))
         nodes.append(_n(f"out{i}", f"C{i}", "plain-var", base_x, 380, bitwidth=bw, mode="output"))
@@ -1549,6 +1551,10 @@ export function useRoundFunctionGraph() {
     })
 
     const edges: any[] = canonical.edges.map((e) => ({
+      // 关键：必须带 shape: 'edge'。X6 的 Model.fromJSON 对平铺数组的每个 cell 都要求
+      // `shape` 已注册，否则直接 throw（曾导致"加载后画布空白"），且 handleLoadEntry 的
+      // .catch(() => {}) 会静默吞掉该异常。
+      shape: 'edge',
       source: { cell: e.source, port: e.sourcePort },
       target: { cell: e.target, port: e.targetPort },
       zIndex: 1,

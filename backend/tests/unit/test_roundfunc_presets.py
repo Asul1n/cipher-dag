@@ -37,3 +37,16 @@ def test_each_preset_graph_has_inputs_and_outputs():
     for e in get_preset_entries():
         types = [n["type"] for n in e["graph"]["nodes"]]
         assert "plain-var" in types, f"{e['name']} 缺少 plain-var 节点"
+
+
+def test_spn_preset_sbox_uses_camel_case_props():
+    """S 盒节点 props 必须用前端 camelCase（sboxType/presetName），否则加载后 S 盒数据是坏的"""
+    from app.services.roundfunc.presets import get_preset_entries
+
+    for e in get_preset_entries():
+        for n in e["graph"]["nodes"]:
+            if n["type"] == "sbox":
+                assert "sboxType" in n["props"], f"{e['name']} 的 sbox 节点缺 sboxType"
+                assert "presetName" in n["props"], f"{e['name']} 的 sbox 节点缺 presetName"
+                assert "sbox_type" not in n["props"], f"{e['name']} 的 sbox 节点用了 snake_case sbox_type"
+                assert "preset_name" not in n["props"], f"{e['name']} 的 sbox 节点用了 snake_case preset_name"

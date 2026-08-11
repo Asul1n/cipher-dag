@@ -148,7 +148,7 @@ def _spn_round(name: str, bitwidth: int, sbox_preset: str, branches: int = 4) ->
         base_x = 80 + i * 180
         nodes.append(_n(f"in{i}", f"P{i}", "plain-var", base_x, 40, bitwidth=bw, mode="input"))
         nodes.append(_n(f"sbox{i}", f"S{i}", "sbox", base_x, 140,
-                        bitwidth=bw, sbox_type="preset", preset_name=sbox_preset))
+                        bitwidth=bw, sboxType="preset", presetName=sbox_preset))
         nodes.append(_n(f"key{i}", f"K{i}", "key-var", base_x - 60, 260, bitwidth=bw))
         nodes.append(_n(f"xor{i}", f"X{i}", "xor", base_x, 280, bitwidth=bw))
         nodes.append(_n(f"out{i}", f"C{i}", "plain-var", base_x, 380, bitwidth=bw, mode="output"))

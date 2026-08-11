@@ -55,12 +55,6 @@ export function useRoundFunctionGraph() {
     return { version: 1, nodes, edges }
   }
 
-  /** plain-var 按 mode 构造端口项 */
-  function buildPlainVarPorts(mode: string): { items: { id: string; group: string }[] } {
-    if (mode === 'output') return { items: [{ id: 'in', group: 'in' }] }
-    return { items: [{ id: 'out', group: 'out' }] }
-  }
-
   /** 从规范格式重建画布 */
   function renderRoundFunctionToGraph(canonical: CanonicalRoundFunction): void {
     const instance = graph.value
@@ -70,28 +64,8 @@ export function useRoundFunctionGraph() {
     nodeStore.clearNodes()
     edgeStore.clearEdges()
 
-    const cells: any[] = canonical.nodes.map((n) => {
-      const shape = `cipher-${n.type}`
-      return {
-        id: n.id,
-        shape,
-        x: Number(n.x),
-        y: Number(n.y),
-        data: { ...n.props, name: n.name },
-        ...(n.type === 'plain-var'
-          ? { ports: buildPlainVarPorts(String(n.props.mode || 'input')) }
-          : {}),
-      }
-    })
-
-    const edges: any[] = canonical.edges.map((e) => ({
-      source: { cell: e.source, port: e.sourcePort },
-      target: { cell: e.target, port: e.targetPort },
-      zIndex: 1,
-    }))
-
     // silent 避免 node:added / change 事件重复写 store，随后手动同步
-    instance.fromJSON([...cells, ...edges], { silent: true })
+    instance.fromJSON(buildRenderCells(canonical), { silent: true })
 
     canonical.nodes.forEach((n) => {
       nodeStore.addNode({
@@ -112,4 +86,41 @@ export function useRoundFunctionGraph() {
     renderRoundFunctionToGraph,
     graph,
   }
+}
+
+/** plain-var 按 mode 构造端口项 */
+export function buildPlainVarPorts(mode: string): { items: { id: string; group: string }[] } {
+  if (mode === 'output') return { items: [{ id: 'in', group: 'in' }] }
+  return { items: [{ id: 'out', group: 'out' }] }
+}
+
+/**
+ * 把规范格式转成 X6 fromJSON 可用的 cell 数组。
+ *
+ * 注意：边必须带 `shape: 'edge'`——X6 的 Model.fromJSON 对平铺数组的每个 cell
+ * 都要求 `shape` 已注册，否则直接 throw（曾导致加载后画布空白）。
+ */
+export function buildRenderCells(canonical: CanonicalRoundFunction): any[] {
+  const cells: any[] = canonical.nodes.map((n) => {
+    const shape = `cipher-${n.type}`
+    return {
+      id: n.id,
+      shape,
+      x: Number(n.x),
+      y: Number(n.y),
+      data: { ...n.props, name: n.name },
+      ...(n.type === 'plain-var'
+        ? { ports: buildPlainVarPorts(String(n.props.mode || 'input')) }
+        : {}),
+    }
+  })
+
+  const edges: any[] = canonical.edges.map((e) => ({
+    shape: 'edge',
+    source: { cell: e.source, port: e.sourcePort },
+    target: { cell: e.target, port: e.targetPort },
+    zIndex: 1,
+  }))
+
+  return [...cells, ...edges]
 }
