@@ -849,7 +849,8 @@ def test_create_invalid_graph_version(client):
         "source": "custom",
         "graph": {"version": 99, "nodes": [], "edges": []},
     })
-    assert resp.status_code == 422
+    # 既有 app/main.py 的全局校验异常处理器返回 400（全应用约定），见下方 Step 3 的 main.py 修复
+    assert resp.status_code == 400
 ```
 
 - [ ] **Step 2: 运行确认失败**
@@ -952,6 +953,49 @@ api_router.include_router(fixed_router.router)
 api_router.include_router(dlct_router.router)
 api_router.include_router(sbox_router.router)
 api_router.include_router(roundfunc_router.router)
+```
+
+**既有 bug 修复（必须，否则 roundfunc 的 field_validator 校验会 500）**：`backend/app/main.py` 的全局 `RequestValidationError` 处理器直接 `JSONResponse(content={"detail": exc.errors(), ...})`，Pydantic v2 的 `field_validator` 错误在 `ctx` 里含 `ValueError` 实例，`json.dumps` 无法序列化 → TypeError。修复：改用 `jsonable_encoder` 序列化，**保持 status 400 不变**（全应用对校验错误的既有约定，其他端点/前端依赖它）：
+
+```python
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from config.middlewar import register_cors
+from api.main_router import api_router
+
+app = FastAPI(title="CryptoPlatform Analysis API")
+
+register_cors(app)
+
+app.include_router(
+    api_router,
+    prefix="/analyze",
+    tags=["Cryptography"]
+)
+
+@app.get("/")
+async def root():
+    return {"message": "Crypto Analysis Backend is running"}
+
+@app.get("/health")
+def health_check():
+    import shutil
+    stp_exists = shutil.which("stp") is not None
+    return {
+        "status": "ok",
+        "stp_available": stp_exists,
+        "stp_path": shutil.which("stp")
+    }
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request, exc):
+    print(f"参数校验失败: {exc.errors()}")
+    return JSONResponse(
+        status_code=400,
+        content={"detail": jsonable_encoder(exc.errors()), "body": exc.body},
+    )
 ```
 
 - [ ] **Step 4: 运行确认通过**
