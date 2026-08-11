@@ -102,5 +102,25 @@ export const nodeRegistry: NodeRegistryItem[] = [
             value: '0x0F',
             bitwidth: 8
         }
+    },
+    {
+        type: 'sbox',
+        shape: 'cipher-sbox',
+        label: 'S盒模块',
+        category: 'nonlinear',
+        icon: '/icons/sbox.svg',
+        vueRender: "SBoxNode",
+        ports: {
+            inputs: ['in'],
+            outputs: ['out']
+        },
+        defaultData: {
+            name: 'sbox_1',
+            bitwidth: 8,
+            sboxType: 'preset',
+            presetName: 'aes',
+            customTable: [],
+            validationStatus: null
+        }
     }
 ];

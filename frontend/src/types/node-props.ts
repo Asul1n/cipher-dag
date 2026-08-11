@@ -10,6 +10,15 @@ export interface NodeBusinessProps {
     mode?: 'input' | 'output';      // 输入/输出模式
     direction?: 'left' | 'right';   // 旋转方向
     offset?: number;                // 偏移量
+    // S-box 相关属性
+    sboxType?: 'preset' | 'custom'; // S盒类型
+    presetName?: string;            // 预设名称
+    customTable?: number[];         // 自定义置换表
+    validationStatus?: {            // 验证状态
+        valid: boolean;
+        errors: string[];
+        warnings?: string[];
+    } | null;
 }
 
 /** 端口定义结构 */
