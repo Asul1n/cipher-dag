@@ -11,6 +11,11 @@
       <!-- 基础信息区 -->
       <section class="basic-info">
         <h3 class="section-title">分析基础信息</h3>
+        <RoundFunctionBadge
+          v-if="data.roundFunction"
+          :context="data.roundFunction"
+          class="rf-badge"
+        />
         <el-row :gutter="16">
           <el-col :span="compact ? 12 : 6">
             <div class="info-item">
@@ -69,6 +74,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { AnalysisResult } from '@/stores/useResultsStore'
+import RoundFunctionBadge from '@/components/roundfunc/RoundFunctionBadge.vue'
 import ResultsTable from './ResultsTable.vue'
 import StatisticsChart from './StatisticsChart.vue'
 
@@ -104,6 +110,8 @@ const statusText = computed(() => {
 </script>
 
 <style scoped lang="scss">
+.rf-badge { margin-bottom: 12px; }
+
 .results-panel {
   padding: 16px;
 

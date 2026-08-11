@@ -55,6 +55,15 @@
 
       <el-table-column prop="algorithm" label="算法" width="120" />
 
+      <el-table-column label="轮函数" width="220">
+        <template #default="{ row }">
+          <RoundFunctionBadge
+            v-if="row.data?.roundFunction"
+            :context="row.data.roundFunction"
+          />
+        </template>
+      </el-table-column>
+
       <el-table-column prop="domain" label="类型" width="100">
         <template #default="{ row }">
           <el-tag :type="row.data?.domain === 'linear' ? 'success' : 'primary'" size="small">
@@ -129,6 +138,7 @@ import { ref, computed } from 'vue'
 import { ElMessageBox, ElMessage } from 'element-plus'
 import { Search, Delete, ScaleToOriginal } from '@element-plus/icons-vue'
 import { useResultsStore, type ResultsHistory } from '@/stores/useResultsStore'
+import RoundFunctionBadge from '@/components/roundfunc/RoundFunctionBadge.vue'
 import ResultsPanel from '@/components/differential/ResultsPanel.vue'
 import LinearResultPanel from '@/components/linear/LinearResultPanel.vue'
 import ResultsCompare from '@/components/differential/ResultsCompare.vue'
