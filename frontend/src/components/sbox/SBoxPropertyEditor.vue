@@ -120,15 +120,36 @@
         </div>
       </div>
     </el-form>
+
+    <!-- 查看矩阵按钮 -->
+    <div v-if="currentTable.length > 0" style="margin-top: 16px; padding-top: 16px; border-top: 1px solid #e4e7ed;">
+      <el-button
+        size="small"
+        @click="showMatrixDialog = true"
+        style="width: 100%"
+      >
+        <el-icon><View /></el-icon>
+        查看 S-box 矩阵内容
+      </el-button>
+    </div>
+
+    <!-- 矩阵弹窗 -->
+    <SBoxMatrixDialog
+      v-model="showMatrixDialog"
+      :table="currentTable"
+      :bitwidth="localConfig.bitwidth"
+      :sbox-name="currentSBoxName"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
-import { SuccessFilled, CircleCloseFilled, WarningFilled } from '@element-plus/icons-vue'
+import { SuccessFilled, CircleCloseFilled, WarningFilled, View } from '@element-plus/icons-vue'
 import type { SBoxConfig, ValidationStatus, PresetInfo, PresetDetail, SBoxAnalysisResult } from '@/types/sbox'
 import { validateSBoxTable, parseTableFromCSV } from '@/types/sbox'
 import { useSBoxApi } from '@/api/sbox'
+import SBoxMatrixDialog from './SBoxMatrixDialog.vue'
 
 const props = defineProps<{
   nodeData: any
@@ -164,6 +185,27 @@ const validationStatus = ref<ValidationStatus | null>(null)
 
 // 分析结果
 const analysisResult = ref<SBoxAnalysisResult | null>(null)
+
+// 矩阵弹窗显示状态
+const showMatrixDialog = ref(false)
+
+// 当前显示的S-box表格数据
+const currentTable = computed(() => {
+  if (localConfig.value.sboxType === 'preset' && selectedPresetDetail.value) {
+    return selectedPresetDetail.value.table
+  } else if (localConfig.value.sboxType === 'custom' && localConfig.value.customTable) {
+    return localConfig.value.customTable
+  }
+  return []
+})
+
+// S-box 名称
+const currentSBoxName = computed(() => {
+  if (localConfig.value.sboxType === 'preset' && localConfig.value.presetName) {
+    return localConfig.value.presetName.toUpperCase()
+  }
+  return `自定义 ${localConfig.value.bitwidth}-bit`
+})
 
 // 计算属性
 const tableSize = computed(() => Math.pow(2, localConfig.value.bitwidth))
