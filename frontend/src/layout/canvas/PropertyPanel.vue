@@ -53,15 +53,15 @@
       </el-form>
     </div>
 
-    <div v-else class="snapshot-manager">
+    <div v-else class="library-manager">
       <div class="panel-header">
-        <span class="title">Workspace Mappings</span>
+        <span class="title">轮函数库</span>
       </div>
 
       <div class="global-actions">
         <div class="action-grid">
-          <el-button type="primary" class="industrial-btn" @click="handleTakeSnapshot">
-            <el-icon><Camera /></el-icon> Capture
+          <el-button type="primary" class="industrial-btn" @click="handleSaveToLibrary">
+            <el-icon><Upload /></el-icon> 保存当前画布
           </el-button>
           <el-button class="industrial-btn" @click="handleNewCanvas">
             <el-icon><Delete /></el-icon> Clear
@@ -69,42 +69,69 @@
         </div>
       </div>
 
+      <el-input
+        v-model="libraryStore.searchQuery"
+        placeholder="搜索名称/标签"
+        clearable
+        size="small"
+        class="library-search"
+      />
+
+      <div class="tag-filter-row">
+        <el-tag
+          v-for="tag in libraryStore.allTags"
+          :key="tag"
+          size="small"
+          :effect="libraryStore.activeTag === tag ? 'dark' : 'plain'"
+          class="tag-filter"
+          @click="toggleTagFilter(tag)"
+        >{{ tag }}</el-tag>
+      </div>
+
       <div class="list-section">
-        <div class="section-label">Stored Records</div>
-        
-        <div v-if="snapshotStore.getSnapshotList().length > 0">
-          <div 
-            v-for="item in snapshotStore.getSnapshotList()" 
-            :key="item.id" 
-            class="snapshot-item"
-            @click="handleRestore(item.name)"
-          >
-            <div class="info">
-              <span class="name">{{ item.name }}</span>
-              <span class="time">{{ item.timestamp }}</span>
+        <div class="section-label">Stored Entries</div>
+        <div v-if="libraryStore.filteredEntries.length > 0" class="library-list">
+          <div v-for="entry in libraryStore.filteredEntries" :key="entry.id" class="library-card">
+            <div class="card-top">
+              <span class="card-name">{{ entry.name }}</span>
+              <span class="source-badge" :class="entry.source">{{ sourceLabel(entry.source) }}</span>
             </div>
-            
-            <div class="actions">
-              <el-button link @click.stop="handleRename(item.name)"><el-icon><Edit /></el-icon></el-button>
-              <el-button link type="danger" @click.stop="handleDeleteSnapshot(item.name)"><el-icon><Delete /></el-icon></el-button>
+            <div class="card-meta">{{ entry.branchNum }}路 × {{ entry.bitwidth }}bit</div>
+            <div class="card-tags">
+              <el-tag v-for="tag in entry.tags" :key="tag" size="small" effect="plain">{{ tag }}</el-tag>
+            </div>
+            <div class="card-actions">
+              <el-button size="small" type="primary" @click="handleLoadEntry(entry)">加载</el-button>
+              <el-button size="small" @click="openEditDialog(entry)">编辑</el-button>
+              <el-button size="small" type="danger" @click="handleDeleteEntry(entry)">删除</el-button>
             </div>
           </div>
         </div>
-
-        <div v-else class="empty-tip">
-          No records in current workspace.
-        </div>
+        <div v-else class="empty-tip">库为空，或没有匹配的条目。</div>
       </div>
+
+      <RoundFunctionSaveDialog
+        v-model:visible="dialogVisible"
+        :mode="dialogMode"
+        :initial="dialogInitial"
+        @confirm="handleDialogConfirm"
+      />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, watch, ref, nextTick } from 'vue'
+import { computed, watch, ref, nextTick, onMounted } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useNodeStore } from '@/stores/useNodeStore'
 import { useX6Graph } from '@/hooks/useX6Graph'
 import { useSnapshotActions } from '@/composables/useSnapshotActions'
-import { Camera, Plus, Edit, Delete } from '@element-plus/icons-vue'
+import { useProjectStore } from '@/stores/useProjectStore'
+import { useRoundFunctionStore } from '@/stores/useRoundFunctionStore'
+import { useRoundFunctionGraph } from '@/composables/useRoundFunctionGraph'
+import { inferBranchNum, inferBitwidth, defaultTagsFor } from '@/utils/roundfuncGraph'
+import RoundFunctionSaveDialog from '@/components/roundfunc/RoundFunctionSaveDialog.vue'
+import { Camera, Plus, Edit, Delete, Upload } from '@element-plus/icons-vue'
 import SBoxPropertyEditor from '@/components/sbox/SBoxPropertyEditor.vue'
 import type { SBoxConfig } from '@/types/sbox'
 
@@ -112,14 +139,104 @@ const nodeStore = useNodeStore()
 
 const { graph } = useX6Graph()
 
-const { 
-  handleTakeSnapshot, 
+const {
+  handleTakeSnapshot,
   handleDeleteSnapshot,
-  handleRestore, 
-  handleRename, 
-  handleNewCanvas, 
-  snapshotStore 
+  handleRestore,
+  handleRename,
+  handleNewCanvas,
+  snapshotStore
 } = useSnapshotActions(graph)
+
+const projectStore = useProjectStore()
+const libraryStore = useRoundFunctionStore()
+const { exportCurrentToRoundFunction, renderRoundFunctionToGraph } = useRoundFunctionGraph()
+
+// 保存/编辑弹窗状态
+const dialogVisible = ref(false)
+const dialogMode = ref<'save' | 'edit'>('save')
+const dialogInitial = ref<{ name: string; branchNum: number; bitwidth: number; tags: string[] }>({ name: '', branchNum: 1, bitwidth: 8, tags: [] })
+const editingEntryId = ref<string | null>(null)
+const pendingSaveGraph = ref<any>(null)
+
+onMounted(() => { libraryStore.fetchAll() })
+
+/** 保存当前画布到库 */
+async function handleSaveToLibrary() {
+  const canonical = exportCurrentToRoundFunction()
+  if (canonical.nodes.length === 0) {
+    ElMessage.warning('画布为空，无法保存')
+    return
+  }
+  const branchNum = inferBranchNum(canonical.nodes)
+  const bitwidth = inferBitwidth(canonical.nodes, projectStore.exportConfig.blockSize / projectStore.exportConfig.branchNum || 8)
+  dialogMode.value = 'save'
+  editingEntryId.value = null
+  dialogInitial.value = {
+    name: `轮函数_${new Date().toLocaleTimeString()}`,
+    branchNum,
+    bitwidth,
+    tags: defaultTagsFor(branchNum, bitwidth, canonical.nodes),
+  }
+  dialogVisible.value = true
+  // 记住画布，确认时再导出一次以拿到最新图
+  pendingSaveGraph.value = canonical
+}
+
+async function handleDialogConfirm(form: { name: string; branchNum: number; bitwidth: number; tags: string[] }) {
+  if (dialogMode.value === 'save') {
+    await libraryStore.saveNew({
+      name: form.name,
+      branchNum: form.branchNum,
+      bitwidth: form.bitwidth,
+      tags: form.tags,
+      source: 'custom',
+      graph: pendingSaveGraph.value,
+    })
+    ElMessage.success('已保存到轮函数库')
+  } else if (editingEntryId.value) {
+    await libraryStore.updateEntry(editingEntryId.value, {
+      name: form.name, branchNum: form.branchNum, bitwidth: form.bitwidth, tags: form.tags,
+    })
+    ElMessage.success('已更新')
+  }
+  dialogVisible.value = false
+}
+
+function toggleTagFilter(tag: string) {
+  libraryStore.activeTag = libraryStore.activeTag === tag ? '' : tag
+}
+
+function sourceLabel(source: string): string {
+  return { preset: '预设', custom: '自定义', migrated: '迁移' }[source] ?? source
+}
+
+function handleLoadEntry(entry: any) {
+  ElMessageBox.confirm(`加载 "${entry.name}" 将替换当前画布，确定？`, '加载轮函数', {
+    type: 'warning'
+  }).then(() => {
+    renderRoundFunctionToGraph(entry.graph)
+    ElMessage.success(`已加载 "${entry.name}"`)
+  }).catch(() => {})
+}
+
+function openEditDialog(entry: any) {
+  dialogMode.value = 'edit'
+  editingEntryId.value = entry.id
+  dialogInitial.value = {
+    name: entry.name, branchNum: entry.branchNum, bitwidth: entry.bitwidth, tags: [...entry.tags],
+  }
+  dialogVisible.value = true
+}
+
+function handleDeleteEntry(entry: any) {
+  ElMessageBox.confirm(`确定要删除 "${entry.name}" 吗？此操作不可恢复。`, '删除确认', {
+    type: 'warning'
+  }).then(async () => {
+    await libraryStore.removeEntry(entry.id)
+    ElMessage.success('已删除')
+  }).catch(() => {})
+}
 
 // 选中的原始节点（来自 Pinia）
 const selectedNode = computed(() => nodeStore.selectedNode)
@@ -251,4 +368,142 @@ function handleSBoxUpdate(config: SBoxConfig) {
 
 <style lang="scss"scoped>
 @use "@/styles/property_panel.scss" as *;
+
+/* 轮函数库管理器（沿袭 snapshot-manager 的工业风：白色卡片 / 灰边 / 等宽字体） */
+.library-manager {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+
+  .global-actions {
+    padding: 16px;
+    background: #ffffff;
+    border-bottom: 1px solid #e5e7eb;
+
+    .action-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+  }
+
+  .library-search {
+    margin: 12px 16px 6px;
+    width: auto;
+
+    :deep(.el-input__wrapper) {
+      border-radius: 0;
+      background-color: #ffffff;
+      font-family: 'JetBrains Mono';
+    }
+  }
+
+  .tag-filter-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0 16px 10px;
+
+    .tag-filter {
+      cursor: pointer;
+    }
+  }
+
+  .list-section {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px;
+    background: #f3f4f6;
+
+    .section-label {
+      font-size: 10px;
+      color: #6b7280;
+      font-weight: 700;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      text-transform: uppercase;
+
+      &::after {
+        content: "";
+        flex: 1;
+        height: 1px;
+        background: #e5e7eb;
+      }
+    }
+  }
+
+  .library-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .library-card {
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
+    border-left: 4px solid #9ca3af;
+    padding: 12px;
+
+    .card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+
+      .card-name {
+        font-size: 13px;
+        font-weight: 700;
+        color: #111827;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    }
+
+    .source-badge {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      padding: 1px 6px;
+      flex-shrink: 0;
+      text-transform: uppercase;
+
+      &.preset { background: #2563eb; color: #ffffff; }
+      &.custom { background: #059669; color: #ffffff; }
+      &.migrated { background: #f59e0b; color: #ffffff; }
+    }
+
+    .card-meta {
+      font-size: 11px;
+      color: #6b7280;
+      margin-top: 6px;
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .card-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 8px;
+    }
+
+    .card-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+      border-top: 1px solid #f3f4f6;
+      padding-top: 8px;
+    }
+  }
+
+  .empty-tip {
+    padding: 40px 20px;
+    color: #9ca3af;
+    text-align: center;
+    font-size: 12px;
+  }
+}
 </style>
