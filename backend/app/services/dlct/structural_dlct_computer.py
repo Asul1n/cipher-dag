@@ -103,15 +103,23 @@ class StructuralDLCTComputer(BaseDLCTComputer):
             threshold = kwargs.get('threshold', 0.25)
             max_pairs = kwargs.get('max_pairs', 100)
 
-            # Step 1: Parse structure
-            logger.info("Step 1: Parsing round function structure")
-            sbox_layer, linear_layer = self._parse_structure(round_function)
+            # Step 1: Parse structure (from normalized kwargs if provided)
+            sbox_layer = kwargs.get('sbox_layer')
+            linear_layer = kwargs.get('linear_layer')
 
-            if not sbox_layer:
-                raise DLCTUnsupportedStructureError(
-                    "No S-box layer found in the round function structure. "
-                    "Structural DLCT computation requires at least one S-box."
-                )
+            if sbox_layer is None:
+                logger.info("Step 1: Parsing round function structure from graph")
+                sbox_layer, linear_layer = self._parse_structure(round_function)
+
+                if not sbox_layer:
+                    raise DLCTUnsupportedStructureError(
+                        "No S-box layer found in the round function structure. "
+                        "Structural DLCT computation requires at least one S-box."
+                    )
+            else:
+                logger.info("Step 1: Using pre-normalized sbox_layer from structured input")
+                if linear_layer is None:
+                    linear_layer = {'type': 'none'}
 
             self.structure_info = {
                 'sbox_layer': sbox_layer,
@@ -381,7 +389,7 @@ class StructuralDLCTComputer(BaseDLCTComputer):
         # Step 1: Transpose propagate λ through linear layer
         lambda_at_sbox = lambda_mask
         if linear_layer.get('type') != 'none':
-            bit_width = self.block_size
+            bit_width = linear_layer.get('bitwidth', self.block_size)
             lambda_at_sbox = LinearLayerProcessor.propagate_transpose(
                 lambda_mask, linear_layer, bit_width
             )
@@ -454,10 +462,15 @@ class StructuralDLCTComputer(BaseDLCTComputer):
         threshold: float,
         max_pairs: int
     ) -> List[Dict[str, Any]]:
-        """Enumerate high bias (Δ, λ) pairs.
+        """Enumerate high bias (Δ, λ) pairs via per-S-box decomposition.
 
-        This is a simplified implementation that enumerates combinations
-        of high-bias pairs from individual S-boxes.
+        For each S-box, find local (Δ_i, λ_i) with |DLCT| > threshold, then
+        project to the full state (other S-boxes inactive). Each returned pair
+        carries a decomposition noting which S-box is active.
+
+        For the full combined state, DLCT_S(Δ, λ) = ∏ DLCT_{S_i}(Δ_i, λ'_i),
+        so a single-active-S-box pair with high local bias is the building
+        block of high-bias combined pairs.
 
         Args:
             sbox_layer: S-box layer dictionary
@@ -466,92 +479,57 @@ class StructuralDLCTComputer(BaseDLCTComputer):
             max_pairs: Maximum number of pairs to return
 
         Returns:
-            List of high bias pairs with DLCT values
+            List of high bias pairs with DLCT values and decomposition info
         """
         high_bias_pairs = []
 
-        # For each S-box, extract high bias pairs
-        sbox_high_bias = {}
-        for sbox_id, sbox_props in sbox_layer.items():
-            dlct_table = self.sbox_dlct_tables[sbox_id]
+        # Sort S-boxes by position for consistent bit placement
+        sorted_sboxes = sorted(
+            sbox_layer.items(),
+            key=lambda x: x[1].get('position', 0)
+        )
+
+        for idx, (sbox_id, sbox_props) in enumerate(sorted_sboxes):
             input_size = sbox_props['input_size']
             output_size = sbox_props['output_size']
+            dlct_table = self.sbox_dlct_tables[sbox_id]
+            bit_offset = idx * input_size
 
-            # Find high bias pairs for this S-box
-            pairs = []
-            for d in range(1 << input_size):
-                for l in range(1 << output_size):
-                    if d == 0 or l == 0:
-                        continue
-
+            # Find local high-bias pairs for this S-box
+            local_pairs = []
+            for d in range(1, 1 << input_size):
+                for l in range(1, 1 << output_size):
                     dlct_val = dlct_table[d, l]
                     if abs(dlct_val) > threshold:
-                        pairs.append({
-                            'delta': d,
-                            'lambda': l,
-                            'dlct_value': dlct_val
+                        local_pairs.append({
+                            'delta_local': d,
+                            'lambda_local': l,
+                            'dlct_value': dlct_val,
                         })
 
-            # Sort by absolute DLCT value
-            pairs.sort(key=lambda x: abs(x['dlct_value']), reverse=True)
-            sbox_high_bias[sbox_id] = pairs[:10]  # Keep top 10 for each S-box
+            local_pairs.sort(key=lambda x: abs(x['dlct_value']), reverse=True)
 
-        # Combine high bias pairs from all S-boxes
-        # This is a simplified approach: take combinations
-        # For a full implementation, use BFS/DFS to explore combinations
-
-        # Simple approach: enumerate combinations of top pairs
-        sbox_ids = list(sbox_layer.keys())
-        if len(sbox_ids) == 1:
-            # Single S-box: return its high bias pairs directly
-            sbox_id = sbox_ids[0]
-            input_size = sbox_layer[sbox_id]['input_size']
-            output_size = sbox_layer[sbox_id]['output_size']
-
-            for pair in sbox_high_bias.get(sbox_id, [])[:max_pairs]:
-                delta = pair['delta']
-                lambda_mask = pair['lambda']
-
-                # Apply inverse transpose if linear layer exists
-                lambda_output = lambda_mask
-                if linear_layer.get('type') != 'none':
-                    # For enumeration, we use forward propagation
-                    # In practice, this should be the inverse of transpose
-                    lambda_output = lambda_mask
-
+            # Project to full state
+            for lp in local_pairs:
+                delta_combined = lp['delta_local'] << bit_offset
+                lambda_combined = lp['lambda_local'] << bit_offset
                 high_bias_pairs.append({
-                    'delta': delta,
-                    'lambda': lambda_output,
-                    'dlct_value': pair['dlct_value'],
-                    'abs_dlct': abs(pair['dlct_value'])
+                    'delta': delta_combined,
+                    'lambda': lambda_combined,
+                    'dlct_value': lp['dlct_value'],
+                    'abs_dlct': abs(lp['dlct_value']),
+                    'sbox_id': sbox_id,
+                    'decomposition': {
+                        'active_sbox': sbox_id,
+                        'position': idx,
+                        'delta_local_hex': f"0x{lp['delta_local']:x}",
+                        'lambda_local_hex': f"0x{lp['lambda_local']:x}",
+                        'note': '单活跃 S盒 局部高偏差对（组合对的构建块）',
+                    },
                 })
-        else:
-            # Multiple S-boxes: combine pairs (simplified - take top combinations)
-            # This is a simplified version; a full implementation would use
-            # BFS/DFS to systematically combine pairs
-            for idx, sbox_id in enumerate(sbox_ids):
-                for pair in sbox_high_bias.get(sbox_id, [])[:5]:
-                    # For simplicity, create combined masks
-                    # In practice, this needs more sophisticated combination
-                    input_size = sbox_layer[sbox_id]['input_size']
-                    output_size = sbox_layer[sbox_id]['output_size']
-                    bit_offset = idx * input_size
 
-                    delta_combined = pair['delta'] << bit_offset
-                    lambda_combined = pair['lambda'] << bit_offset
-
-                    high_bias_pairs.append({
-                        'delta': delta_combined,
-                        'lambda': lambda_combined,
-                        'dlct_value': pair['dlct_value'],
-                        'abs_dlct': abs(pair['dlct_value']),
-                        'sbox_id': sbox_id
-                    })
-
-        # Sort by absolute DLCT value
+        # Sort by absolute DLCT value and limit
         high_bias_pairs.sort(key=lambda x: x['abs_dlct'], reverse=True)
-
-        # Limit to max_pairs
         return high_bias_pairs[:max_pairs]
 
     def _get_position(

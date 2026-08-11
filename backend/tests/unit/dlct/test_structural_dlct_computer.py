@@ -506,3 +506,65 @@ class TestStructuralDLCTComputer:
 
         # Results should be identical
         assert np.array_equal(dlct_table1, dlct_table2)
+
+class TestStructuralStructuredInput:
+    """测试结构计算机接受归一化输入（sbox_layer / linear_layer kwargs）。"""
+
+    def _sbox_layer(self, n=1):
+        sbox = [0xC, 0x5, 0x6, 0xB, 0x9, 0x0, 0xA, 0xD,
+                0x3, 0xE, 0xF, 0x8, 0x4, 0x7, 0x1, 0x2]
+        layer = {}
+        for i in range(n):
+            layer[f"sbox_{i}"] = {
+                'node_id': f"sbox_{i}",
+                'input_size': 4,
+                'output_size': 4,
+                'table': sbox,
+                'position': i,
+            }
+        return layer
+
+    def test_compute_with_normalized_input(self):
+        payload = {
+            'basicParams': {
+                'algorithmName': 'MiniSPN',
+                'roundNum': 1,
+                'blockSize': 16,
+                'branchNum': 4,
+            },
+            'roundFunction': {'nodes': [], 'edges': []},
+        }
+        computer = StructuralDLCTComputer(payload)
+        result = computer.compute(
+            sbox_layer=self._sbox_layer(n=4),
+            linear_layer={'type': 'XOR_ROTATIONS', 'rotations': [0, 2, 10, 18, 24], 'bitwidth': 16},
+            threshold=0.25,
+            max_pairs=20,
+        )
+        assert result.success is True
+        assert 'num_sboxes' in result.metadata
+        assert result.metadata['num_sboxes'] == 4
+
+    def test_compute_specific_pair_with_rotations_linear(self):
+        """用 4-bit 状态 + 4-bit rotate-xor 线性层验证特定对计算。
+        L(B) = B ^ B<<<2（4-bit），λ=0b0001 经转置传播得 0b0101。
+        """
+        payload = {
+            'basicParams': {
+                'algorithmName': 'MiniSPN',
+                'roundNum': 1,
+                'blockSize': 16,
+                'branchNum': 4,
+            },
+            'roundFunction': {'nodes': [], 'edges': []},
+        }
+        computer = StructuralDLCTComputer(payload)
+        result = computer.compute(
+            sbox_layer=self._sbox_layer(n=1),
+            linear_layer={'type': 'XOR_ROTATIONS', 'rotations': [0, 2], 'bitwidth': 4},
+            delta=0x5,
+            lambda_mask=0x1,
+        )
+        assert result.success is True
+        assert 'dlct_value' in result.metadata
+        assert isinstance(result.metadata['dlct_value'], float)
