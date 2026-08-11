@@ -3,6 +3,7 @@ import type {
   CanonicalNode,
   CanonicalRoundFunction,
   RoundFunctionEntry,
+  RoundFunctionResultContext,
 } from '@/types/roundfunc'
 import type { CreateRoundFunctionPayload } from '@/api/roundfunc'
 
@@ -167,4 +168,76 @@ export async function runSnapshotMigration(
     localStorage.removeItem('analysis-snapshots')
   }
   return ids.length
+}
+
+/** 结构对比：返回 true 表示两图结构一致（忽略 x/y 位置） */
+export function compareRoundFunctionStructures(
+  a: CanonicalRoundFunction,
+  b: CanonicalRoundFunction,
+): boolean {
+  if (a.nodes.length !== b.nodes.length) return false
+  if (a.edges.length !== b.edges.length) return false
+
+  const sigOf = (n: CanonicalNode) => {
+    const props = Object.keys(n.props)
+      .sort()
+      .map((k) => `${k}=${JSON.stringify(n.props[k])}`)
+      .join('|')
+    return `${n.type}|${n.name}|${props}`
+  }
+
+  const aNodes = new Map(a.nodes.map((n) => [n.id, sigOf(n)]))
+  const bNodes = new Map(b.nodes.map((n) => [n.id, sigOf(n)]))
+  if (aNodes.size !== bNodes.size) return false
+  for (const [id, sig] of aNodes) {
+    if (bNodes.get(id) !== sig) return false
+  }
+
+  const edgeKey = (e: CanonicalEdge) =>
+    [e.source, e.sourcePort, e.target, e.targetPort].join('|')
+  const aEdges = a.edges.map(edgeKey).sort()
+  const bEdges = b.edges.map(edgeKey).sort()
+  return aEdges.every((key, i) => key === bEdges[i])
+}
+
+/** 构建结果携带的轮函数上下文 */
+export function buildResultContext(
+  activeEntry: RoundFunctionEntry | null,
+  currentGraph: CanonicalRoundFunction,
+  fallbackName: string,
+): RoundFunctionResultContext {
+  if (activeEntry) {
+    const canvasReady = currentGraph.nodes.length > 0
+    return {
+      entryId: activeEntry.id,
+      name: activeEntry.name,
+      branchNum: activeEntry.branchNum,
+      bitwidth: activeEntry.bitwidth,
+      tags: [...activeEntry.tags],
+      source: activeEntry.source,
+      modified: canvasReady ? !compareRoundFunctionStructures(currentGraph, activeEntry.graph) : false,
+    }
+  }
+  const branchNum = inferBranchNum(currentGraph.nodes)
+  const bitwidth = inferBitwidth(currentGraph.nodes, 0)
+  return {
+    name: fallbackName || '未命名',
+    branchNum,
+    bitwidth,
+    tags: [],
+    source: 'none',
+    modified: false,
+  }
+}
+
+/** 保存弹窗预填表单（供 PropertyPanel 与详情弹窗复用） */
+export function prepareSaveForm(canonical: CanonicalRoundFunction, defaultName: string) {
+  const branchNum = inferBranchNum(canonical.nodes)
+  const bitwidth = inferBitwidth(canonical.nodes, 8)
+  return {
+    name: defaultName,
+    branchNum,
+    bitwidth,
+    tags: defaultTagsFor(branchNum, bitwidth, canonical.nodes),
+  }
 }

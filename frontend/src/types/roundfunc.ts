@@ -34,3 +34,14 @@ export interface RoundFunctionEntry {
   createdAt?: string
   updatedAt?: string
 }
+
+/** 结果里携带的轮函数上下文 */
+export interface RoundFunctionResultContext {
+  entryId?: string
+  name: string
+  branchNum: number
+  bitwidth: number
+  tags: string[]
+  source: 'preset' | 'custom' | 'migrated' | 'none'
+  modified: boolean
+}
