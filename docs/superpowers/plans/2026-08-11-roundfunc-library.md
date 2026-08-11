@@ -1075,6 +1075,13 @@ describe('convertLegacySnapshotToEntry', () => {
           data: { name: 'XOR', bitwidth: 8 },
           size: { width: 100, height: 60 },
         },
+        {
+          id: 'n2',
+          type: 'plain-var',
+          position: { x: 200, y: 20 },
+          data: { name: 'Y', bitwidth: 8, mode: 'input' },
+          size: { width: 60, height: 26 },
+        },
       ],
       edges: [
         { id: 'e1', source: { cell: 'n1', port: 'out' }, target: 'n2', data: {}, zIndex: 1 },
@@ -1087,9 +1094,10 @@ describe('convertLegacySnapshotToEntry', () => {
     expect(entry!.source).toBe('migrated')
     expect(entry!.graph.nodes[0].x).toBe(10)
     expect(entry!.graph.nodes[0].props.bitwidth).toBe(8)
-    // 端口缺失的边回退到默认端口
+    // 边两端节点都存在，且 target 是字符串 id（无 port）→ 回退默认端口
     expect(entry!.graph.edges[0].sourcePort).toBe('out')
     expect(entry!.graph.edges[0].targetPort).toBe('in')
+    expect(entry!.graph.edges[0].target).toBe('n2')
   })
 
   it('returns null when snapshot has no nodes', () => {
