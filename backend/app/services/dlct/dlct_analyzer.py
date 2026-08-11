@@ -16,6 +16,8 @@ from .base_dlct_computer import DLCTResult
 from .walsh_dlct_computer import WalshDLCTComputer
 from .structural_dlct_computer import StructuralDLCTComputer
 from .milp_dlct_computer import MILPDLCTComputer
+from .arx_dlct_computer import ARXDLCTComputer
+from .input_normalizer import normalize_structured_config, NormalizedDLCTInput
 
 
 class DLCTAnalyzer:
@@ -55,7 +57,8 @@ class DLCTAnalyzer:
         self.computer_classes = {
             'walsh': WalshDLCTComputer,
             'structural': StructuralDLCTComputer,
-            'milp': MILPDLCTComputer
+            'milp': MILPDLCTComputer,
+            'arx': ARXDLCTComputer
         }
 
         logger.info("Initialized DLCTAnalyzer with auto-selection enabled")
@@ -112,10 +115,22 @@ class DLCTAnalyzer:
         round_function = kwargs.get('round_function') or payload.get('roundFunction', {})
         algorithm_info = kwargs.get('algorithm_info') or payload.get('basicParams', {})
 
+        # Normalize input: structuredConfig takes precedence over graph
+        normalized: Optional[NormalizedDLCTInput] = None
+        structured_config = kwargs.get('structured_config') or payload.get('structuredConfig')
+        if structured_config is not None:
+            normalized = normalize_structured_config(structured_config, algorithm_info)
+            logger.info(f"Using structured input: structure={normalized.structure}")
+
         # Determine method if auto
         selected_method = method
         if method == 'auto':
-            selected_method = self._select_method(round_function, algorithm_info)
+            if normalized is not None:
+                selected_method = self._select_method_from_structured(
+                    structured_config, algorithm_info
+                )
+            else:
+                selected_method = self._select_method(round_function, algorithm_info)
             logger.info(f"Auto-selected method: {selected_method}")
 
         # Instantiate the appropriate computer
@@ -124,12 +139,41 @@ class DLCTAnalyzer:
 
         logger.info(f"Starting DLCT analysis with {selected_method} method")
 
+        # Build compute kwargs from normalized input
+        compute_kwargs = dict(kwargs)
+
+        # 阈值/上限参数别名映射（router 用 bias_threshold/max_results）
+        if 'bias_threshold' in compute_kwargs and 'threshold' not in compute_kwargs:
+            compute_kwargs['threshold'] = compute_kwargs.pop('bias_threshold')
+        if 'max_results' in compute_kwargs and 'max_pairs' not in compute_kwargs:
+            compute_kwargs['max_pairs'] = compute_kwargs.pop('max_results')
+
+        if normalized is not None:
+            if normalized.sbox_layer is not None:
+                compute_kwargs['sbox_layer'] = normalized.sbox_layer
+                # Walsh computer expects sbox_table/input_size/output_size
+                if normalized.structure == 'sbox' and len(normalized.sbox_layer) == 1:
+                    sb = next(iter(normalized.sbox_layer.values()))
+                    compute_kwargs['sbox_table'] = sb['table']
+                    compute_kwargs['input_size'] = sb['input_size']
+                    compute_kwargs['output_size'] = sb['output_size']
+            if normalized.linear_layer is not None:
+                compute_kwargs['linear_layer'] = normalized.linear_layer
+            if normalized.arx is not None:
+                compute_kwargs['arx'] = normalized.arx
+
         # Execute computation
         try:
             result = computer.compute(
                 round_function=round_function,
                 algorithm_info=algorithm_info,
-                **kwargs
+                **compute_kwargs
+            )
+            # Attach structure/method selection info to result metadata
+            result.metadata['structure'] = normalized.structure if normalized else None
+            result.metadata['recommended_method'] = selected_method
+            result.metadata['reasoning'] = self._build_reasoning(
+                normalized, structured_config, round_function, selected_method
             )
             logger.info(
                 f"DLCT analysis completed: success={result.success}, "
@@ -145,6 +189,48 @@ class DLCTAnalyzer:
                 error_message=f"{selected_method} computation failed: {str(e)}",
                 metadata={'method': selected_method}
             )
+
+    def _select_method_from_structured(
+        self,
+        structured_config: Dict,
+        algorithm_info: Dict
+    ) -> str:
+        """按结构化配置的结构类型选择方法。"""
+        structure = structured_config.get('structure', 'spn')
+        if structure == 'sbox':
+            return 'walsh'
+        if structure == 'spn':
+            return 'structural'
+        if structure == 'arx':
+            return 'arx'
+        if structure == 'feistel':
+            return 'structural'
+        # 默认
+        return 'milp'
+
+    def _build_reasoning(
+        self,
+        normalized: Optional[NormalizedDLCTInput],
+        structured_config: Optional[Dict],
+        round_function: Dict,
+        selected_method: str
+    ) -> str:
+        """构造人类可读的方法选择理由（教学展示用）。"""
+        if normalized is not None:
+            structure = normalized.structure
+            if structure == 'sbox':
+                n = len(normalized.sbox_layer) if normalized.sbox_layer else 0
+                return f"单个 {n} 个 S盒，规模小，可用 Walsh 变换精确计算完整 DLCT 表"
+            if structure == 'spn':
+                n = len(normalized.sbox_layer) if normalized.sbox_layer else 0
+                return f"检测到 {n} 个并行 S盒 + 线性扩散层，适用结构分解法（线性层转置传播掩码 + 乘积组合）"
+            if structure == 'arx':
+                return "ARX 结构（模加/旋转/XOR），无 S盒，适用分区技术或蒙特卡洛实验估计"
+            return f"结构类型 {structure} 推荐方法 {selected_method}"
+        # 图形输入路径：基于 S盒 检测
+        if self._is_spn_structure(round_function):
+            return "检测到 S盒节点，适用结构分解法"
+        return f"按规模与结构推荐方法 {selected_method}"
 
     def _select_method(
         self,
