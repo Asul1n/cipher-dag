@@ -1,6 +1,11 @@
 // frontend/src/stores/useResultsStore.ts
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import { useRoundFunctionStore } from './useRoundFunctionStore'
+import { useRoundFunctionGraph } from '@/composables/useRoundFunctionGraph'
+import { useProjectStore } from './useProjectStore'
+import { buildResultContext } from '@/utils/roundfuncGraph'
+import type { RoundFunctionResultContext } from '@/types/roundfunc'
 
 export interface AnalysisResult {
   task_id: string
@@ -8,6 +13,7 @@ export interface AnalysisResult {
   domain: 'differential' | 'linear'
   task_type: 'diff_auto_search' | 'linear_auto_search'
   execution_time: number
+  roundFunction?: RoundFunctionResultContext   // 新增：轮函数上下文
 
   data: {
     solve_status: 'sat' | 'unsat' | 'timeout'
@@ -75,9 +81,25 @@ export const useResultsStore = defineStore('results', () => {
 
   // Actions
   const setCurrentResult = (result: AnalysisResult) => {
-    currentResult.value = result
+    // 挂载轮函数上下文（唯一挂载点）
+    const roundStore = useRoundFunctionStore()
+    const projectStore = useProjectStore()
+    const { exportCurrentToRoundFunction } = useRoundFunctionGraph()
+    let context: RoundFunctionResultContext | undefined
+    try {
+      context = buildResultContext(
+        roundStore.activeEntry,
+        exportCurrentToRoundFunction(),
+        projectStore.exportConfig.algorithmName,
+      )
+    } catch (e) {
+      // 画布未就绪等异常：保守置未入库上下文，不阻断结果展示
+      console.warn('构建轮函数上下文失败', e)
+      context = { name: projectStore.exportConfig.algorithmName || '未命名', branchNum: 0, bitwidth: 0, tags: [], source: 'none', modified: false }
+    }
+    currentResult.value = context ? { ...result, roundFunction: context } : result
 
-    // Add to history
+    // Add to history（historyItem 用 currentResult.value）
     const historyItem: ResultsHistory = {
       id: generateId(),
       timestamp: new Date(),
@@ -86,7 +108,7 @@ export const useResultsStore = defineStore('results', () => {
       status: result.data?.solve_status || 'unknown',
       paths_count: result.data?.solutions?.length || 0,
       execution_time: result.execution_time,
-      data: result
+      data: currentResult.value
     }
 
     historyResults.value.unshift(historyItem)
