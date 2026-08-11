@@ -142,11 +142,29 @@ from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
 
+class RoundFunctionNode(BaseModel):
+    """规范图节点"""
+    id: str = Field(..., description="节点 ID")
+    name: str = Field(default="", description="显示名")
+    type: str = Field(..., description="节点类型")
+    x: float = Field(default=0, description="横坐标")
+    y: float = Field(default=0, description="纵坐标")
+    props: Dict[str, Any] = Field(default_factory=dict, description="业务数据")
+
+
+class RoundFunctionEdge(BaseModel):
+    """规范图边"""
+    source: str = Field(..., description="源节点 ID")
+    sourcePort: str = Field(default="out", description="源端口")
+    target: str = Field(..., description="目标节点 ID")
+    targetPort: str = Field(default="in", description="目标端口")
+
+
 class RoundFunctionGraph(BaseModel):
     """规范轮函数图格式"""
     version: int = Field(default=1, description="格式版本")
-    nodes: List[Dict[str, Any]] = Field(default_factory=list, description="节点列表")
-    edges: List[Dict[str, Any]] = Field(default_factory=list, description="边列表")
+    nodes: List[RoundFunctionNode] = Field(default_factory=list, description="节点列表")
+    edges: List[RoundFunctionEdge] = Field(default_factory=list, description="边列表")
 
     @field_validator("version")
     @classmethod
