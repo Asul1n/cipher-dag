@@ -42,6 +42,14 @@
             * Warning: Changing mode will detach existing connections.
           </div>
         </el-form-item>
+
+        <!-- S-box 节点属性编辑器 -->
+        <template v-if="selectedNode.type === 'sbox'">
+          <SBoxPropertyEditor
+            :node-data="formData"
+            @update="handleSBoxUpdate"
+          />
+        </template>
       </el-form>
     </div>
 
@@ -95,8 +103,10 @@
 import { computed, watch, ref, nextTick } from 'vue'
 import { useNodeStore } from '@/stores/useNodeStore'
 import { useX6Graph } from '@/hooks/useX6Graph'
-import { useSnapshotActions } from '@/composables/useSnapshotActions' 
+import { useSnapshotActions } from '@/composables/useSnapshotActions'
 import { Camera, Plus, Edit, Delete } from '@element-plus/icons-vue'
+import SBoxPropertyEditor from '@/components/sbox/SBoxPropertyEditor.vue'
+import type { SBoxConfig } from '@/types/sbox'
 
 const nodeStore = useNodeStore()
 
@@ -207,6 +217,35 @@ watch(
   },
   { deep: true }
 )
+
+/**
+ * 处理 S-box 配置更新
+ *
+ * @param config - S-box 配置对象
+ */
+function handleSBoxUpdate(config: SBoxConfig) {
+  if (!selectedNode.value || !graph.value) return
+
+  const x6Node = graph.value.getCellById(selectedNode.value.id)
+  if (x6Node) {
+    // 同步配置到 X6 节点
+    x6Node.setData({
+      ...x6Node.getData(),
+      ...config
+    })
+
+    // 同步到本地 formData
+    formData.value = {
+      ...formData.value,
+      ...config
+    }
+
+    // 同步到 Pinia Store
+    nodeStore.updateNodeData(selectedNode.value.id, {
+      ...config
+    })
+  }
+}
 
 </script>
 
