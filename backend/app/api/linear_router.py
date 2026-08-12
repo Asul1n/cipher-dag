@@ -6,7 +6,7 @@ import asyncio
 from loguru import logger
 from fastapi import APIRouter, HTTPException, Body
 from services.analyzer.stp_linear_analyzer import StpLinearAnalyzer
-from services.solvers.stp_solver import STPSolver
+from services.solvers.stp_solver import STPSolver, STPTimeoutError
 from schemas.analysis_schema import (
     UniversalAnalysisResponse,
     TaskStatus,
@@ -79,19 +79,44 @@ async def analyze_linear(payload: dict = Body(...)):
         round_num = int(basic_params.get('roundNum', 1))
         branch_num = int(basic_params.get('branchNum', 4))
 
-        solver = STPSolver()
         params = solver_config if solver_config else {}
+        solver_timeout = int(params.get('timeout', 120))
+        solver = STPSolver(timeout=solver_timeout)
         config = SearchConfig(mode=SearchMode(mapped_mode), params=params)
 
-        solutions = await asyncio.to_thread(
-            solver.solve,
-            cvc_code,
-            config,
-            algorithm_name=algorithm_name,
-            branch_num=branch_num,
-            round_num=round_num,
-            analysis_type="linear"  # 线性分析
-        )
+        try:
+            solutions = await asyncio.to_thread(
+                solver.solve,
+                cvc_code,
+                config,
+                algorithm_name=algorithm_name,
+                branch_num=branch_num,
+                round_num=round_num,
+                analysis_type="linear"  # 线性分析
+            )
+        except STPTimeoutError as e:
+            # 明确返回超时状态
+            return UniversalAnalysisResponse(
+                task_id=str(uuid.uuid4()),
+                status=TaskStatus.SUCCESS,
+                domain=AnalysisDomain.LINEAR,
+                task_type=AnalysisTaskType.LINEAR_AUTO_SEARCH,
+                execution_time=round(time.time() - start_time, 2),
+                data={
+                    "solve_status": SolveStatus.TIMEOUT,
+                    "solutions": e.partial_results or [],
+                    "cvc_code": cvc_code,
+                    "file_path": base_result.get("file_path"),
+                    "weight_count": len(base_result.get("weights", [])),
+                    "engine": "stp",
+                    "analysis_type": "linear",
+                    "timeout": True,
+                },
+                message=(
+                    f"STP 求解超时（>{solver_timeout}s）"
+                    f"，已找到 {len(e.partial_results)} 条路径"
+                )
+            )
 
         # 6. 构建响应
         solve_status = SolveStatus.SAT if solutions else SolveStatus.UNSAT

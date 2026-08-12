@@ -13,7 +13,7 @@ from loguru import logger
 from fastapi import APIRouter, HTTPException, Body
 from services.analyzers.stp_impossible_analyzer import StpImpossibleAnalyzer
 from services.analyzers.stp_zero_correlation_analyzer import StpZeroCorrelationAnalyzer
-from services.solvers.stp_solver import STPSolver
+from services.solvers.stp_solver import STPSolver, STPTimeoutError
 from schemas.analysis_schema import (
     UniversalAnalysisResponse,
     TaskStatus,
@@ -76,18 +76,42 @@ async def analyze_impossible_differential(payload: dict = Body(...)):
         round_num = int(basic_params.get('roundNum', 1))
         branch_num = int(basic_params.get('branchNum', 4))
 
-        solver = STPSolver()
+        solver_timeout = int(payload.get('solverConfig', {}).get('timeout', 120))
+        solver = STPSolver(timeout=solver_timeout)
         config = SearchConfig(mode=SearchMode.SINGLE, params={})
 
-        solutions = await asyncio.to_thread(
-            solver.solve,
-            cvc_code,
-            config,
-            algorithm_name=algorithm_name,
-            branch_num=branch_num,
-            round_num=round_num,
-            analysis_type="differential"  # 不可能差分分析
-        )
+        try:
+            solutions = await asyncio.to_thread(
+                solver.solve,
+                cvc_code,
+                config,
+                algorithm_name=algorithm_name,
+                branch_num=branch_num,
+                round_num=round_num,
+                analysis_type="differential"  # 不可能差分分析
+            )
+        except STPTimeoutError:
+            # 超时无法判定不可能差分，返回明确的超时状态
+            return UniversalAnalysisResponse(
+                task_id=str(uuid.uuid4()),
+                status=TaskStatus.SUCCESS,
+                domain=AnalysisDomain.DIFFERENTIAL,
+                task_type=AnalysisTaskType.DIFF_IMPOSSIBLE,
+                execution_time=round(time.time() - start_time, 2),
+                data={
+                    "solve_status": SolveStatus.TIMEOUT,
+                    "is_impossible": False,
+                    "input_diff": base_result.get("input_diff"),
+                    "output_diff": base_result.get("output_diff"),
+                    "solutions": [],
+                    "cvc_code": cvc_code,
+                    "file_path": base_result.get("file_path"),
+                    "engine": "stp",
+                    "analysis_type": "impossible_differential",
+                    "timeout": True,
+                },
+                message=f"STP 求解超时（>{solver_timeout}s），无法判定该差分组合是否为不可能差分"
+            )
 
         # 4. 构建响应
         # SAT = 存在路径 = 不是不可能差分
@@ -181,18 +205,43 @@ async def analyze_zero_correlation(payload: dict = Body(...)):
         round_num = int(basic_params.get('roundNum', 1))
         branch_num = int(basic_params.get('branchNum', 4))
 
-        solver = STPSolver()
+        solver_timeout = int(payload.get('solverConfig', {}).get('timeout', 120))
+        solver = STPSolver(timeout=solver_timeout)
         config = SearchConfig(mode=SearchMode.SINGLE, params={})
 
-        solutions = await asyncio.to_thread(
-            solver.solve,
-            cvc_code,
-            config,
-            algorithm_name=algorithm_name,
-            branch_num=branch_num,
-            round_num=round_num,
-            analysis_type="linear"  # 零相关分析（线性）
-        )
+        try:
+            solutions = await asyncio.to_thread(
+                solver.solve,
+                cvc_code,
+                config,
+                algorithm_name=algorithm_name,
+                branch_num=branch_num,
+                round_num=round_num,
+                analysis_type="linear"  # 零相关分析（线性）
+            )
+        except STPTimeoutError:
+            # 超时无法判定零相关，返回明确的超时状态
+            return UniversalAnalysisResponse(
+                task_id=str(uuid.uuid4()),
+                status=TaskStatus.SUCCESS,
+                domain=AnalysisDomain.LINEAR,
+                task_type=AnalysisTaskType.LINEAR_ZERO_CORRELATION,
+                execution_time=round(time.time() - start_time, 2),
+                data={
+                    "solve_status": SolveStatus.TIMEOUT,
+                    "is_zero_correlation": False,
+                    "input_mask": analyzer.input_mask,
+                    "output_mask": analyzer.output_mask,
+                    "solutions": [],
+                    "cvc_code": cvc_code,
+                    "weights": base_result.get("weights", []),
+                    "file_path": base_result.get("file_path"),
+                    "engine": "stp",
+                    "analysis_type": "zero_correlation_linear",
+                    "timeout": True,
+                },
+                message=f"STP 求解超时（>{solver_timeout}s），无法判定该线性掩码组合是否为零相关"
+            )
 
         # 4. 构建响应
         solve_status = SolveStatus.SAT if solutions else SolveStatus.UNSAT

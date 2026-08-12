@@ -13,6 +13,19 @@ from schemas.analysis_schema import SearchConfig, SearchMode
 # 导入提取器
 from services.exporters.extractor import parse_stp_counterexample, extract_total_weight, log_differential_trail, log_linear_trail, parse_weight_value
 
+
+class STPTimeoutError(Exception):
+    """STP 求解超时异常。
+
+    当 STP 进程超过配置的超时时间仍无结果时抛出，携带已收集的部分结果
+    （如 all-sat 枚举超时前找到的路径），供上层返回明确的超时状态。
+    """
+
+    def __init__(self, message: str = "STP 求解超时", partial_results: Optional[List] = None):
+        super().__init__(message)
+        self.partial_results = partial_results or []
+
+
 class STPSolver:
     def __init__(self, binary_path: str = "stp", timeout: int = 120, save_results: bool = True):
         self.binary_path = binary_path
@@ -132,7 +145,7 @@ class STPSolver:
 
         except subprocess.TimeoutExpired:
             logger.error(f"STP 超时 (>{self.timeout}s)")
-            return "TIMEOUT", None
+            raise STPTimeoutError(f"STP 求解超时 (>{self.timeout}s)")
 
         except FileNotFoundError:
             logger.error(f"STP 二进制未找到: {self.binary_path}")
@@ -163,8 +176,14 @@ class STPSolver:
         input_vars = self._extract_input_vars(cvc)
 
         for i in range(limit):
-            status, model = self._call_stp(current_cvc)
-            
+            try:
+                status, model = self._call_stp(current_cvc)
+            except STPTimeoutError as e:
+                # 保留已收集的部分路径，抛给上层返回明确的超时状态
+                e.partial_results = results
+                logger.warning(f"All-SAT 第 {i} 次超时，已收集 {len(results)} 条路径")
+                raise
+
             if status != "SAT":
                 logger.info(f"All-SAT 结束于第 {i} 次: {status}")
                 break
@@ -197,14 +216,11 @@ class STPSolver:
             
             trial_cvc = self._insert_before_query(cvc, extra)
             status, model = self._call_stp(trial_cvc)
-            
+
             if status == "SAT":
                 logger.info(f"最优权重找到: w={w}")
                 return [model]
-            
-            if status == "TIMEOUT":
-                logger.warning(f"权重 w={w} 时 STP 超时")
-                return []
+            # status == "TIMEOUT" 时 _call_stp 已抛 STPTimeoutError，直接向上传播
 
         logger.info(f"最优搜索未找到解 (0..{max_w})")
         return []

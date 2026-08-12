@@ -6,7 +6,7 @@ from loguru import logger
 from fastapi import APIRouter, HTTPException, Depends, Body
 from services.analyzers.stp_diff_analyzer import StpDiffAnalyzer
 from services.analyzers.unified_diff_analyzer import UnifiedDiffAnalyzer
-from services.solvers.stp_solver import STPSolver
+from services.solvers.stp_solver import STPSolver, STPTimeoutError
 from schemas.algrithm_model import CipherRequest
 from schemas.analysis_schema import AnalysisResponse, SearchConfig, SearchMode, UniversalAnalysisResponse, TaskStatus, AnalysisTaskType, AnalysisDomain, SolveStatus
 from typing import Optional, List, Dict, Any
@@ -112,17 +112,41 @@ async def analyze_differential(payload: dict = Body(...)):
             round_num = int(basic_params.get('roundNum', 1))
             branch_num = int(basic_params.get('branchNum', 4))
 
-            solver = STPSolver()
+            solver_timeout = int(params.get('timeout', 120))
+            solver = STPSolver(timeout=solver_timeout)
             config = SearchConfig(mode=SearchMode(mapped_mode), params=params)
 
-            solutions = await asyncio.to_thread(
-                solver.solve,
-                cvc_code,
-                config,
-                algorithm_name=algorithm_name,
-                branch_num=branch_num,
-                round_num=round_num
-            )
+            try:
+                solutions = await asyncio.to_thread(
+                    solver.solve,
+                    cvc_code,
+                    config,
+                    algorithm_name=algorithm_name,
+                    branch_num=branch_num,
+                    round_num=round_num
+                )
+            except STPTimeoutError as e:
+                # 明确返回超时状态，而非把超时当作解集/无解处理
+                return UniversalAnalysisResponse(
+                    task_id=str(uuid.uuid4()),
+                    status=TaskStatus.SUCCESS,
+                    domain=AnalysisDomain.DIFFERENTIAL,
+                    task_type=AnalysisTaskType.DIFF_AUTO_SEARCH,
+                    execution_time=round(time.time() - start_time, 2),
+                    data={
+                        "solve_status": SolveStatus.TIMEOUT,
+                        "solutions": e.partial_results or [],
+                        "cvc_code": cvc_code,
+                        "file_path": base_result.get("file_path"),
+                        "weight_count": len(base_result.get("weights", [])),
+                        "engine": "stp",
+                        "timeout": True,
+                    },
+                    message=(
+                        f"STP 求解超时（>{solver_timeout}s）"
+                        f"，已找到 {len(e.partial_results)} 条路径"
+                    )
+                )
 
             solve_status = SolveStatus.SAT if solutions else SolveStatus.UNSAT
             execution_time = time.time() - start_time
