@@ -2,6 +2,7 @@
 import subprocess
 import os
 import re
+import time
 import tempfile
 import json
 from pathlib import Path
@@ -29,8 +30,11 @@ class STPTimeoutError(Exception):
 class STPSolver:
     def __init__(self, binary_path: str = "stp", timeout: int = 120, save_results: bool = True):
         self.binary_path = binary_path
+        # timeout 现在是「整体求解预算」（total deadline），不是单次 STP 调用超时。
+        # 无论 all-sat 迭代多少次、optimal 试多少权重，总时长都被它约束。
         self.timeout = timeout
         self.save_results = save_results
+        self._deadline: Optional[float] = None
 
         # 结果保存目录
         self.results_dir = Path(__file__).parent.parent.parent / "generated_cvc"
@@ -70,6 +74,22 @@ class STPSolver:
         mode = getattr(config, 'mode', None)
         params = getattr(config, 'params', {}) or {}
 
+        # 设置整体求解预算：整个 solve() 从此刻起不超过 self.timeout 秒
+        self._deadline = time.monotonic() + self.timeout
+
+        try:
+            return self._solve_internal(base_cvc, config, mode, params,
+                                        algorithm_name, branch_num, round_num, analysis_type)
+        finally:
+            self._deadline = None
+
+    def _remaining_time(self) -> float:
+        """当前求解剩余时间（秒）。无 deadline 时返回配置超时。"""
+        if self._deadline is None:
+            return float(self.timeout)
+        return self._deadline - time.monotonic()
+
+    def _solve_internal(self, base_cvc: str, config: SearchConfig, mode, params, algorithm_name, branch_num, round_num, analysis_type):
         if mode == SearchMode.SINGLE:
             logger.info("STP 模式: 单路径验证")
             status, model = self._call_stp(base_cvc)
@@ -121,11 +141,15 @@ class STPSolver:
                 tmp.write(cvc_content)
                 tmp_path = tmp.name
 
+            # 单次 STP 调用使用整体预算的剩余时间，保证总时长不超过 self.timeout
+            remaining = self._remaining_time()
+            if remaining <= 0:
+                raise STPTimeoutError(f"STP 求解总超时 (>{self.timeout}s)")
             process = subprocess.run(
                 [self.binary_path, tmp_path],
                 capture_output=True,
                 text=True,
-                timeout=self.timeout
+                timeout=max(1, remaining)
             )
 
             stdout = process.stdout

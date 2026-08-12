@@ -61,3 +61,28 @@ class TestSTPTimeout:
 
         # 超时前已收集 2 条路径
         assert len(exc_info.value.partial_results) == 2
+
+
+class TestTotalDeadline:
+    """整体求解预算：多次 STP 调用的总时长被 self.timeout 约束。"""
+
+    def test_all_sat_stops_within_total_deadline(self):
+        import time as time_mod
+        solver = STPSolver(timeout=0.5)
+        config = SearchConfig(mode=SearchMode.ALL_SAT, params={"limit": 100})
+
+        def slow_subprocess(*args, **kwargs):
+            time_mod.sleep(0.4)  # 每次 400ms，第 3 次调用时总预算已耗尽
+            class P:
+                stdout = "Invalid.\nASSERT(input1_r1 := 0bin0001);\n"
+                stderr = ""
+            return P()
+
+        start = time_mod.monotonic()
+        with patch("subprocess.run", side_effect=slow_subprocess):
+            with pytest.raises(STPTimeoutError):
+                solver.solve(CVC_SAMPLE, config, algorithm_name="T", branch_num=2, round_num=1)
+        elapsed = time_mod.monotonic() - start
+
+        # 总时长应接近并受 0.5s 预算约束（允许 subprocess 的 1s 下限带来少量溢出）
+        assert elapsed < 2.0, f"总时长 {elapsed:.2f}s 远超预算"
