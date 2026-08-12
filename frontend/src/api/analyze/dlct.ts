@@ -10,7 +10,8 @@ const apiClient = axios.create({
  */
 function apiTimeoutMs(solverConfig?: { timeout?: number }): number {
   const timeoutSec = solverConfig?.timeout || 120
-  return timeoutSec * 1000
+  // 加 60s 缓冲：确保后端在求解超时后返回的响应先到达，避免 axios 与后端求解竞争
+  return (timeoutSec + 60) * 1000
 }
 
 /**
