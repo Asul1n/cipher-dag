@@ -60,6 +60,43 @@ export const useNodeStore = defineStore('nodeStore', {
 
         setSelected(id: string | null) {
             this.selectedNodeId = id
+        },
+
+        /**
+         * 判断名称是否已被其他节点占用
+         * @param name 待检查的名称
+         * @param excludeId 排除的节点 id（当前正在改名的节点）
+         */
+        isNameTaken(name: string, excludeId?: string | null): boolean {
+            return this.nodes.some(
+                n => n.id !== excludeId && n.data?.name === name
+            )
+        },
+
+        /**
+         * 生成不重复的名称（保证组件不重名）
+         * - 末尾是数字时递增：X1 -> X2，sbox_1 -> sbox_2
+         * - 否则追加 _2：foo -> foo_2
+         * @param desiredName 期望名称
+         * @param excludeId 排除的节点 id（可选）
+         */
+        ensureUniqueName(desiredName: string, excludeId?: string | null): string {
+            if (!this.isNameTaken(desiredName, excludeId)) return desiredName
+
+            // 尝试递增末尾数字：X1 -> X2, sbox_1 -> sbox_2
+            const m = desiredName.match(/^(.*?)(\d+)$/)
+            if (m) {
+                const base = m[1]
+                const num = parseInt(m[2], 10)
+                let i = num + 1
+                while (this.isNameTaken(`${base}${i}`, excludeId)) i++
+                return `${base}${i}`
+            }
+
+            // 否则追加 _2：foo -> foo_2
+            let i = 2
+            while (this.isNameTaken(`${desiredName}_${i}`, excludeId)) i++
+            return `${desiredName}_${i}`
         }
     }
 })

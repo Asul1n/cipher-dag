@@ -105,6 +105,10 @@ export function useCanvasInteraction(graph: ShallowRef<Graph | undefined>) {
     if (defaultData && typeof defaultData.bitwidth !== 'undefined') {
       defaultData.bitwidth = projectStore.setBranchBitwidth
     }
+    // 保证组件不重名：若默认名已被占用，自动生成唯一名
+    if (defaultData && defaultData.name) {
+      defaultData.name = nodeStore.ensureUniqueName(defaultData.name)
+    }
     const x6Node = instance.addNode({
       id: newId,
       shape: shape,

@@ -10,7 +10,7 @@
 
       <el-form label-position="top" size="small" class="custom-form">
         <el-form-item label="Element Identity" v-if="formData.props">
-          <el-input v-model="formData.name" />
+          <el-input v-model="nameModel" />
         </el-form-item>
 
         <el-form-item label="Bus Bitwidth" v-if="formData.props">
@@ -257,6 +257,25 @@ const selectedNode = computed(() => nodeStore.selectedNode)
 // --- 1. 定义“中间人”局部状态 ---
 const formData = ref<any>({})
 let isInitializing = false    // 标记位：防止在数据初始化时触发不必要的同步
+
+/**
+ * 组件名称模型：保证组件不重名。
+ * 输入重名时拦截并提示，不写入 formData，保持原名称。
+ */
+const nameModel = computed({
+  get: () => formData.value?.name ?? '',
+  set: (val: string) => {
+    if (!formData.value) return
+    const current = formData.value.name ?? ''
+    const trimmed = val.trim()
+    if (trimmed === current) return
+    if (nodeStore.isNameTaken(trimmed, selectedNode.value?.id)) {
+      ElMessage.warning(`名称 "${trimmed}" 已被其他组件占用，请更换`)
+      return
+    }
+    formData.value.name = trimmed
+  }
+})
 
 /**
  * 动态更新端口逻辑
