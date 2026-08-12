@@ -1,10 +1,10 @@
-<!-- frontend/src/views/BasicParamsForm.vue -->
+frontend/src/views/BasicParamsForm.vue
 <template>
   <ConfigPageLayout title="算法基本参数" subtitle="定义分组结构、轮数与算法标识。">
     <template #content>
       <ConfigCard title="算法标识" cardId="algorithm-identity" :index="1">
-        <el-form label-position="top" class="config-form">
-          <el-form-item label="算法名称">
+        <el-form ref="formRef" :model="local" :rules="rules" label-position="top" class="config-form">
+          <el-form-item label="算法名称" prop="algorithmName">
             <el-input
               v-model="local.algorithmName"
               placeholder="例如: ChaCha, AES, LEA, Speck"
