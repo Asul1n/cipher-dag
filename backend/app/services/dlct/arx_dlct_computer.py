@@ -18,6 +18,7 @@ import numpy as np
 from .base_dlct_computer import BaseDLCTComputer, DLCTResult
 from .exceptions import DLCTValidationError
 from .utils.modadd_dlct import apply_arx_ops, _parity
+from .input_normalizer import graph_to_arx_ops
 
 # 精确枚举的总输入位宽上限（2^(2*EXACT_BITWIDTH) 状态）
 EXACT_MAX_INPUT_BITS = 16
@@ -53,11 +54,13 @@ class ARXDLCTComputer(BaseDLCTComputer):
         try:
             arx = kwargs.get('arx')
             if arx is None:
-                # P0 仅支持结构化输入
-                return DLCTResult(
-                    success=False,
-                    error_message="ARX 分析需要结构化 arx 输入（arx 配置块），请使用结构化参数输入",
-                )
+                # 尝试从图解析（modadd/rotate/xor 图）
+                arx = graph_to_arx_ops(round_function or {}, self.block_size)
+                if arx is None or not arx.get('ops'):
+                    return DLCTResult(
+                        success=False,
+                        error_message="ARX 分析需要结构化 arx 配置，或包含 modadd/rotate/xor 节点的 ARX 图",
+                    )
 
             bitwidth = arx.get('bitwidth', 32)
             inputs = arx.get('inputs', [])

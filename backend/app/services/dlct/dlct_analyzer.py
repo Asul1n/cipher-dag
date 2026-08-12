@@ -227,9 +227,11 @@ class DLCTAnalyzer:
             if structure == 'arx':
                 return "ARX 结构（模加/旋转/XOR），无 S盒，适用分区技术或蒙特卡洛实验估计"
             return f"结构类型 {structure} 推荐方法 {selected_method}"
-        # 图形输入路径：基于 S盒 检测
+        # 图形输入路径：基于节点类型检测
         if self._is_spn_structure(round_function):
             return "检测到 S盒节点，适用结构分解法"
+        if self._is_arx_structure(round_function):
+            return "检测到 modadd 等 ARX 操作（无 S盒），适用蒙特卡洛实验估计"
         return f"按规模与结构推荐方法 {selected_method}"
 
     def _select_method(
@@ -271,12 +273,22 @@ class DLCTAnalyzer:
             logger.info("Selected 'structural' method: SPN structure detected")
             return 'structural'
 
-        # Strategy 3: Large-scale or multi-round → MILP
+        # Strategy 3: ARX structure (modadd 图) → ARX 实验估计
+        if self._is_arx_structure(round_function):
+            logger.info("Selected 'arx' method: ARX structure detected")
+            return 'arx'
+
+        # Strategy 4: Large-scale or multi-round → MILP
         logger.info(
             f"Selected 'milp' method: large block size ({block_size}) "
             "or non-SPN structure"
         )
         return 'milp'
+
+    def _is_arx_structure(self, round_function: Dict[str, Any]) -> bool:
+        """检查轮函数图是否含 ARX 结构（modadd 节点）。"""
+        nodes = round_function.get('nodes', [])
+        return any(str(node.get('type', '')).lower() == 'modadd' for node in nodes)
 
     def _is_spn_structure(self, round_function: Dict[str, Any]) -> bool:
         """Check if the round function contains SPN (Substitution-Permutation Network) structure.

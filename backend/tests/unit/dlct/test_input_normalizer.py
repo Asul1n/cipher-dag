@@ -312,3 +312,112 @@ class TestChaChaQRReference:
         assert out['b'] == b4
         assert out['c'] == c2
         assert out['d'] == d4
+
+from backend.app.services.dlct.input_normalizer import graph_to_arx_ops
+
+
+def ops_to_graph(inputs, ops, outputs):
+    """从 inputs + ops + 输出名构建一个 ARX 图。"""
+    nodes = []
+    edges = []
+    name_to_id = {}
+    for name in inputs:
+        nid = f"in_{name}"
+        name_to_id[name] = nid
+        nodes.append({"id": nid, "type": "plain-var",
+                      "data": {"name": name, "mode": "input", "bitwidth": 32}})
+    for i, op in enumerate(ops):
+        nid = f"op_{i}"
+        data = {"name": op["output"]}
+        if op["op"] == "rotate":
+            data["offset"] = op.get("shift", 0)
+            data["direction"] = op.get("direction", "left")
+        nodes.append({"id": nid, "type": op["op"], "data": data})
+        name_to_id[op["output"]] = nid
+        for src in (op.get("inputs") or [op.get("input")]):
+            edges.append({"source": name_to_id[src], "target": nid})
+    for name in outputs:
+        nid = f"out_{name}"
+        nodes.append({"id": nid, "type": "plain-var",
+                      "data": {"name": f"{name}_out", "mode": "output"}})
+        edges.append({"source": name_to_id[name], "target": nid})
+    return {"nodes": nodes, "edges": edges}
+
+
+class TestGraphToArx:
+    """测试 ARX 图 → arx 配置解析。"""
+
+    def test_simple_xor_graph(self):
+        g = ops_to_graph(
+            ['x', 'y'],
+            [{'op': 'xor', 'inputs': ['x', 'y'], 'output': 'z'}],
+            ['z'],
+        )
+        arx = graph_to_arx_ops(g, block_size=16)
+        assert arx is not None
+        assert arx['inputs'] == ['x', 'y']
+        assert arx['outputs'] == ['z']
+        assert arx['bitwidth'] == 32
+        assert arx['ops'][0]['op'] == 'xor'
+        assert set(arx['ops'][0]['inputs']) == {'x', 'y'}
+
+    def test_rotate_offset_mapping(self):
+        g = ops_to_graph(
+            ['x'],
+            [{'op': 'rotate', 'input': 'x', 'output': 'y', 'shift': 7, 'direction': 'right'}],
+            ['y'],
+        )
+        arx = graph_to_arx_ops(g, block_size=32)
+        assert arx is not None
+        assert arx['ops'][0] == {
+            'op': 'rotate', 'input': 'x', 'output': 'y',
+            'shift': 7, 'direction': 'right',
+        }
+
+    def test_chacha_qr_graph_matches_reference(self):
+        """图构造的 ChaCha QR 经解析 + apply 与手算一致。"""
+        from backend.app.services.dlct.utils.modadd_dlct import apply_arx_ops
+
+        qr_ops = [
+            {'op': 'modadd', 'inputs': ['a', 'b'], 'output': '_a1'},
+            {'op': 'xor', 'inputs': ['d', '_a1'], 'output': '_d1'},
+            {'op': 'rotate', 'input': '_d1', 'output': '_d2', 'shift': 1, 'direction': 'left'},
+            {'op': 'modadd', 'inputs': ['c', '_d2'], 'output': '_c1'},
+            {'op': 'xor', 'inputs': ['b', '_c1'], 'output': '_b1'},
+            {'op': 'rotate', 'input': '_b1', 'output': '_b2', 'shift': 1, 'direction': 'left'},
+            {'op': 'modadd', 'inputs': ['_a1', '_b2'], 'output': '_a2'},
+            {'op': 'xor', 'inputs': ['_d2', '_a2'], 'output': '_d3'},
+            {'op': 'rotate', 'input': '_d3', 'output': '_d4', 'shift': 1, 'direction': 'left'},
+            {'op': 'modadd', 'inputs': ['_c1', '_d4'], 'output': '_c2'},
+            {'op': 'xor', 'inputs': ['_b2', '_c2'], 'output': '_b3'},
+            {'op': 'rotate', 'input': '_b3', 'output': '_b4', 'shift': 1, 'direction': 'left'},
+        ]
+        g = ops_to_graph(['a', 'b', 'c', 'd'], qr_ops, ['_a2', '_b4', '_c2', '_d4'])
+        arx = graph_to_arx_ops(g, block_size=128)
+        assert arx is not None
+        assert len(arx['ops']) == 12
+        assert arx['outputs'] == ['_a2', '_b4', '_c2', '_d4']
+
+        # 手算对照（与 TestChaChaQRReference 相同的已知输入）
+        out = apply_arx_ops(arx['ops'], {'a': 0x5A, 'b': 0x3C, 'c': 0x1F, 'd': 0xE4}, 8)
+        a, b, c, d = 0x5A, 0x3C, 0x1F, 0xE4
+        a1 = (a + b) & 0xFF
+        d1 = d ^ a1
+        d2 = ((d1 << 1) | (d1 >> 7)) & 0xFF
+        c1 = (c + d2) & 0xFF
+        b1 = b ^ c1
+        b2 = ((b1 << 1) | (b1 >> 7)) & 0xFF
+        a2 = (a1 + b2) & 0xFF
+        d3 = d2 ^ a2
+        d4 = ((d3 << 1) | (d3 >> 7)) & 0xFF
+        c2 = (c1 + d4) & 0xFF
+        b3 = b2 ^ c2
+        b4 = ((b3 << 1) | (b3 >> 7)) & 0xFF
+        assert out['_a2'] == a2
+        assert out['_b4'] == b4
+        assert out['_c2'] == c2
+        assert out['_d4'] == d4
+
+    def test_graph_without_arx_returns_none(self):
+        g = {'nodes': [{'id': 'n1', 'type': 'plain-var', 'data': {'mode': 'input'}}], 'edges': []}
+        assert graph_to_arx_ops(g, block_size=32) is None

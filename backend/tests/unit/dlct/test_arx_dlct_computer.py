@@ -144,3 +144,65 @@ class TestARXMacroCompute:
         assert 'dlct_value' in result.metadata
         assert -0.5 - 1e-9 <= result.metadata['dlct_value'] <= 0.5 + 1e-9
         assert result.metadata['method'] == 'monte_carlo'
+
+
+class TestARXGraphInput:
+    """图输入（roundFunction）下的 ARX DLCT。"""
+
+    def _chacha_qr_graph(self):
+        nodes = []
+        edges = []
+        name_to_id = {}
+        qr_ops = [
+            {'op': 'modadd', 'inputs': ['a', 'b'], 'output': '_a1'},
+            {'op': 'xor', 'inputs': ['d', '_a1'], 'output': '_d1'},
+            {'op': 'rotate', 'input': '_d1', 'output': '_d2', 'shift': 16, 'direction': 'left'},
+            {'op': 'modadd', 'inputs': ['c', '_d2'], 'output': '_c1'},
+            {'op': 'xor', 'inputs': ['b', '_c1'], 'output': '_b1'},
+            {'op': 'rotate', 'input': '_b1', 'output': '_b2', 'shift': 12, 'direction': 'left'},
+            {'op': 'modadd', 'inputs': ['_a1', '_b2'], 'output': '_a2'},
+            {'op': 'xor', 'inputs': ['_d2', '_a2'], 'output': '_d3'},
+            {'op': 'rotate', 'input': '_d3', 'output': '_d4', 'shift': 8, 'direction': 'left'},
+            {'op': 'modadd', 'inputs': ['_c1', '_d4'], 'output': '_c2'},
+            {'op': 'xor', 'inputs': ['_b2', '_c2'], 'output': '_b3'},
+            {'op': 'rotate', 'input': '_b3', 'output': '_b4', 'shift': 7, 'direction': 'left'},
+        ]
+        for name in ['a', 'b', 'c', 'd']:
+            nid = f"in_{name}"
+            name_to_id[name] = nid
+            nodes.append({"id": nid, "type": "plain-var",
+                          "data": {"name": name, "mode": "input", "bitwidth": 32}})
+        for i, op in enumerate(qr_ops):
+            nid = f"op_{i}"
+            data = {"name": op["output"]}
+            if op["op"] == "rotate":
+                data["offset"] = op["shift"]
+                data["direction"] = op["direction"]
+            nodes.append({"id": nid, "type": op["op"], "data": data})
+            name_to_id[op["output"]] = nid
+            for src in (op.get("inputs") or [op.get("input")]):
+                edges.append({"source": name_to_id[src], "target": nid})
+        for name in ['_a2', '_b4', '_c2', '_d4']:
+            nid = f"out_{name}"
+            nodes.append({"id": nid, "type": "plain-var",
+                          "data": {"name": f"{name}_out", "mode": "output"}})
+            edges.append({"source": name_to_id[name], "target": nid})
+        return {"nodes": nodes, "edges": edges}
+
+    def test_compute_from_graph(self):
+        """ARX 计算机直接接受 ARX 图（roundFunction）。"""
+        payload = {
+            'basicParams': {'algorithmName': 'ChaCha QR', 'roundNum': 1,
+                            'blockSize': 128, 'branchNum': 4},
+            'roundFunction': self._chacha_qr_graph(),
+        }
+        computer = ARXDLCTComputer(payload)
+        result = computer.compute(
+            round_function=payload['roundFunction'],
+            delta=0x1,
+            lambda_mask=0x1,
+            num_samples=1000,
+        )
+        assert result.success is True
+        assert 'dlct_value' in result.metadata
+        assert -0.5 - 1e-9 <= result.metadata['dlct_value'] <= 0.5 + 1e-9

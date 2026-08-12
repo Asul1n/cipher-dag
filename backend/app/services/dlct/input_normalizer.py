@@ -154,6 +154,145 @@ def _normalize_linear_layer(linear_layer: Optional[Dict]) -> Dict:
     raise DLCTValidationError(f"不支持的线性层类型: {layer_type}")
 
 
+def graph_to_arx_ops(round_function: Dict, block_size: int = 32) -> Optional[Dict]:
+    """把 ARX 图（plain-var 输入/输出 + modadd/rotate/xor 节点）转为 arx 配置。
+
+    供「图形输入」通道使用：用户在编辑器里搭出 ChaCha/SPECK 等 ARX 轮函数图后，
+    后端解析成 ARXDLCTComputer 需要的扁平操作序列。
+
+    Args:
+        round_function: 轮函数图（nodes + edges）
+        block_size: 分组长度（用于推导位宽）
+
+    Returns:
+        arx dict（含 bitwidth/inputs/outputs/ops），或 None（图不含 ARX 操作）
+
+    Raises:
+        DLCTValidationError: 图结构无法解析为有效的 ARX 操作序列
+    """
+    nodes = round_function.get('nodes', [])
+    edges = round_function.get('edges', [])
+    if not nodes:
+        return None
+
+    def attrs(n: Dict) -> Dict:
+        return n.get('data') or n.get('properties') or {}
+
+    def name_of(n: Dict) -> str:
+        return attrs(n).get('name') or str(n.get('id'))
+
+    nodes_by_id = {str(n.get('id')): n for n in nodes}
+
+    input_names = []
+    input_bitwidths = []
+    output_sources = []   # 喂给输出 plain-var 的源节点 id
+    comp_nodes = {}       # 计算节点 id -> node
+
+    for n in nodes:
+        ntype = str(n.get('type', '')).lower()
+        nid = str(n.get('id'))
+        a = attrs(n)
+        if ntype == 'plain-var':
+            if a.get('mode', 'input') == 'input':
+                input_names.append(name_of(n))
+                input_bitwidths.append(a.get('bitwidth'))
+            else:
+                for e in edges:
+                    if str(e.get('target')) == nid:
+                        output_sources.append(str(e.get('source')))
+        elif ntype in ('modadd', 'xor', 'rotate'):
+            comp_nodes[nid] = n
+
+    if not comp_nodes:
+        return None
+
+    # 位宽：优先取输入节点位宽，否则 block_size // 输入数
+    bitwidth = next((int(bw) for bw in input_bitwidths if bw), None)
+    if not bitwidth:
+        bitwidth = block_size // len(input_names) if input_names else block_size
+
+    # 输出名 = 喂给输出 plain-var 的计算节点名
+    output_names = []
+    for src_id in output_sources:
+        src = nodes_by_id.get(src_id)
+        if src is not None:
+            output_names.append(name_of(src))
+
+    # 拓扑排序生成 ops
+    emitted = set(input_names)
+    ordered = []
+    remaining = set(comp_nodes.keys())
+
+    while remaining:
+        progress = False
+        for nid in list(remaining):
+            n = comp_nodes[nid]
+            ntype = str(n.get('type', '')).lower()
+            a = attrs(n)
+
+            # 收集源变量名，检查依赖是否都已就绪
+            src_names = []
+            ok = True
+            for e in edges:
+                if str(e.get('target')) == nid:
+                    sid = str(e.get('source'))
+                    s = nodes_by_id.get(sid)
+                    if s is None:
+                        continue
+                    sn = name_of(s)
+                    if sn not in emitted:
+                        ok = False
+                    src_names.append(sn)
+            if not ok:
+                continue
+
+            # 生成 op
+            out_name = name_of(n)
+            if ntype == 'rotate':
+                if not src_names:
+                    continue
+                ordered.append({
+                    'op': 'rotate',
+                    'input': src_names[0],
+                    'output': out_name,
+                    'shift': a.get('offset', a.get('shift', 0)),
+                    'direction': a.get('direction', 'left'),
+                })
+            elif ntype == 'modadd':
+                if len(src_names) < 2:
+                    continue
+                ordered.append({
+                    'op': 'modadd',
+                    'inputs': src_names[:2],
+                    'output': out_name,
+                })
+            elif ntype == 'xor':
+                if not src_names:
+                    continue
+                ordered.append({
+                    'op': 'xor',
+                    'inputs': src_names,
+                    'output': out_name,
+                })
+
+            emitted.add(out_name)
+            remaining.discard(nid)
+            progress = True
+
+        if not progress:
+            break  # 依赖无法满足（有环或孤立）
+
+    if not ordered:
+        return None
+
+    return {
+        'bitwidth': bitwidth,
+        'inputs': input_names,
+        'outputs': output_names,
+        'ops': ordered,
+    }
+
+
 def _expand_arx_macros(arx: Dict) -> Dict:
     """把宏应用展开为扁平操作序列。
 
