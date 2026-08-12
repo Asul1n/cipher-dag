@@ -1,4 +1,4 @@
-<!-- frontend/src/views/analysis-modes/AutoModePanel.vue -->
+frontend/src/views/analysis-modes/AutoModePanel.vue
 <template>
   <div class="auto-mode-wrapper">
     <ConfigPageLayout title="自动搜索模式" subtitle="全局扫描候选路线，自动发现最优差分或线性特征。">
@@ -40,6 +40,19 @@
             :options="engineOptions"
           />
 
+          <!-- 等待超时：两种引擎通用，用户可承受的求解等待时间 -->
+          <div class="param-row timeout-row">
+            <ParamCard label="等待超时" unit="秒" hint="求解可等待的最长时间，范围 30-3600">
+              <el-input-number
+                v-model="store.solverConfig.timeout"
+                :min="30"
+                :max="3600"
+                :step="30"
+                class="full-width"
+              />
+            </ParamCard>
+          </div>
+
           <transition name="expand">
             <div v-if="store.solverConfig.engine === 'milp'" class="milp-config">
               <el-form label-position="top" class="config-form">
@@ -49,18 +62,6 @@
                     <el-option label="最小化 S-box 数量" value="min_active_sbox" />
                   </el-select>
                 </el-form-item>
-
-                <div class="param-row">
-                  <ParamCard label="求解超时" unit="秒" hint="范围 30-3600">
-                    <el-input-number
-                      v-model="store.solverConfig.timeout"
-                      :min="30"
-                      :max="3600"
-                      :step="30"
-                      class="full-width"
-                    />
-                  </ParamCard>
-                </div>
 
                 <el-form-item label="最优解间隔">
                   <el-slider
@@ -175,10 +176,15 @@ function onConstraintConfig() {
 }
 
 async function submitAnalysis() {
+  // 根据用户选择的 searchMode 映射到正确的 mode 参数
+  // 'best' -> 'optimal' (最佳路径)
+  // 'all'  -> 'all_sat'  (所有路径)
+  const mode = store.autoParams.searchMode === 'best' ? 'optimal' : 'all_sat'
+
   if (store.autoParams.analysisType === 'linear') {
-    await linearService.startLinearAnalysis('auto')
+    await linearService.startLinearAnalysis(mode)
   } else {
-    await diffService.startDifferentialAnalysis('auto')
+    await diffService.startDifferentialAnalysis(mode)
   }
 }
 </script>
@@ -308,3 +314,4 @@ async function submitAnalysis() {
   }
 }
 </style>
+

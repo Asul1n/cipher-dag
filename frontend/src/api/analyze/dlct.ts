@@ -2,8 +2,16 @@ import axios from 'axios'
 
 const apiClient = axios.create({
   baseURL: 'http://localhost:8000',
-  timeout: 120000 // 密码学分析可能比较耗时，增加到 120 秒
+  timeout: 120000 // 默认 120 秒，每次请求可被 request.solverConfig.timeout 覆盖
 })
+
+/**
+ * 根据用户配置的求解超时计算 axios 等待时间（毫秒）。
+ */
+function apiTimeoutMs(solverConfig?: { timeout?: number }): number {
+  const timeoutSec = solverConfig?.timeout || 120
+  return timeoutSec * 1000
+}
 
 /**
  * 结构化输入：S盒定义
@@ -171,7 +179,8 @@ export async function analyzeDLCT(
 ): Promise<DLCTAnalysisResponse> {
   const response = await apiClient.post<DLCTAnalysisResponse>(
     '/analyze/dlct',
-    request
+    request,
+    { timeout: apiTimeoutMs(request.solverConfig) }
   )
   return response.data
 }

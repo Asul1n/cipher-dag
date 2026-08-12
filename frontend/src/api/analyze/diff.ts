@@ -7,8 +7,17 @@ import { useConstraintStore } from '@/stores/useConstraintStore'
 
 const apiClient = axios.create({
   baseURL: 'http://localhost:8000',
-  timeout: 120000 // 密码学分析可能比较耗时，增加到 120 秒
+  timeout: 120000 // 默认 120 秒，每次请求可被 solverConfig.timeout 覆盖
 })
+
+/**
+ * 根据用户配置的求解超时计算 axios 等待时间（毫秒）。
+ * 用户可承受的等待时间来自 solverConfig.timeout（秒）。
+ */
+function apiTimeoutMs(solverConfig: { timeout?: number }): number {
+  const timeoutSec = solverConfig?.timeout || 120
+  return timeoutSec * 1000
+}
 
 export const useDiffAnalysisService = () => {
     const { exportGraph } = useExportGraph()
@@ -16,7 +25,7 @@ export const useDiffAnalysisService = () => {
     const resultsStore = useResultsStore()
     const constraintStore = useConstraintStore()
 
-    const startDifferentialAnalysis = async (mode: 'auto' | 'fixed') => {
+    const startDifferentialAnalysis = async (mode: 'optimal' | 'all_sat' | 'single' | 'best' | 'all') => {
         const engine = analysisStore.solverConfig.engine
         const loadingText = engine === 'milp'
             ? '正在构建 MILP 模型并优化求解...'
@@ -40,8 +49,12 @@ export const useDiffAnalysisService = () => {
                 constraints  // 新增：约束数据
             }
 
-            // 3. 发送至后端
-            const { data } = await apiClient.post('/analyze/differential', payload)
+            // 3. 发送至后端（axios 超时跟随用户配置的等待时间）
+            const { data } = await apiClient.post(
+              '/analyze/differential',
+              payload,
+              { timeout: apiTimeoutMs(analysisStore.solverConfig) }
+            )
 
             // 4. 保存结果到 resultsStore
             resultsStore.setCurrentResult(data)
@@ -71,6 +84,13 @@ export const useDiffAnalysisService = () => {
                         title: '分析结果',
                         message: '未找到满足条件的差分路径',
                         type: 'warning'
+                    })
+                } else if (solveStatus === 'timeout') {
+                    ElNotification({
+                        title: '求解超时',
+                        message: `搜索超过等待时间（${analysisStore.solverConfig.timeout} 秒）未完成，已找到 ${solutionCount} 条路径。可在"求解引擎"里调大等待超时`,
+                        type: 'warning',
+                        duration: 6000
                     })
                 } else {
                     ElNotification({

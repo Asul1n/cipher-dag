@@ -4,8 +4,16 @@ import { ElMessage } from 'element-plus'
 
 const apiClient = axios.create({
   baseURL: 'http://localhost:8000',
-  timeout: 120000 // 密码学分析可能比较耗时，增加到 120 秒
+  timeout: 120000 // 默认 120 秒，每次请求可被 payload.solverConfig.timeout 覆盖
 })
+
+/**
+ * 根据用户配置的求解超时计算 axios 等待时间（毫秒）。
+ */
+function apiTimeoutMs(solverConfig?: { timeout?: number }): number {
+  const timeoutSec = solverConfig?.timeout || 120
+  return timeoutSec * 1000
+}
 
 /**
  * Fixed 分析服务
@@ -36,7 +44,11 @@ export const useFixedAnalysisService = () => {
    */
   const verifyImpossible = async (payload: any) => {
     try {
-      const { data } = await apiClient.post('/api/v1/fixed/impossible', payload)
+      const { data } = await apiClient.post(
+        '/api/v1/fixed/impossible',
+        payload,
+        { timeout: apiTimeoutMs(payload?.solverConfig) }
+      )
 
       // 显示成功消息
       const isValid = data.data?.is_valid ?? false
@@ -59,7 +71,11 @@ export const useFixedAnalysisService = () => {
    */
   const verifyZeroCorrelation = async (payload: any) => {
     try {
-      const { data } = await apiClient.post('/api/v1/fixed/zero-correlation', payload)
+      const { data } = await apiClient.post(
+        '/api/v1/fixed/zero-correlation',
+        payload,
+        { timeout: apiTimeoutMs(payload?.solverConfig) }
+      )
 
       // 显示成功消息
       const isValid = data.data?.is_valid ?? false
