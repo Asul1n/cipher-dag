@@ -3,12 +3,14 @@ import type { Graph } from '@antv/x6'
 import type { ShallowRef } from 'vue'
 import { useNodeStore } from '@/stores/useNodeStore'
 import { useEdgeStore } from '@/stores/useEdgeStore'
+import { useProjectStore } from '@/stores/useProjectStore'
 import { useRadialMenu } from '@/composables/useRadialMenu'
 import { nanoid } from 'nanoid'
 
 export function useCanvasInteraction(graph: ShallowRef<Graph | undefined>) {
   const nodeStore = useNodeStore()
   const edgeStore = useEdgeStore()
+  const projectStore = useProjectStore()
   const { menuState, closeMenu, handleRadialAction } = useRadialMenu()
 
   /**
@@ -98,13 +100,17 @@ export function useCanvasInteraction(graph: ShallowRef<Graph | undefined>) {
     const shape = `cipher-${type}`
 
     // A. 添加到 X6 画布实例
+    // 使用扁平化的默认数据；位宽默认取基本参数配置的单路字长
+    const defaultData = JSON.parse(JSON.stringify(registryItem.defaultData))
+    if (defaultData && typeof defaultData.bitwidth !== 'undefined') {
+      defaultData.bitwidth = projectStore.setBranchBitwidth
+    }
     const x6Node = instance.addNode({
       id: newId,
       shape: shape,
       x: point.x - 40,
       y: point.y - 15,
-      // 直接使用扁平化的默认数据
-      data: JSON.parse(JSON.stringify(registryItem.defaultData))
+      data: defaultData
     })
 
     // B. 同步到 Pinia Store (搬迁自 useCanvasLogic)

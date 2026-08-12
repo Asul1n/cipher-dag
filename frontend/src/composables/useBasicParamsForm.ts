@@ -2,7 +2,8 @@
 
 import { reactive, ref, computed } from 'vue';
 import type { ElForm, FormRules } from 'element-plus';
-import { useProjectStore } from '@/stores/useProjectStore'; 
+import { ElMessage } from 'element-plus';
+import { useProjectStore } from '@/stores/useProjectStore';
 import type { AlgorithmConfig } from '@/types/project';
 import { useNodeStore } from '@/stores/useNodeStore';
 
@@ -45,19 +46,36 @@ export function useBasicParamsForm() {
         ],
     };
 
+    // 记录上次已提示的字长，避免对名称/轮数等无位宽变化的输入反复弹提示
+    let lastNotifiedBitwidth: number | null = null;
+    let notifyTimer: ReturnType<typeof setTimeout> | null = null;
+
+    function notifyConfigApplied() {
+        const bw = projectStore.setBranchBitwidth;
+        if (lastNotifiedBitwidth === bw) return;
+        lastNotifiedBitwidth = bw;
+        if (notifyTimer) clearTimeout(notifyTimer);
+        notifyTimer = setTimeout(() => {
+            ElMessage.success(`配置已生效：单路位宽 ${bw} bits，新节点将默认使用该位宽`);
+        }, 400);
+    }
+
     // 3. 同步到 Pinia store
     function syncToStore() {
         projectStore.updateConfig({ ...local });
-        
+
         // 计算新的单路位宽
         const newBitwidth = projectStore.setBranchBitwidth;
-        
+
         // 遍历所有节点，同步位宽
         nodeStore.nodes.forEach(node => {
             if (node.data && 'bitwidth' in node.data) {
                 nodeStore.updateNodeData(node.id, { bitwidth: newBitwidth });
             }
         });
+
+        // 字长变化时提示配置已生效
+        notifyConfigApplied();
     }
 
     // 4. 重置 (从 Store 恢复到当前持久化状态)
