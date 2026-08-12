@@ -46,12 +46,33 @@ class ARXOp(BaseModel):
     direction: Optional[str] = Field("left", description="rotate 方向：left | right")
 
 
+class ARXMacro(BaseModel):
+    """ARX 宏定义：可复用的子结构（如 ChaCha quarter round）。
+
+    宏使用参数名 + 内部临时变量描述一组操作，可被多次绑定到不同变量。
+    """
+    params: List[str] = Field(..., description="宏参数变量名")
+    ops: List[ARXOp] = Field(..., description="使用参数名和内部临时变量的操作序列")
+    results: Dict[str, str] = Field(..., description="参数名 -> 最终值所在变量名")
+
+
+class ARXApplication(BaseModel):
+    """宏应用：把宏绑定到具体变量。"""
+    macro: str = Field(..., description="宏名")
+    bind: Dict[str, str] = Field(..., description="参数名 -> 具体变量名（就地更新）")
+
+
 class ARXConfig(BaseModel):
-    """ARX 结构的完整定义。"""
+    """ARX 结构的完整定义。
+
+    ops 与 macros+applications 二选一（或并存，直接操作在前、宏展开在后）。
+    """
     bitwidth: int = Field(32, ge=1, le=64, description="每个变量的位宽（统一位宽）")
     inputs: List[str] = Field(..., description="输入变量名列表")
     outputs: List[str] = Field(..., description="输出变量名列表")
-    ops: List[ARXOp] = Field(..., description="按依赖顺序排列的操作序列")
+    ops: List[ARXOp] = Field(default_factory=list, description="直接操作序列")
+    macros: Optional[Dict[str, ARXMacro]] = Field(None, description="宏定义表")
+    applications: Optional[List[ARXApplication]] = Field(None, description="宏应用列表")
 
 
 class StructuredConfig(BaseModel):

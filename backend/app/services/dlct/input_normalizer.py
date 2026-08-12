@@ -70,8 +70,9 @@ def normalize_structured_config(
         arx = config.get('arx')
         if arx is None:
             raise DLCTValidationError("arx 结构缺少 'arx' 配置块")
-        _validate_arx_config(arx)
-        return NormalizedDLCTInput(structure='arx', arx=arx)
+        expanded_arx = _expand_arx_macros(arx)
+        _validate_arx_config(expanded_arx)
+        return NormalizedDLCTInput(structure='arx', arx=expanded_arx)
 
     # 理论不可达，防御性分支
     raise DLCTValidationError(f"结构归一化失败: {structure}")
@@ -153,8 +154,89 @@ def _normalize_linear_layer(linear_layer: Optional[Dict]) -> Dict:
     raise DLCTValidationError(f"不支持的线性层类型: {layer_type}")
 
 
+def _expand_arx_macros(arx: Dict) -> Dict:
+    """把宏应用展开为扁平操作序列。
+
+    每个应用把宏参数绑定到具体变量、内部临时变量加应用序号防冲突，
+    并把宏的 results 通过 copy 操作回写绑定变量（就地更新语义）。
+
+    Args:
+        arx: ARX 配置（可能含 macros/applications）
+
+    Returns:
+        新的 arx dict（扁平 ops，去掉 macros/applications）
+
+    Raises:
+        DLCTValidationError: 宏定义/应用不一致
+    """
+    macros = arx.get('macros')
+    applications = arx.get('applications')
+
+    if not macros and not applications:
+        return arx  # 无宏，原样返回
+
+    if macros and not applications:
+        raise DLCTValidationError("定义了 macros 但缺少 applications")
+    if applications and not macros:
+        raise DLCTValidationError("applications 引用了宏，但缺少 macros 定义")
+
+    expanded_ops = list(arx.get('ops', []))  # 直接操作保留在前
+
+    for app_idx, app in enumerate(applications):
+        macro_name = app.get('macro')
+        if macro_name not in macros:
+            raise DLCTValidationError(f"未定义的宏: {macro_name}")
+
+        macro = macros[macro_name]
+        params = macro.get('params', [])
+        bind = app.get('bind', {})
+
+        missing = [p for p in params if p not in bind]
+        if missing:
+            raise DLCTValidationError(
+                f"宏 {macro_name} 应用缺少参数绑定: {missing}"
+            )
+
+        results = macro.get('results', {})
+
+        def map_var(v: str) -> str:
+            # 参数替换为绑定变量；内部临时变量加应用序号防冲突
+            if v in params:
+                return bind[v]
+            return f"{v}_{app_idx}"
+
+        # 展开宏操作
+        for op in macro.get('ops', []):
+            new_op = dict(op)
+            if op.get('op') == 'rotate':
+                new_op['input'] = map_var(op['input'])
+                new_op['output'] = map_var(op['output'])
+            else:
+                new_op['inputs'] = [map_var(v) for v in op.get('inputs', [])]
+                new_op['output'] = map_var(op['output'])
+            expanded_ops.append(new_op)
+
+        # 结果回写：copy 最终临时值到绑定变量（就地更新）
+        for param, temp in results.items():
+            if param not in params:
+                raise DLCTValidationError(
+                    f"宏 {macro_name} 的 results 含非参数: {param}"
+                )
+            expanded_ops.append({
+                'op': 'copy',
+                'input': map_var(temp),
+                'output': bind[param],
+            })
+
+    new_arx = dict(arx)
+    new_arx['ops'] = expanded_ops
+    new_arx.pop('macros', None)
+    new_arx.pop('applications', None)
+    return new_arx
+
+
 def _validate_arx_config(arx: Dict) -> None:
-    """校验 ARX 配置：变量引用一致性、操作合法性。"""
+    """校验 ARX 配置：变量引用一致性、操作合法性（须为已展开的扁平 ops）。"""
     ops = arx.get('ops', [])
     inputs = arx.get('inputs', [])
     outputs = arx.get('outputs', [])
@@ -164,10 +246,12 @@ def _validate_arx_config(arx: Dict) -> None:
     if not inputs or not outputs:
         raise DLCTValidationError("arx 配置需要 'inputs' 和 'outputs' 变量列表")
 
-    produced = set()
+    # 依赖顺序检查：每个 op 引用的变量必须已定义（输入或先前 op 的输出）。
+    # 允许就地更新（copy 回写输入变量），因此不禁止输入被覆盖。
+    known = set(inputs)
     for op in ops:
         op_name = op.get('op')
-        if op_name not in ('modadd', 'rotate', 'xor'):
+        if op_name not in ('modadd', 'rotate', 'xor', 'copy'):
             raise DLCTValidationError(f"不支持的 ARX 操作: {op_name}")
 
         out_var = op.get('output')
@@ -177,19 +261,30 @@ def _validate_arx_config(arx: Dict) -> None:
         if op_name == 'rotate':
             if not op.get('input'):
                 raise DLCTValidationError("rotate 操作缺少 'input' 变量名")
+            if op['input'] not in known:
+                raise DLCTValidationError(
+                    f"rotate 引用了未定义变量: {op['input']}"
+                )
+        elif op_name == 'copy':
+            if not op.get('input'):
+                raise DLCTValidationError("copy 操作缺少 'input' 变量名")
+            if op['input'] not in known:
+                raise DLCTValidationError(
+                    f"copy 引用了未定义变量: {op['input']}"
+                )
         else:
             if not op.get('inputs'):
                 raise DLCTValidationError(f"{op_name} 操作缺少 'inputs' 变量列表")
+            for v in op['inputs']:
+                if v not in known:
+                    raise DLCTValidationError(
+                        f"{op_name} 引用了未定义变量: {v}"
+                    )
 
-        produced.add(out_var)
+        known.add(out_var)
 
-    for in_var in inputs:
-        if in_var in produced:
-            raise DLCTValidationError(
-                f"输入变量 {in_var} 不应由内部操作产生（ARX 操作需按依赖顺序排列）"
-            )
     for out_var in outputs:
-        if out_var not in produced:
+        if out_var not in known:
             raise DLCTValidationError(
                 f"输出变量 {out_var} 未由任何操作产生"
             )

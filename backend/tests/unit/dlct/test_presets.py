@@ -70,3 +70,39 @@ class TestPresentRoundPreset:
         assert perm[63] == 63
         # 置换应是一一映射（0..63 各出现一次）
         assert sorted(perm) == list(range(64))
+
+
+class TestChaChaPresets:
+    def test_list_includes_chacha(self):
+        names = list_presets()
+        assert 'chacha_qr' in names
+        assert 'chacha_round' in names
+
+    def test_chacha_qr_flat(self):
+        preset = get_preset('chacha_qr')
+        assert preset['structure'] == 'arx'
+        arx = preset['structuredConfig']['arx']
+        assert arx['inputs'] == ['a', 'b', 'c', 'd']
+        assert arx['bitwidth'] == 32
+        # 12 操作 + 4 copy 回写
+        assert len(arx['ops']) == 16
+
+    def test_chacha_round_uses_macros(self):
+        preset = get_preset('chacha_round')
+        assert preset['structure'] == 'arx'
+        arx = preset['structuredConfig']['arx']
+        assert 'qr' in arx['macros']
+        assert len(arx['applications']) == 8
+        assert len(arx['inputs']) == 16
+        assert len(arx['outputs']) == 16
+
+    def test_chacha_round_expands_correctly(self):
+        """完整 ChaCha 一轮经归一化应展开为 8×(12+4)=128 个扁平 ops。"""
+        from backend.app.services.dlct.input_normalizer import normalize_structured_config
+        preset = get_preset('chacha_round')
+        result = normalize_structured_config(
+            preset['structuredConfig'], preset['basicParams']
+        )
+        assert result.structure == 'arx'
+        assert len(result.arx['ops']) == 128
+        assert 'macros' not in result.arx

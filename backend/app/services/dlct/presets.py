@@ -38,6 +38,61 @@ SMS4_SBOX = [
     0x18, 0xf0, 0x7d, 0xec, 0x3a, 0xdc, 0x4d, 0x20, 0x79, 0xee, 0x5f, 0x3e, 0xd7, 0xcb, 0x39, 0x48,
 ]
 
+# ChaCha quarter round 的 12 个操作（标准参数，32-bit）
+CHA_CHA_QR_OPS = [
+    {'op': 'modadd', 'inputs': ['a', 'b'], 'output': '_a1'},
+    {'op': 'xor', 'inputs': ['d', '_a1'], 'output': '_d1'},
+    {'op': 'rotate', 'input': '_d1', 'output': '_d2', 'shift': 16, 'direction': 'left'},
+    {'op': 'modadd', 'inputs': ['c', '_d2'], 'output': '_c1'},
+    {'op': 'xor', 'inputs': ['b', '_c1'], 'output': '_b1'},
+    {'op': 'rotate', 'input': '_b1', 'output': '_b2', 'shift': 12, 'direction': 'left'},
+    {'op': 'modadd', 'inputs': ['_a1', '_b2'], 'output': '_a2'},
+    {'op': 'xor', 'inputs': ['_d2', '_a2'], 'output': '_d3'},
+    {'op': 'rotate', 'input': '_d3', 'output': '_d4', 'shift': 8, 'direction': 'left'},
+    {'op': 'modadd', 'inputs': ['_c1', '_d4'], 'output': '_c2'},
+    {'op': 'xor', 'inputs': ['_b2', '_c2'], 'output': '_b3'},
+    {'op': 'rotate', 'input': '_b3', 'output': '_b4', 'shift': 7, 'direction': 'left'},
+]
+
+# ChaCha Quarter Round（扁平版，4 分支，128-bit）
+CHA_CHA_QR_FLAT = {
+    'bitwidth': 32,
+    'inputs': ['a', 'b', 'c', 'd'],
+    'outputs': ['a', 'b', 'c', 'd'],
+    'ops': CHA_CHA_QR_OPS + [
+        {'op': 'copy', 'input': '_a2', 'output': 'a'},
+        {'op': 'copy', 'input': '_b4', 'output': 'b'},
+        {'op': 'copy', 'input': '_c2', 'output': 'c'},
+        {'op': 'copy', 'input': '_d4', 'output': 'd'},
+    ],
+}
+
+# ChaCha 完整一轮（宏版）：1 个 QR 宏 + 8 次应用（4 列 + 4 对角）
+CHA_CHA_ROUND_MACRO = {
+    'bitwidth': 32,
+    'inputs': [f'x{i}' for i in range(16)],
+    'outputs': [f'x{i}' for i in range(16)],
+    'macros': {
+        'qr': {
+            'params': ['a', 'b', 'c', 'd'],
+            'ops': CHA_CHA_QR_OPS,
+            'results': {'a': '_a2', 'b': '_b4', 'c': '_c2', 'd': '_d4'},
+        },
+    },
+    'applications': [
+        # 列轮
+        {'macro': 'qr', 'bind': {'a': 'x0', 'b': 'x4', 'c': 'x8', 'd': 'x12'}},
+        {'macro': 'qr', 'bind': {'a': 'x1', 'b': 'x5', 'c': 'x9', 'd': 'x13'}},
+        {'macro': 'qr', 'bind': {'a': 'x2', 'b': 'x6', 'c': 'x10', 'd': 'x14'}},
+        {'macro': 'qr', 'bind': {'a': 'x3', 'b': 'x7', 'c': 'x11', 'd': 'x15'}},
+        # 对角轮
+        {'macro': 'qr', 'bind': {'a': 'x0', 'b': 'x5', 'c': 'x10', 'd': 'x15'}},
+        {'macro': 'qr', 'bind': {'a': 'x1', 'b': 'x6', 'c': 'x11', 'd': 'x12'}},
+        {'macro': 'qr', 'bind': {'a': 'x2', 'b': 'x7', 'c': 'x8', 'd': 'x13'}},
+        {'macro': 'qr', 'bind': {'a': 'x3', 'b': 'x4', 'c': 'x9', 'd': 'x14'}},
+    ],
+}
+
 # SPECK32 轮函数（标准参数：α=7, β=2，32-bit 模加）
 SPECK32_ARX = {
     'bitwidth': 32,
@@ -143,6 +198,37 @@ DLCT_PRESETS: Dict[str, Dict] = {
             'roundNum': 1,
             'blockSize': 64,
             'branchNum': 2,
+        },
+    },
+    'chacha_qr': {
+        'name': 'ChaCha Quarter Round',
+        'structure': 'arx',
+        'description': 'ChaCha 四分之一轮（4×32-bit）：a+=b; d^=a; d<<<16; c+=d; b^=c; b<<<12; a+=b; d^=a; d<<<8; c+=d; b^=c; b<<<7',
+        'structuredConfig': {
+            'structure': 'arx',
+            'arx': CHA_CHA_QR_FLAT,
+        },
+        'basicParams': {
+            'algorithmName': 'ChaCha QR',
+            'roundNum': 1,
+            'blockSize': 128,
+            'branchNum': 4,
+        },
+    },
+    'chacha_round': {
+        'name': 'ChaCha 轮函数（宏展开）',
+        'structure': 'arx',
+        'description': 'ChaCha 完整一轮：1 个 QR 宏 + 8 次应用（4 列 + 4 对角，16×32-bit）。'
+                       '演示宏展开：QR 定义一次，通过 applications 绑定到矩阵列/对角线',
+        'structuredConfig': {
+            'structure': 'arx',
+            'arx': CHA_CHA_ROUND_MACRO,
+        },
+        'basicParams': {
+            'algorithmName': 'ChaCha round',
+            'roundNum': 1,
+            'blockSize': 512,
+            'branchNum': 16,
         },
     },
 }

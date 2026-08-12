@@ -38,13 +38,32 @@ export interface ARXOp {
 }
 
 /**
+ * 结构化输入：ARX 宏定义（可复用子结构，如 ChaCha quarter round）
+ */
+export interface ARXMacro {
+  params: string[]
+  ops: ARXOp[]
+  results: Record<string, string>
+}
+
+/**
+ * 结构化输入：ARX 宏应用
+ */
+export interface ARXApplication {
+  macro: string
+  bind: Record<string, string>
+}
+
+/**
  * 结构化输入：ARX 配置
  */
 export interface ARXConfig {
   bitwidth: number
   inputs: string[]
   outputs: string[]
-  ops: ARXOp[]
+  ops?: ARXOp[]
+  macros?: Record<string, ARXMacro>
+  applications?: ARXApplication[]
 }
 
 /**

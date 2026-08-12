@@ -72,11 +72,19 @@ class ARXDLCTComputer(BaseDLCTComputer):
             lambda_mask = kwargs.get('lambda_mask')
             rng = kwargs.get('rng')
 
+            # 状态自适应：大状态显著降低随机搜索/采样规模，保证演示可用
+            if total_input_bits > 128:
+                default_candidates = 15
+                default_samples = 800
+            else:
+                default_candidates = 100
+                default_samples = 2000
+
             if delta is not None and lambda_mask is not None:
                 dlct_value = self._evaluate_pair(
                     ops, inputs, outputs, bitwidth,
                     delta, lambda_mask,
-                    num_samples=kwargs.get('num_samples', 20000),
+                    num_samples=kwargs.get('num_samples', default_samples),
                     rng=rng,
                 )
                 result = DLCTResult(
@@ -99,8 +107,8 @@ class ARXDLCTComputer(BaseDLCTComputer):
             else:
                 high_bias_pairs = self._random_search(
                     ops, inputs, outputs, bitwidth,
-                    num_candidates=kwargs.get('num_candidates', 200),
-                    num_samples=kwargs.get('num_samples', 5000),
+                    num_candidates=kwargs.get('num_candidates', default_candidates),
+                    num_samples=kwargs.get('num_samples', default_samples),
                     threshold=kwargs.get('threshold', 0.25),
                     max_pairs=kwargs.get('max_pairs', 100),
                     rng=rng,
@@ -108,8 +116,8 @@ class ARXDLCTComputer(BaseDLCTComputer):
                 result = DLCTResult(
                     success=True,
                     metadata={
-                        'num_samples': kwargs.get('num_samples', 5000),
-                        'num_candidates': kwargs.get('num_candidates', 200),
+                        'num_samples': kwargs.get('num_samples', default_samples),
+                        'num_candidates': kwargs.get('num_candidates', default_candidates),
                         'high_bias_count': len(high_bias_pairs),
                         'total_input_bits': total_input_bits,
                         'method': 'random_search',

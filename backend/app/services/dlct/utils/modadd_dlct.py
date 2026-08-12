@@ -142,6 +142,9 @@ def apply_arx_ops(ops: List[Dict], state: Dict[str, int], bitwidth: int) -> Dict
                 acc ^= state[name]
             state[out_var] = acc
 
+        elif op_name == 'copy':
+            state[out_var] = state[op['input']]
+
         else:
             raise ValueError(f"不支持的 ARX 操作: {op_name}")
 

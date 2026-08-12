@@ -105,3 +105,210 @@ class TestNormalizeErrors:
                 {'structure': 'arx', 'arx': {'bitwidth': 32, 'inputs': ['x'], 'outputs': ['y'], 'ops': []}},
                 {'blockSize': 32, 'branchNum': 1},
             )
+
+
+# ChaCha quarter round 宏（标准参数，32-bit）
+CHA_CHA_QR = {
+    'bitwidth': 32,
+    'inputs': [f'x{i}' for i in range(16)],
+    'outputs': [f'x{i}' for i in range(16)],
+    'macros': {
+        'qr': {
+            'params': ['a', 'b', 'c', 'd'],
+            'ops': [
+                {'op': 'modadd', 'inputs': ['a', 'b'], 'output': '_a1'},
+                {'op': 'xor', 'inputs': ['d', '_a1'], 'output': '_d1'},
+                {'op': 'rotate', 'input': '_d1', 'output': '_d2', 'shift': 16, 'direction': 'left'},
+                {'op': 'modadd', 'inputs': ['c', '_d2'], 'output': '_c1'},
+                {'op': 'xor', 'inputs': ['b', '_c1'], 'output': '_b1'},
+                {'op': 'rotate', 'input': '_b1', 'output': '_b2', 'shift': 12, 'direction': 'left'},
+                {'op': 'modadd', 'inputs': ['_a1', '_b2'], 'output': '_a2'},
+                {'op': 'xor', 'inputs': ['_d2', '_a2'], 'output': '_d3'},
+                {'op': 'rotate', 'input': '_d3', 'output': '_d4', 'shift': 8, 'direction': 'left'},
+                {'op': 'modadd', 'inputs': ['_c1', '_d4'], 'output': '_c2'},
+                {'op': 'xor', 'inputs': ['_b2', '_c2'], 'output': '_b3'},
+                {'op': 'rotate', 'input': '_b3', 'output': '_b4', 'shift': 7, 'direction': 'left'},
+            ],
+            'results': {'a': '_a2', 'b': '_b4', 'c': '_c2', 'd': '_d4'},
+        },
+    },
+    'applications': [
+        # 列轮
+        {'macro': 'qr', 'bind': {'a': 'x0', 'b': 'x4', 'c': 'x8', 'd': 'x12'}},
+        {'macro': 'qr', 'bind': {'a': 'x1', 'b': 'x5', 'c': 'x9', 'd': 'x13'}},
+        {'macro': 'qr', 'bind': {'a': 'x2', 'b': 'x6', 'c': 'x10', 'd': 'x14'}},
+        {'macro': 'qr', 'bind': {'a': 'x3', 'b': 'x7', 'c': 'x11', 'd': 'x15'}},
+        # 对角轮
+        {'macro': 'qr', 'bind': {'a': 'x0', 'b': 'x5', 'c': 'x10', 'd': 'x15'}},
+        {'macro': 'qr', 'bind': {'a': 'x1', 'b': 'x6', 'c': 'x11', 'd': 'x12'}},
+        {'macro': 'qr', 'bind': {'a': 'x2', 'b': 'x7', 'c': 'x8', 'd': 'x13'}},
+        {'macro': 'qr', 'bind': {'a': 'x3', 'b': 'x4', 'c': 'x9', 'd': 'x14'}},
+    ],
+}
+
+
+class TestNormalizeArxMacros:
+    """测试 ARX 宏展开。"""
+
+    def test_no_macros_returns_unchanged(self):
+        arx = {'bitwidth': 8, 'inputs': ['x'], 'outputs': ['y'],
+               'ops': [{'op': 'xor', 'inputs': ['x'], 'output': 'y'}]}
+        result = normalize_structured_config(
+            {'structure': 'arx', 'arx': arx}, {'blockSize': 8, 'branchNum': 1}
+        )
+        assert len(result.arx['ops']) == 1
+        assert 'macros' not in result.arx
+
+    def test_simple_macro_one_application(self):
+        arx = {
+            'bitwidth': 8,
+            'inputs': ['a', 'b'],
+            'outputs': ['a', 'b'],
+            'macros': {
+                'swap': {
+                    'params': ['p', 'q'],
+                    'ops': [
+                        {'op': 'xor', 'inputs': ['p', 'q'], 'output': '_t1'},
+                        {'op': 'xor', 'inputs': ['_t1', 'q'], 'output': '_t2'},
+                        {'op': 'xor', 'inputs': ['_t1', '_t2'], 'output': '_t3'},
+                    ],
+                    'results': {'p': '_t3', 'q': '_t2'},
+                },
+            },
+            'applications': [
+                {'macro': 'swap', 'bind': {'p': 'a', 'q': 'b'}},
+            ],
+        }
+        result = normalize_structured_config(
+            {'structure': 'arx', 'arx': arx}, {'blockSize': 16, 'branchNum': 2}
+        )
+        ops = result.arx['ops']
+        # 3 宏操作 + 2 copy 回写
+        assert len(ops) == 5
+        # 参数替换 + 临时变量加 _0 后缀
+        assert ops[0] == {'op': 'xor', 'inputs': ['a', 'b'], 'output': '_t1_0'}
+        assert ops[1] == {'op': 'xor', 'inputs': ['_t1_0', 'b'], 'output': '_t2_0'}
+        # copy 回写绑定变量
+        assert ops[3] == {'op': 'copy', 'input': '_t3_0', 'output': 'a'}
+        assert ops[4] == {'op': 'copy', 'input': '_t2_0', 'output': 'b'}
+        assert 'macros' not in result.arx
+        assert 'applications' not in result.arx
+
+    def test_chacha_full_round_expansion_count(self):
+        """ChaCha 一轮（4 列 + 4 对角 QR）展开为 8×(12+4) = 128 ops。"""
+        result = normalize_structured_config(
+            {'structure': 'arx', 'arx': CHA_CHA_QR}, {'blockSize': 512, 'branchNum': 16}
+        )
+        ops = result.arx['ops']
+        assert len(ops) == 128
+        # 第 0 个应用（绑定 x0,x4,x8,x12）的第一个操作
+        assert ops[0] == {'op': 'modadd', 'inputs': ['x0', 'x4'], 'output': '_a1_0'}
+        # 第 0 个应用的最后是 copy 回写 x12
+        assert ops[15] == {'op': 'copy', 'input': '_d4_0', 'output': 'x12'}
+        # 第 1 个应用的临时变量带 _1 后缀（防冲突）
+        assert ops[16] == {'op': 'modadd', 'inputs': ['x1', 'x5'], 'output': '_a1_1'}
+
+    def test_undefined_macro_raises(self):
+        arx = {
+            'bitwidth': 8,
+            'inputs': ['x'],
+            'outputs': ['y'],
+            'macros': {'m': {'params': ['p'], 'ops': [], 'results': {'p': 'x'}}},
+            'applications': [{'macro': 'nope', 'bind': {'p': 'x'}}],
+        }
+        with pytest.raises(DLCTValidationError, match='未定义的宏'):
+            normalize_structured_config({'structure': 'arx', 'arx': arx}, {})
+
+    def test_missing_bind_raises(self):
+        arx = {
+            'bitwidth': 8,
+            'inputs': ['x'],
+            'outputs': ['y'],
+            'macros': {'m': {'params': ['p', 'q'], 'ops': [], 'results': {}}},
+            'applications': [{'macro': 'm', 'bind': {'p': 'x'}}],
+        }
+        with pytest.raises(DLCTValidationError, match='缺少参数绑定'):
+            normalize_structured_config({'structure': 'arx', 'arx': arx}, {})
+
+    def test_applications_without_macros_raises(self):
+        arx = {
+            'bitwidth': 8,
+            'inputs': ['x'],
+            'outputs': ['y'],
+            'applications': [{'macro': 'm', 'bind': {'p': 'x'}}],
+        }
+        with pytest.raises(DLCTValidationError, match='缺少 macros'):
+            normalize_structured_config({'structure': 'arx', 'arx': arx}, {})
+
+    def test_macros_without_applications_raises(self):
+        arx = {
+            'bitwidth': 8,
+            'inputs': ['x'],
+            'outputs': ['y'],
+            'macros': {'m': {'params': ['p'], 'ops': [], 'results': {}}},
+        }
+        with pytest.raises(DLCTValidationError, match='缺少 applications'):
+            normalize_structured_config({'structure': 'arx', 'arx': arx}, {})
+
+
+class TestChaChaQRReference:
+    """验证展开后的 ChaCha QR 计算与手算一致。"""
+
+    def test_single_qr_matches_reference(self):
+        from backend.app.services.dlct.utils.modadd_dlct import apply_arx_ops
+
+        arx = {
+            'bitwidth': 8,  # 8-bit 便于手算
+            'inputs': ['a', 'b', 'c', 'd'],
+            'outputs': ['a', 'b', 'c', 'd'],
+            'macros': {
+                'qr': {
+                    'params': ['a', 'b', 'c', 'd'],
+                    'ops': [
+                        {'op': 'modadd', 'inputs': ['a', 'b'], 'output': '_a1'},
+                        {'op': 'xor', 'inputs': ['d', '_a1'], 'output': '_d1'},
+                        {'op': 'rotate', 'input': '_d1', 'output': '_d2', 'shift': 1, 'direction': 'left'},
+                        {'op': 'modadd', 'inputs': ['c', '_d2'], 'output': '_c1'},
+                        {'op': 'xor', 'inputs': ['b', '_c1'], 'output': '_b1'},
+                        {'op': 'rotate', 'input': '_b1', 'output': '_b2', 'shift': 1, 'direction': 'left'},
+                        {'op': 'modadd', 'inputs': ['_a1', '_b2'], 'output': '_a2'},
+                        {'op': 'xor', 'inputs': ['_d2', '_a2'], 'output': '_d3'},
+                        {'op': 'rotate', 'input': '_d3', 'output': '_d4', 'shift': 1, 'direction': 'left'},
+                        {'op': 'modadd', 'inputs': ['_c1', '_d4'], 'output': '_c2'},
+                        {'op': 'xor', 'inputs': ['_b2', '_c2'], 'output': '_b3'},
+                        {'op': 'rotate', 'input': '_b3', 'output': '_b4', 'shift': 1, 'direction': 'left'},
+                    ],
+                    'results': {'a': '_a2', 'b': '_b4', 'c': '_c2', 'd': '_d4'},
+                },
+            },
+            'applications': [
+                {'macro': 'qr', 'bind': {'a': 'a', 'b': 'b', 'c': 'c', 'd': 'd'}},
+            ],
+        }
+        result = normalize_structured_config(
+            {'structure': 'arx', 'arx': arx}, {'blockSize': 32, 'branchNum': 4}
+        )
+        ops = result.arx['ops']
+
+        state = {'a': 0x5A, 'b': 0x3C, 'c': 0x1F, 'd': 0xE4}
+        out = apply_arx_ops(ops, state, 8)
+
+        # 手算（移位量=1，模 2^8）
+        a, b, c, d = 0x5A, 0x3C, 0x1F, 0xE4
+        a1 = (a + b) & 0xFF
+        d1 = d ^ a1
+        d2 = ((d1 << 1) | (d1 >> 7)) & 0xFF
+        c1 = (c + d2) & 0xFF
+        b1 = b ^ c1
+        b2 = ((b1 << 1) | (b1 >> 7)) & 0xFF
+        a2 = (a1 + b2) & 0xFF
+        d3 = d2 ^ a2
+        d4 = ((d3 << 1) | (d3 >> 7)) & 0xFF
+        c2 = (c1 + d4) & 0xFF
+        b3 = b2 ^ c2
+        b4 = ((b3 << 1) | (b3 >> 7)) & 0xFF
+
+        assert out['a'] == a2
+        assert out['b'] == b4
+        assert out['c'] == c2
+        assert out['d'] == d4
