@@ -80,6 +80,17 @@
             </div>
           </el-col>
         </el-row>
+        <div class="viz-actions">
+          <el-button
+            type="primary"
+            size="small"
+            data-testid="mark-on-graph"
+            :disabled="!hasVisualizableTrails"
+            @click="onMarkOnGraph"
+          >
+            🧭 在图上标记
+          </el-button>
+        </div>
       </section>
 
       <!-- 差分路径表格 -->
@@ -108,6 +119,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { AnalysisResult } from '@/stores/useResultsStore'
+import { usePathVizStore } from '@/stores/usePathVizStore'
 import RoundFunctionBadge from '@/components/roundfunc/RoundFunctionBadge.vue'
 import ResultsTable from './ResultsTable.vue'
 import StatisticsChart from './StatisticsChart.vue'
@@ -121,10 +133,34 @@ const props = withDefaults(defineProps<Props>(), {
   compact: false
 })
 
+const pathVizStore = usePathVizStore()
+
 // Computed
 const algorithmName = computed(() => {
   return props.data?.data?.algorithm || 'Unknown'
 })
+
+const hasVisualizableTrails = computed(() =>
+  Boolean(
+    props.data?.data?.solutions?.length
+    && props.data?.data?.io_map
+    && props.data?.data?.round_num,
+  )
+)
+
+function onMarkOnGraph() {
+  const d = props.data?.data
+  if (!d?.solutions || !d.io_map) return
+  pathVizStore.open({
+    solutions: d.solutions,
+    io_map: d.io_map,
+    round_num: d.round_num,
+    total_probability: d.total_probability,
+    probability_power2: d.probability_power2,
+    trail_count: d.trail_count,
+    is_impossible: d.is_impossible,
+  })
+}
 
 const statusType = computed(() => {
   const status = props.data?.data?.solve_status
@@ -227,6 +263,10 @@ const statusText = computed(() => {
         color: var(--el-text-color-secondary);
         font-size: 12px;
       }
+    }
+
+    .viz-actions {
+      margin-top: 12px;
     }
   }
 
