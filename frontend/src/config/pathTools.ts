@@ -44,7 +44,7 @@ export function applyMarkingToGraph(
   }
 
   // 2) HTML 覆盖层：输入/输出节点徽标 + 传播边徽标
-  renderPropagationOverlay(graph, overlayEl, nodes, refs, marks)
+  renderPropagationOverlay(graph, overlayEl, nodes, refs, marks, opts.ioMap)
 }
 
 /**
@@ -58,6 +58,7 @@ export function renderPropagationOverlay(
   nodes: Node[],
   refs: GraphNodeRef[],
   marks: Record<string, NodeMark>,
+  ioMap: IoMap,
 ): void {
   if (!overlayEl) return
   overlayEl.innerHTML = ''
@@ -75,9 +76,13 @@ export function renderPropagationOverlay(
   }
 
   // 2b) 传播边徽标（源节点输出非零）
+  // 跳过与输入/输出节点直接相连的边界边：其值已由 I/O 节点徽标覆盖，避免重复。
   for (const edge of graph.getEdges()) {
     const src = edge.getSourceNode()
-    if (!src) continue
+    const tgt = edge.getTargetNode()
+    if (!src || !tgt) continue
+    if (ioMap.inputs.includes(src.id)) continue   // 输入节点连出的边 = 输入边界值
+    if (ioMap.outputs.includes(tgt.id)) continue  // 连入输出节点的边 = 输出边界值
     const srcMark = marks[src.id]
     if (!srcMark?.active || !srcMark.value) continue
     const view = graph.findViewByCell(edge) as { getPointAtRatio?: (r: number) => { x: number; y: number } } | null
