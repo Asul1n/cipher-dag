@@ -48,6 +48,40 @@
         </el-row>
       </section>
 
+      <!-- 固定路径差分概率摘要 -->
+      <section
+        v-if="data.data?.total_probability !== undefined"
+        class="fixed-path-summary"
+      >
+        <h3 class="section-title">差分概率摘要</h3>
+        <el-alert
+          v-if="data.data.is_impossible"
+          title="该差分为不可能差分"
+          description="固定输入输出差分下无任何传播轨迹。"
+          type="warning"
+          :closable="false"
+          show-icon
+          class="impossible-banner"
+        />
+        <el-row :gutter="16">
+          <el-col :span="8">
+            <div class="info-item">
+              <span class="label">总概率 Pr[ΔX→ΔY]:</span>
+              <span class="value">{{ data.data.total_probability }}</span>
+              <span v-if="data.data.probability_power2" class="approx">
+                ≈ {{ data.data.probability_power2 }}
+              </span>
+            </div>
+          </el-col>
+          <el-col :span="8">
+            <div class="info-item">
+              <span class="label">轨迹数:</span>
+              <span class="value">{{ data.data.trail_count }}</span>
+            </div>
+          </el-col>
+        </el-row>
+      </section>
+
       <!-- 差分路径表格 -->
       <section class="paths-table">
         <ResultsTable
@@ -163,6 +197,37 @@ const statusText = computed(() => {
 
   .paths-table {
     margin-bottom: 20px;
+  }
+
+  .fixed-path-summary {
+    margin-bottom: 20px;
+    padding: 12px;
+    background: var(--el-fill-color-light);
+    border-radius: 4px;
+
+    .impossible-banner {
+      margin-bottom: 12px;
+    }
+
+    .info-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+
+      .label {
+        color: var(--el-text-color-secondary);
+        font-size: 13px;
+      }
+
+      .value {
+        font-weight: 500;
+      }
+
+      .approx {
+        color: var(--el-text-color-secondary);
+        font-size: 12px;
+      }
+    }
   }
 
   .statistics {
