@@ -33,6 +33,9 @@ class StpDiffAnalyzer(BaseGraphParser):
         # 新增：用户约束列表
         self.user_constraints: List[Dict] = []
 
+        # 新增：固定路径差分配置（固定 ΔX→ΔY）
+        self._fixed_path: Optional[Dict] = None
+
         self.config = CipherConfig(
             block_size=self.block_size,
             rounds=self.round_num,
@@ -78,6 +81,79 @@ class StpDiffAnalyzer(BaseGraphParser):
         """
         self.user_constraints = constraints
         logger.info(f"接收到 {len(constraints)} 条用户约束")
+
+    def set_fixed_path(self, input_mode: str, input_diff: Any, output_diff: Any) -> None:
+        """
+        设置固定路径差分配置（固定 ΔX→ΔY）。
+
+        Args:
+            input_mode: 'branch' 或 'state'
+            input_diff: branch 模式为每分支值列表；state 模式为完整状态字符串
+            output_diff: 同上
+        """
+        self._fixed_path = {
+            'input_mode': input_mode,
+            'input_diff': input_diff,
+            'output_diff': output_diff,
+        }
+        logger.info(f"设置固定路径: mode={input_mode}, input={input_diff}, output={output_diff}")
+
+    def _normalize_branch_diff(self, diff: Any, width_hex: int) -> List[str]:
+        """将输入/输出差分规范化为逐分支十六进制字符串列表（不含前缀，长度=width_hex）。
+
+        - 列表（branch 模式）→ 逐项规范化
+        - 字符串（state 模式）→ 按分支位宽切分完整状态值
+        """
+        if isinstance(diff, list):
+            values = diff
+        else:
+            hex_str = str(diff).lower()
+            for prefix in ('0x', '0hex'):
+                if hex_str.startswith(prefix):
+                    hex_str = hex_str[len(prefix):]
+            total_hex = self.block_size // 4
+            hex_str = hex_str.zfill(total_hex)
+            values = [hex_str[i:i + width_hex] for i in range(0, total_hex, width_hex)]
+
+        result = []
+        for v in values:
+            hs = str(v).lower()
+            for prefix in ('0x', '0hex'):
+                if hs.startswith(prefix):
+                    hs = hs[len(prefix):]
+            result.append(hs.zfill(width_hex))
+        return result
+
+    def _apply_fixed_path_constraints(self) -> None:
+        """注入固定输入输出差分约束：逐分支固定 input{i}_r1 与 output{i}_rN。"""
+        fp = self._fixed_path
+        if not fp:
+            return
+
+        width_hex = self.default_width // 4
+        input_values = self._normalize_branch_diff(fp['input_diff'], width_hex)
+        output_values = self._normalize_branch_diff(fp['output_diff'], width_hex)
+
+        if len(input_values) != len(self._input_idx):
+            raise ValueError(
+                f"输入差分分支数 {len(input_values)} 与实际输入节点数 {len(self._input_idx)} 不符")
+        if len(output_values) != len(self._output_idx):
+            raise ValueError(
+                f"输出差分分支数 {len(output_values)} 与实际输出节点数 {len(self._output_idx)} 不符")
+
+        # 固定输入差分（第一轮输入）
+        for nid, idx in sorted(self._input_idx.items(), key=lambda kv: kv[1]):
+            var = self.get_var(nid, 1)
+            self.ensure_declaration(var, self.default_width)
+            self.backend.constraints.append(f"ASSERT({var} = 0hex{input_values[idx - 1]});")
+            logger.info(f"固定输入差分: {var} = 0hex{input_values[idx - 1]}")
+
+        # 固定输出差分（最后一轮输出）
+        for nid, idx in sorted(self._output_idx.items(), key=lambda kv: kv[1]):
+            var = self.get_var(nid, self.round_num)
+            self.ensure_declaration(var, self.default_width)
+            self.backend.constraints.append(f"ASSERT({var} = 0hex{output_values[idx - 1]});")
+            logger.info(f"固定输出差分: {var} = 0hex{output_values[idx - 1]}")
 
     def apply_constraints(self) -> None:
         """
@@ -240,6 +316,9 @@ class StpDiffAnalyzer(BaseGraphParser):
         try:
             # 应用用户约束（新增）
             self.apply_constraints()
+
+            # 应用固定路径差分约束（新增）
+            self._apply_fixed_path_constraints()
 
             self._add_initial_non_zero_constraint()
 
