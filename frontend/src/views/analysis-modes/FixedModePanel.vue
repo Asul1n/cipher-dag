@@ -1,284 +1,252 @@
 <!-- frontend/src/views/analysis-modes/FixedModePanel.vue -->
 <template>
   <div class="fixed-mode-wrapper">
-    <ConfigPageLayout title="固定路径验证" subtitle="固定输入输出条件，验证特定的差分或线性传播路径。">
+    <ConfigPageLayout title="固定路径验证" subtitle="固定输入输出差分，验证差分传播路径。">
       <template #content>
-      <ConfigCard title="分析类型" cardId="fixed-analysis-type" :index="1">
-        <OptionCards
-          v-model="store.fixedParams.analysisType"
-          :options="analysisTypeOptions"
-        />
-        <p class="type-description">{{ analysisTypeDescription }}</p>
-      </ConfigCard>
+        <ConfigCard title="分析类型" cardId="fixed-analysis-type" :index="1">
+          <OptionCards
+            v-model="store.fixedParams.analysisType"
+            :options="analysisTypeOptions"
+          />
+        </ConfigCard>
 
-      <ConfigCard title="路径约束" cardId="fixed-path-constraints" :index="2">
-        <!-- Input Mode Selection -->
-        <div class="input-mode-selection">
-          <label class="group-label">输入模式</label>
-          <el-radio-group v-model="inputMode" class="mode-radio-group">
-            <el-radio-button value="branch">按分支输入</el-radio-button>
-            <el-radio-button value="state">整轮 State 输入</el-radio-button>
-          </el-radio-group>
-        </div>
+        <ConfigCard title="路径约束" cardId="fixed-path-constraints" :index="2">
+          <div class="input-mode-selection">
+            <label class="group-label">输入模式</label>
+            <el-radio-group v-model="inputMode" class="mode-radio-group">
+              <el-radio-button value="branch">按分支输入</el-radio-button>
+              <el-radio-button value="state">整轮 State 输入</el-radio-button>
+            </el-radio-group>
+          </div>
 
-        <!-- Branch Input Mode -->
-        <div v-if="inputMode === 'branch'" class="branch-input-section">
-          <div class="constraint-group">
-            <label class="group-label">{{ inputLabel }}</label>
-            <div class="branch-grid">
-              <div v-for="(branch, index) in inputBranches" :key="`input-${index}`" class="branch-item">
-                <label class="branch-label">分支 {{ index }}</label>
-                <div class="input-combo">
-                  <el-select v-model="branch.format" class="format-select" @change="updateBranchValue('input', index)">
-                    <el-option label="HEX" value="hex" />
-                    <el-option label="BIN" value="bin" />
-                    <el-option label="DEC" value="dec" />
-                  </el-select>
-                  <el-input
-                    v-model="branch.value"
-                    :placeholder="getPlaceholder(branch.format)"
-                    @input="updateBranchValue('input', index)"
-                  >
-                    <template #prefix>
-                      <span class="format-prefix">{{ getFormatPrefix(branch.format) }}</span>
-                    </template>
-                  </el-input>
+          <!-- Branch Input Mode -->
+          <div v-if="inputMode === 'branch'" class="branch-input-section">
+            <div class="constraint-group">
+              <label class="group-label">{{ inputLabel }}</label>
+              <div class="branch-grid">
+                <div v-for="(branch, index) in inputBranches" :key="`input-${index}`" class="branch-item">
+                  <label class="branch-label">分支 {{ index }}</label>
+                  <div class="input-combo">
+                    <el-select v-model="branch.format" class="format-select" @change="updateBranchValue('input', index)">
+                      <el-option label="HEX" value="hex" />
+                      <el-option label="BIN" value="bin" />
+                      <el-option label="DEC" value="dec" />
+                    </el-select>
+                    <el-input
+                      v-model="branch.value"
+                      :placeholder="getPlaceholder(branch.format)"
+                      @input="updateBranchValue('input', index)"
+                    >
+                      <template #prefix>
+                        <span class="format-prefix">{{ getFormatPrefix(branch.format) }}</span>
+                      </template>
+                    </el-input>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="constraint-group">
+              <label class="group-label">{{ outputLabel }}</label>
+              <div class="branch-grid">
+                <div v-for="(branch, index) in outputBranches" :key="`output-${index}`" class="branch-item">
+                  <label class="branch-label">分支 {{ index }}</label>
+                  <div class="input-combo">
+                    <el-select v-model="branch.format" class="format-select" @change="updateBranchValue('output', index)">
+                      <el-option label="HEX" value="hex" />
+                      <el-option label="BIN" value="bin" />
+                      <el-option label="DEC" value="dec" />
+                    </el-select>
+                    <el-input
+                      v-model="branch.value"
+                      :placeholder="getPlaceholder(branch.format)"
+                      @input="updateBranchValue('output', index)"
+                    >
+                      <template #prefix>
+                        <span class="format-prefix">{{ getFormatPrefix(branch.format) }}</span>
+                      </template>
+                    </el-input>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
 
-          <div class="constraint-group">
-            <label class="group-label">{{ outputLabel }}</label>
-            <div class="branch-grid">
-              <div v-for="(branch, index) in outputBranches" :key="`output-${index}`" class="branch-item">
-                <label class="branch-label">分支 {{ index }}</label>
-                <div class="input-combo">
-                  <el-select v-model="branch.format" class="format-select" @change="updateBranchValue('output', index)">
-                    <el-option label="HEX" value="hex" />
-                    <el-option label="BIN" value="bin" />
-                    <el-option label="DEC" value="dec" />
-                  </el-select>
-                  <el-input
-                    v-model="branch.value"
-                    :placeholder="getPlaceholder(branch.format)"
-                    @input="updateBranchValue('output', index)"
-                  >
-                    <template #prefix>
-                      <span class="format-prefix">{{ getFormatPrefix(branch.format) }}</span>
-                    </template>
-                  </el-input>
-                </div>
+          <!-- State Input Mode -->
+          <div v-else class="state-input-section">
+            <div class="constraint-group">
+              <label class="group-label">{{ inputLabel }}</label>
+              <div class="input-combo">
+                <el-select v-model="inputFormat" class="format-select">
+                  <el-option label="HEX" value="hex" />
+                  <el-option label="BIN" value="bin" />
+                  <el-option label="DEC" value="dec" />
+                </el-select>
+                <el-input
+                  v-model="inputState"
+                  :placeholder="inputPlaceholder"
+                  @input="handleInputChange"
+                >
+                  <template #prefix>
+                    <span class="format-prefix">{{ formatPrefix }}</span>
+                  </template>
+                </el-input>
+              </div>
+            </div>
+
+            <div class="constraint-group">
+              <label class="group-label">{{ outputLabel }}</label>
+              <div class="input-combo">
+                <el-select v-model="outputFormat" class="format-select">
+                  <el-option label="HEX" value="hex" />
+                  <el-option label="BIN" value="bin" />
+                  <el-option label="DEC" value="dec" />
+                </el-select>
+                <el-input
+                  v-model="outputState"
+                  :placeholder="outputPlaceholder"
+                  @input="handleOutputChange"
+                >
+                  <template #prefix>
+                    <span class="format-prefix">{{ outputFormatPrefix }}</span>
+                  </template>
+                </el-input>
               </div>
             </div>
           </div>
-        </div>
+        </ConfigCard>
 
-        <!-- State Input Mode -->
-        <div v-else class="state-input-section">
-          <div class="constraint-group">
-            <label class="group-label">{{ inputLabel }}</label>
-            <div class="input-combo">
-              <el-select v-model="inputFormat" class="format-select">
-                <el-option label="HEX" value="hex" />
-                <el-option label="BIN" value="bin" />
-                <el-option label="DEC" value="dec" />
-              </el-select>
-              <el-input
-                v-model="inputState"
-                :placeholder="inputPlaceholder"
-                @input="handleInputChange"
-              >
-                <template #prefix>
-                  <span class="format-prefix">{{ formatPrefix }}</span>
-                </template>
-              </el-input>
+        <ConfigCard title="搜索参数" cardId="fixed-search-params" :index="3" :defaultCollapsed="true">
+          <div class="param-grid">
+            <ParamCard label="搜索深度" unit="轮" hint="范围 1-32">
+              <el-input-number
+                v-model="store.fixedParams.searchDepth"
+                :min="1" :max="32" :step="1"
+                class="full-width"
+              />
+            </ParamCard>
+            <ParamCard label="最大活跃 S-box 数" unit="个" hint="范围 0-100">
+              <el-input-number
+                v-model="store.fixedParams.maxActiveSBoxes"
+                :min="0" :max="100" :step="1"
+                class="full-width"
+              />
+            </ParamCard>
+          </div>
+          <div class="threshold-row">
+            <label class="group-label">概率阈值</label>
+            <el-input v-model="store.fixedParams.threshold" placeholder="例如: 2^-32" />
+          </div>
+        </ConfigCard>
+
+        <ConfigCard title="高级约束" cardId="fixed-advanced-constraints" :index="4" :defaultCollapsed="true">
+          <div class="inline-constraints">
+            <div class="constraint-toolbar">
+              <el-button type="primary" size="small" @click="onAddConstraint">
+                <el-icon><Plus /></el-icon>添加约束
+              </el-button>
+              <el-button size="small" @click="onImport">导入</el-button>
+              <el-button size="small" @click="onExport">导出</el-button>
+              <el-button size="small" @click="showTemplates = true">模板</el-button>
             </div>
-            <p class="input-hint">
-              <el-icon><InfoFilled /></el-icon>
-              <span>{{ inputHint }}</span>
-            </p>
-          </div>
 
-          <div class="constraint-group">
-            <label class="group-label">{{ outputLabel }}</label>
-            <div class="input-combo">
-              <el-select v-model="outputFormat" class="format-select">
-                <el-option label="HEX" value="hex" />
-                <el-option label="BIN" value="bin" />
-                <el-option label="DEC" value="dec" />
-              </el-select>
-              <el-input
-                v-model="outputState"
-                :placeholder="outputPlaceholder"
-                @input="handleOutputChange"
-              >
-                <template #prefix>
-                  <span class="format-prefix">{{ outputFormatPrefix }}</span>
-                </template>
-              </el-input>
-            </div>
-            <p class="input-hint">
-              <el-icon><InfoFilled /></el-icon>
-              <span>{{ outputHint }}</span>
-            </p>
-          </div>
-        </div>
-      </ConfigCard>
-
-      <ConfigCard title="搜索参数" cardId="fixed-search-params" :index="3" :defaultCollapsed="true">
-        <div class="param-grid">
-          <ParamCard label="搜索深度" unit="轮" hint="范围 1-32">
-            <el-input-number
-              v-model="store.fixedParams.searchDepth"
-              :min="1"
-              :max="32"
-              :step="1"
-              class="full-width"
+            <ConstraintList
+              v-if="constraintStore.constraintCount > 0"
+              @edit="onEditConstraint"
             />
-          </ParamCard>
+            <el-empty v-else description="暂无约束" :image-size="80" />
 
-          <ParamCard label="最大活跃 S-box 数" unit="个" hint="范围 0-100">
-            <el-input-number
-              v-model="store.fixedParams.maxActiveSBoxes"
-              :min="0"
-              :max="100"
-              :step="1"
-              class="full-width"
+            <ConstraintEditor
+              v-if="showEditor"
+              :mode="editorMode"
+              :constraint="editingConstraint"
+              @save="onSaveConstraint"
+              @cancel="onCancelEdit"
             />
-          </ParamCard>
-        </div>
 
-        <div class="threshold-row">
-          <label class="group-label">概率阈值</label>
-          <el-input v-model="store.fixedParams.threshold" placeholder="例如: 2^-32" />
-        </div>
-      </ConfigCard>
-
-      <ConfigCard title="方法论说明" cardId="fixed-methodology" :index="4" :defaultCollapsed="true">
-        <div class="methodology-content">
-          <p v-if="store.fixedParams.analysisType === 'diff'">
-            差分分析通过追踪输入输出差分的传播路径，计算差分概率。
-          </p>
-          <p v-else>
-            线性分析通过追踪线性掩码的传播，寻找具有显著偏差的线性特征。
-          </p>
-          <div class="formula-box">
-            <span v-if="store.fixedParams.analysisType === 'diff'">
-              $$ Pr[\Delta X \to \Delta Y] = \sum_{path} \prod_{i} p_i $$
-            </span>
-            <span v-else>
-              $$ |Bias(\Gamma X \cdot X \oplus \Gamma Y \cdot Y)| $$
-            </span>
+            <ConstraintTemplates
+              v-if="showTemplates"
+              @apply="onApplyTemplate"
+              @close="showTemplates = false"
+            />
           </div>
-          <ul class="doc-notes">
-            <li>支持 16/32/64/128 位分组算法</li>
-            <li>自动识别活跃 S-box</li>
-            <li>支持 ARX 和 SPN 结构</li>
-          </ul>
-        </div>
-      </ConfigCard>
-    </template>
+        </ConfigCard>
+      </template>
 
-    <template #summary>
-      <SummaryPanel :items="summaryItems">
-        <template #actions>
-          <el-button class="primary-action" type="primary" @click="submitAnalysis">
-            <el-icon><VideoPlay /></el-icon>
-            <span>执行验证</span>
-          </el-button>
-          <el-button class="secondary-action" @click="onConstraintConfig">
-            <el-icon><Setting /></el-icon>
-            <span>高级约束</span>
-          </el-button>
-        </template>
-      </SummaryPanel>
-    </template>
+      <template #summary>
+        <SummaryPanel :items="summaryItems">
+          <template #actions>
+            <el-button class="primary-action" type="primary" @click="submitAnalysis">
+              <el-icon><VideoPlay /></el-icon>
+              <span>执行验证</span>
+            </el-button>
+          </template>
+        </SummaryPanel>
+      </template>
     </ConfigPageLayout>
-
-    <ConstraintManager />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
-import { Setting, VideoPlay, InfoFilled } from '@element-plus/icons-vue'
+import { ref, computed, watch } from 'vue'
+import { VideoPlay, Plus } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
 import { useAnalysisStore } from '@/stores/useAnalysisStore'
 import { useConstraintStore } from '@/stores/useConstraintStore'
-import { useDiffAnalysisService } from '@/api/analyze/diff'
-import { useLinearAnalysisService } from '@/api/analyze/linear'
+import { useProjectStore } from '@/stores/useProjectStore'
+import { useDiffAnalysisService, type FixedPathParams } from '@/api/analyze/diff'
+import type { Constraint } from '@/types/constraint'
 import ConfigCard from '@/components/analysis/ConfigCard.vue'
 import ConfigPageLayout from '@/components/analysis/ConfigPageLayout.vue'
 import SummaryPanel from '@/components/analysis/SummaryPanel.vue'
 import OptionCards from '@/components/analysis/OptionCards.vue'
 import ParamCard from '@/components/analysis/ParamCard.vue'
-import ConstraintManager from '@/components/constraints/ConstraintManager.vue'
-import { ElMessage } from 'element-plus'
+import ConstraintList from '@/components/constraints/ConstraintList.vue'
+import ConstraintEditor from '@/components/constraints/ConstraintEditor.vue'
+import ConstraintTemplates from '@/components/constraints/ConstraintTemplates.vue'
 
 const store = useAnalysisStore()
 const constraintStore = useConstraintStore()
+const projectStore = useProjectStore()
 const diffService = useDiffAnalysisService()
-const linearService = useLinearAnalysisService()
 
 const inputFormat = ref<'hex' | 'bin' | 'dec'>('hex')
 const outputFormat = ref<'hex' | 'bin' | 'dec'>('hex')
-
-// Dual input mode state
 const inputMode = ref<'branch' | 'state'>('state')
 const inputState = ref(store.fixedParams.inputDiff || '0x0001')
 const outputState = ref(store.fixedParams.outputDiff || '0x1000')
 
-// Branch input arrays
-const inputBranches = ref<Array<{ value: string; format: 'hex' | 'bin' | 'dec' }>>([
-  { value: '', format: 'hex' },
-  { value: '', format: 'hex' },
-  { value: '', format: 'hex' },
-  { value: '', format: 'hex' }
-])
+// 高级约束内联状态
+const showEditor = ref(false)
+const editorMode = ref<'create' | 'edit'>('create')
+const editingConstraint = ref<Constraint | undefined>()
+const showTemplates = ref(false)
 
-const outputBranches = ref<Array<{ value: string; format: 'hex' | 'bin' | 'dec' }>>([
-  { value: '', format: 'hex' },
-  { value: '', format: 'hex' },
-  { value: '', format: 'hex' },
-  { value: '', format: 'hex' }
-])
+// 分支数来自基本参数配置
+const branchNum = computed(() => projectStore.config.branchNum)
+
+function makeBranches(): Array<{ value: string; format: 'hex' | 'bin' | 'dec' }> {
+  return Array.from({ length: branchNum.value }, () => ({ value: '', format: 'hex' }))
+}
+
+const inputBranches = ref(makeBranches())
+const outputBranches = ref(makeBranches())
+
+// 分支数变化时重建分支输入框
+watch(branchNum, (n) => {
+  inputBranches.value = Array.from({ length: n }, () => ({ value: '', format: 'hex' }))
+  outputBranches.value = Array.from({ length: n }, () => ({ value: '', format: 'hex' }))
+})
 
 const analysisTypeOptions = [
-  { value: 'diff', label: '差分分析', desc: '追踪差分传播路径' },
-  { value: 'linear', label: '线性分析', desc: '追踪线性掩码传播' },
-  { value: 'impossible', label: '不可能差分', desc: '验证不可能的差分路径' },
-  { value: 'zero-correlation', label: '零相关线性', desc: '验证零相关线性特征' }
+  { value: 'diff', label: '差分分析', desc: '固定输入输出差分，验证传播路径' },
+  { value: 'linear', label: '线性分析', desc: '追踪线性掩码传播（后续版本）', disabled: true },
+  { value: 'impossible', label: '不可能差分', desc: '验证不可能差分路径（后续版本）', disabled: true },
+  { value: 'zero-correlation', label: '零相关线性', desc: '验证零相关特征（后续版本）', disabled: true }
 ]
 
-const inputLabel = computed(() => {
-  switch (store.fixedParams.analysisType) {
-    case 'diff': return '输入差分'
-    case 'impossible': return '输入差分'
-    case 'linear': return '输入掩码'
-    case 'zero-correlation': return '输入掩码'
-    default: return '输入差分'
-  }
-})
-
-const outputLabel = computed(() => {
-  switch (store.fixedParams.analysisType) {
-    case 'diff': return '输出差分'
-    case 'impossible': return '输出差分'
-    case 'linear': return '输出掩码'
-    case 'zero-correlation': return '输出掩码'
-    default: return '输出差分'
-  }
-})
-
-const analysisTypeDescription = computed(() => {
-  switch (store.fixedParams.analysisType) {
-    case 'diff': return '追踪差分传播路径，计算差分概率。'
-    case 'impossible': return '验证不可能的差分路径，寻找矛盾条件。'
-    case 'linear': return '追踪线性掩码传播，寻找线性特征。'
-    case 'zero-correlation': return '验证零相关线性特征，寻找独立子集。'
-    default: return '追踪差分传播路径，计算差分概率。'
-  }
-})
+const inputLabel = '输入差分'
+const outputLabel = '输出差分'
 
 const inputPlaceholder = computed(() => {
   switch (inputFormat.value) {
@@ -293,22 +261,6 @@ const outputPlaceholder = computed(() => {
     case 'hex': return '例如: 00000001'
     case 'bin': return '例如: 0001...'
     case 'dec': return '例如: 1'
-  }
-})
-
-const inputHint = computed(() => {
-  switch (inputFormat.value) {
-    case 'hex': return '十六进制格式，输入 0-9 和 A-F'
-    case 'bin': return '二进制格式，输入 0 和 1'
-    case 'dec': return '十进制格式，输入纯数字'
-  }
-})
-
-const outputHint = computed(() => {
-  switch (outputFormat.value) {
-    case 'hex': return '十六进制格式，输入 0-9 和 A-F'
-    case 'bin': return '二进制格式，输入 0 和 1'
-    case 'dec': return '十进制格式，输入纯数字'
   }
 })
 
@@ -328,28 +280,28 @@ const outputFormatPrefix = computed(() => {
   }
 })
 
-const summaryItems = computed(() => {
-  const analysisTypeLabels: Record<string, string> = {
-    'diff': '差分分析',
-    'impossible': '不可能差分',
-    'linear': '线性分析',
-    'zero-correlation': '零相关线性'
+const summaryItems = computed(() => [
+  { label: '输入差分', value: currentInputDisplay() },
+  { label: '输出差分', value: currentOutputDisplay() },
+  { label: '轮数', value: `${projectStore.config.roundNum} 轮` }
+])
+
+function currentInputDisplay(): string {
+  if (inputMode.value === 'branch') {
+    const filled = inputBranches.value.filter(b => b.value.trim()).map(b => b.value)
+    return filled.length ? filled.join(', ') : '-'
   }
+  return inputState.value || '-'
+}
 
-  return [
-    { label: '分析类型', value: analysisTypeLabels[store.fixedParams.analysisType] || '差分分析' },
-    { label: inputLabel.value, value: store.fixedParams.inputDiff || '-' },
-    { label: outputLabel.value, value: store.fixedParams.outputDiff || '-' },
-    { label: '搜索深度', value: `${store.fixedParams.searchDepth || 0} 轮` }
-  ]
-})
+function currentOutputDisplay(): string {
+  if (inputMode.value === 'branch') {
+    const filled = outputBranches.value.filter(b => b.value.trim()).map(b => b.value)
+    return filled.length ? filled.join(', ') : '-'
+  }
+  return outputState.value || '-'
+}
 
-// Computed property to check if analysis is differential
-const isDiffAnalysis = computed(() =>
-  store.fixedParams.analysisType === 'diff' || store.fixedParams.analysisType === 'impossible'
-)
-
-// Helper functions for branch inputs
 function getPlaceholder(format: 'hex' | 'bin' | 'dec'): string {
   switch (format) {
     case 'hex': return '例如: 80000000'
@@ -369,16 +321,11 @@ function getFormatPrefix(format: 'hex' | 'bin' | 'dec'): string {
 function updateBranchValue(type: 'input' | 'output', index: number) {
   const branches = type === 'input' ? inputBranches.value : outputBranches.value
   const branch = branches[index]
-
   if (!branch) return
 
   const value = branch.value.trim()
-
   if (!value) return
-
-  if (!validate(value, branch.format)) {
-    return
-  }
+  if (!validate(value, branch.format)) return
 
   const hexValue = convertToHex(value, branch.format)
   branch.value = hexValue
@@ -420,72 +367,118 @@ function convertToHex(value: string, format: 'hex' | 'bin' | 'dec'): string {
   }
 }
 
-function onConstraintConfig() {
-  constraintStore.isManagerVisible = true
+// ---- 高级约束（内联） ----
+function onAddConstraint() {
+  editorMode.value = 'create'
+  editingConstraint.value = undefined
+  showEditor.value = true
 }
 
-function buildPayload() {
-  const payload: any = {
-    analysisType: store.fixedParams.analysisType,
+function onEditConstraint(constraint: Constraint) {
+  editorMode.value = 'edit'
+  editingConstraint.value = constraint
+  showEditor.value = true
+}
+
+function onSaveConstraint(constraintData: Omit<Constraint, 'id' | 'createdAt' | 'updatedAt'>) {
+  if (editorMode.value === 'create') {
+    constraintStore.addConstraint(constraintData)
+    ElMessage.success('约束已添加')
+  } else if (editingConstraint.value) {
+    constraintStore.updateConstraint(editingConstraint.value.id, constraintData)
+    ElMessage.success('约束已更新')
+  }
+  showEditor.value = false
+}
+
+function onCancelEdit() {
+  showEditor.value = false
+}
+
+function onImport() {
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.accept = '.json'
+  input.onchange = (e) => {
+    const file = (e.target as HTMLInputElement).files?.[0]
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = (ev) => {
+      try {
+        const data = JSON.parse(ev.target?.result as string)
+        if (Array.isArray(data)) {
+          constraintStore.importConstraints(data)
+          ElMessage.success(`成功导入 ${data.length} 条约束`)
+        } else {
+          ElMessage.error('无效的约束文件格式')
+        }
+      } catch {
+        ElMessage.error('文件解析失败')
+      }
+    }
+    reader.readAsText(file)
+  }
+  input.click()
+}
+
+function onExport() {
+  const constraints = constraintStore.exportConstraints()
+  const json = JSON.stringify(constraints, null, 2)
+  const blob = new Blob([json], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `constraints_${new Date().toISOString().slice(0, 10)}.json`
+  a.click()
+  URL.revokeObjectURL(url)
+  ElMessage.success('约束已导出')
+}
+
+function onApplyTemplate(templateId: string) {
+  constraintStore.applyTemplate(templateId)
+  showTemplates.value = false
+  ElMessage.success('模板已应用')
+}
+
+// ---- 提交 ----
+function buildFixedPath(): FixedPathParams {
+  if (inputMode.value === 'branch') {
+    const toHex = (b: { value: string; format: 'hex' | 'bin' | 'dec' }) => {
+      if (!b.value.trim()) return '0x0'
+      return b.format === 'hex'
+        ? (b.value.startsWith('0x') ? b.value : `0x${b.value}`)
+        : `0x${convertToHex(b.value.trim(), b.format)}`
+    }
+    return {
+      inputMode: 'branch',
+      inputDiff: inputBranches.value.map(toHex),
+      outputDiff: outputBranches.value.map(toHex),
+      searchDepth: store.fixedParams.searchDepth,
+      maxActiveSBoxes: store.fixedParams.maxActiveSBoxes,
+      threshold: store.fixedParams.threshold,
+    }
+  }
+  return {
+    inputMode: 'state',
+    inputDiff: inputState.value || '0x0001',
+    outputDiff: outputState.value || '0x1000',
     searchDepth: store.fixedParams.searchDepth,
     maxActiveSBoxes: store.fixedParams.maxActiveSBoxes,
-    threshold: store.fixedParams.threshold
+    threshold: store.fixedParams.threshold,
   }
-
-  if (inputMode.value === 'branch') {
-    // Branch mode: collect all branch values
-    const inputHexValues = inputBranches.value
-      .filter(b => b.value.trim())
-      .map(b => {
-        if (b.format === 'hex') return b.value.startsWith('0x') ? b.value : `0x${b.value}`
-        return `0x${convertToHex(b.value.trim(), b.format)}`
-      })
-
-    const outputHexValues = outputBranches.value
-      .filter(b => b.value.trim())
-      .map(b => {
-        if (b.format === 'hex') return b.value.startsWith('0x') ? b.value : `0x${b.value}`
-        return `0x${convertToHex(b.value.trim(), b.format)}`
-      })
-
-    payload.inputDiff = inputHexValues.length > 0 ? inputHexValues.join(',') : '0x0001'
-    payload.outputDiff = outputHexValues.length > 0 ? outputHexValues.join(',') : '0x1000'
-  } else {
-    // State mode: use single state values
-    payload.inputDiff = inputState.value || '0x0001'
-    payload.outputDiff = outputState.value || '0x1000'
-  }
-
-  return payload
 }
 
 async function submitAnalysis() {
   try {
-    const payload = buildPayload()
-
-    if (store.fixedParams.analysisType === 'linear') {
-      await linearService.startLinearAnalysis('fixed')
-    } else if (store.fixedParams.analysisType === 'zero-correlation') {
-      await linearService.startLinearAnalysis('fixed')
-    } else {
-      await diffService.startDifferentialAnalysis('fixed')
-    }
+    await diffService.startDifferentialAnalysis('fixed', buildFixedPath())
   } catch (error) {
     console.error('分析执行失败:', error)
   }
 }
 </script>
 
-<style lang="scss" scoped>
+<style scoped lang="scss">
 @use '@/styles/analysis' as *;
-
-.type-description {
-  margin: $spacing-md 0 0;
-  font-size: $font-size-base;
-  color: $color-text-secondary-dark;
-  padding-left: $spacing-md;
-  border-left: 3px solid $color-primary;
-}
 
 .input-mode-selection {
   margin-bottom: $spacing-xl;
@@ -564,15 +557,6 @@ async function submitAnalysis() {
   }
 }
 
-.input-hint {
-  display: flex;
-  align-items: center;
-  gap: $spacing-sm;
-  margin: $spacing-sm 0 0;
-  font-size: $font-size-xs;
-  color: $color-text-muted;
-}
-
 .param-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -595,48 +579,12 @@ async function submitAnalysis() {
   }
 }
 
-.methodology-content {
-  font-size: $font-size-base;
-  color: $color-text-secondary-dark;
-  line-height: $line-height-base;
-
-  p {
-    margin-bottom: $spacing-md;
+.inline-constraints {
+  .constraint-toolbar {
+    display: flex;
+    gap: $spacing-sm;
+    margin-bottom: $spacing-lg;
   }
-}
-
-.formula-box {
-  background: var(--bg-subtle);
-  padding: $spacing-lg;
-  margin: $spacing-md 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  text-align: center;
-  font-family: $font-family-mono;
-}
-
-.doc-notes {
-  padding-left: $spacing-lg;
-  margin: $spacing-md 0 0;
-
-  li {
-    margin-bottom: $spacing-sm;
-  }
-}
-
-.primary-action,
-.secondary-action {
-  width: 100%;
-  border-radius: var(--radius-md);
-  font-weight: $font-weight-semibold;
-}
-
-.primary-action {
-  height: 44px;
-}
-
-.secondary-action {
-  height: 40px;
 }
 
 .full-width {
