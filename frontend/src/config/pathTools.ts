@@ -36,8 +36,9 @@ export const DiffBadge = ToolsView.ToolItem.define<DiffBadgeOptions>({
     const badgeW = Math.max(22, text.length * 6 + padX * 2)
     const badgeH = 16
 
-    this.setAttrs({ body: { width: badgeW, height: badgeH } }, this.selectors.body as Element)
-    this.setAttrs({ label: { text, fontSize } }, this.selectors.label as Element)
+    // 注意：ToolItem.render() 把 markup 的 selectors 存进 this.childNodes（不是 this.selectors）
+    this.setAttrs({ body: { width: badgeW, height: badgeH } }, this.childNodes.body)
+    this.setAttrs({ label: { text, fontSize } }, this.childNodes.label)
 
     const bbox = (this.cellView as any).getBBox()
     const x = bbox.x + (bbox.width - badgeW) / 2

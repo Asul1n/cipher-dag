@@ -11,6 +11,18 @@ describe('DiffBadge tool', () => {
     expect(DiffBadge).toBeDefined()
   })
 
+  it('render() 不抛异常且渲染出 body/label 子节点', () => {
+    // 回归：ToolItem.render() 把 markup selectors 存进 childNodes，而非 selectors
+    const tool = new DiffBadge({ value: '0x00000001' })
+    ;(tool as any).cellView = {
+      cell: { id: 'n1', isNode: () => true, isEdge: () => false },
+      getBBox: () => ({ x: 0, y: 0, width: 100, height: 40 }),
+    }
+    expect(() => (tool as any).render()).not.toThrow()
+    expect((tool as any).childNodes.body).toBeTruthy()
+    expect((tool as any).childNodes.label).toBeTruthy()
+  })
+
   it('applyMarkingToGraph 对活跃节点 addTools、非活跃节点 removeTools', async () => {
     const { applyMarkingToGraph } = await import('./pathTools')
     const addTools = vi.fn()
