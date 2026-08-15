@@ -1,73 +1,5 @@
-import { ToolsView } from '@antv/x6'
-import { Dom } from '@antv/x6-common'
-import type { Graph } from '@antv/x6'
-// @antv/x6 主入口不导出 NodeTool（仅类型中有），需从注册表深路径导入
-import { NodeTool } from '@antv/x6/es/registry/tool/index.js'
-import { computeActiveByNode, type IoMap, type GraphNodeRef } from '@/utils/pathMapping'
-
-/** diff-badge tool 选项 */
-interface DiffBadgeOptions extends ToolsView.ToolItem.Options {
-  value?: string
-  yOffset?: number
-}
-
-/** 自定义 tool：节点上方显示差分值徽标。
- *
- * 注意必须用「类 + 原型方法」而非 ToolsView.ToolItem.define({ onRender, update })——
- * define 只把方法存进 options，不会挂到原型上，render() 调用的仍是基类空方法。
- */
-export class DiffBadge extends ToolsView.ToolItem<DiffBadgeOptions> {
-  onRender() {
-    this.update()
-  }
-
-  update() {
-    const { value, yOffset = 20 } = this.options
-    const text = String(value ?? '')
-    const fontSize = 10
-    const padX = 4
-    const badgeW = Math.max(22, text.length * 6 + padX * 2)
-    const badgeH = 16
-
-    // ToolItem.render() 把 markup 的 selectors 存进 this.childNodes（不是 this.selectors）。
-    // 所有样式/文本都在这里显式设置，不依赖 define 的 attrs（它不会自动应用且会干扰文本）。
-    const body = this.childNodes.body
-    const label = this.childNodes.label
-    if (body) {
-      Dom.attr(body, {
-        width: badgeW, height: badgeH,
-        fill: '#f97316', stroke: '#ffffff', 'stroke-width': 1, rx: 3, ry: 3,
-      })
-    }
-    if (label) {
-      // X6 的 setAttrs/Dom.attr 不会把 text 转成 textContent，直接用 textContent 设置文本
-      label.textContent = text
-      Dom.attr(label, {
-        x: badgeW / 2, y: badgeH / 2,
-        fill: '#ffffff', 'font-size': fontSize,
-        'text-anchor': 'middle', 'dominant-baseline': 'central',
-      })
-    }
-
-    const bbox = (this.cellView as any).getBBox()
-    const x = bbox.x + (bbox.width - badgeW) / 2
-    const y = bbox.y - badgeH - yOffset
-    Dom.attr(this.container, { transform: `translate(${x}, ${y})` })
-    return this
-  }
-}
-
-// 配置 markup 与 name（类式 tool 用静态 config 挂默认值，render() 读取 this.options.markup）
-DiffBadge.config({
-  name: 'diff-badge',
-  markup: [
-    { tagName: 'rect', selector: 'body' },
-    { tagName: 'text', selector: 'label' },
-  ],
-})
-
-// 注册到 NodeTool 注册表，使 node.addTools({ name: 'diff-badge' }) 可用
-NodeTool.registry.register('diff-badge', DiffBadge)
+import type { Graph, Node } from '@antv/x6'
+import { computeActiveByNode, type IoMap, type NodeMark } from '@/utils/pathMapping'
 
 /** 标记应用选项 */
 export interface MarkingOptions {
@@ -82,33 +14,91 @@ const BOUNDARY_ATTRS = { stroke: '#f97316', 'stroke-width': 2, fill: 'none' }
 
 /**
  * 将固定路径差分标记应用到 X6 图上：
- * 活跃节点叠加 boundary + diff-badge，非活跃节点清除 tools。
+ * - 活跃节点叠加内置 boundary tool（橙色高亮环）
+ * - 用 HTML 覆盖层在节点上方显示差分值徽标
+ *
+ * 不使用自定义 X6 tool：Vite 双包问题导致注册进深路径的 NodeTool 注册表
+ * 与 @antv/x6 主入口预打包实例的注册表不一致，addTools 按名查找永远找不到。
+ * 改用 graph.localToClient 定位的 HTML 徽标，完全可控、可测。
  */
 export function applyMarkingToGraph(
   graph: Graph | undefined,
+  overlayEl: HTMLElement | null,
   opts: MarkingOptions,
 ): void {
   if (!graph) return
-  const x6Nodes = graph.getNodes()
-  const nodes: GraphNodeRef[] = x6Nodes.map(n => ({
-    id: n.id,
-    // X6 节点 shape 为 cipher-{type}，去掉前缀得到后端命名用的 type
-    type: (n.shape || '').replace('cipher-', ''),
-  }))
+  const nodes = graph.getNodes()
+
+  // 计算每个节点的活跃状态与值
+  const refs = nodes.map(n => ({ id: n.id, type: (n.shape || '').replace('cipher-', '') }))
   const marks = computeActiveByNode(
-    opts.trails, opts.ioMap, nodes, opts.round, opts.trailIndex, opts.showUnion,
+    opts.trails, opts.ioMap, refs, opts.round, opts.trailIndex, opts.showUnion,
   )
 
-  for (const node of x6Nodes) {
-    const mark = marks[node.id]
-    if (mark?.active) {
-      const value = mark.value ?? ''
-      node.addTools([
-        { name: 'boundary', args: { padding: 4, useCellGeometry: true, attrs: BOUNDARY_ATTRS } },
-        { name: 'diff-badge', args: { value } },
-      ])
-    } else {
-      node.removeTools()
+  // 1) boundary 高亮环：先清后加，避免工具叠加
+  for (const node of nodes) {
+    node.removeTools()
+    if (marks[node.id]?.active) {
+      node.addTools([{ name: 'boundary', args: { padding: 4, useCellGeometry: true, attrs: BOUNDARY_ATTRS } }])
     }
   }
+
+  // 2) HTML 覆盖层徽标
+  renderValueOverlay(graph, overlayEl, nodes, marks)
+}
+
+/**
+ * 在覆盖层中渲染每个活跃节点的差分值徽标。
+ * 徽标为 position:fixed 的小块，位于节点顶边中心上方。
+ */
+export function renderValueOverlay(
+  graph: Graph,
+  overlayEl: HTMLElement | null,
+  nodes: Node[],
+  marks: Record<string, NodeMark>,
+): void {
+  if (!overlayEl) return
+  overlayEl.innerHTML = ''
+
+  for (const node of nodes) {
+    const mark = marks[node.id]
+    if (!mark?.active || !mark.value) continue
+
+    const pos = node.position()
+    const size = node.size()
+    const p = graph.localToClient(pos.x + size.width / 2, pos.y)
+
+    const badge = document.createElement('div')
+    badge.className = 'path-value-badge'
+    badge.textContent = mark.value
+    badge.style.left = `${p.x}px`
+    badge.style.top = `${p.y}px`
+    overlayEl.appendChild(badge)
+  }
+}
+
+/** 覆盖层徽标样式（挂到 document，供 FlowCanvas 里的覆盖层使用） */
+export function injectValueBadgeStyle(): void {
+  if (document.getElementById('path-value-badge-style')) return
+  const style = document.createElement('style')
+  style.id = 'path-value-badge-style'
+  style.textContent = `
+.path-value-badge {
+  position: fixed;
+  transform: translate(-50%, -100%);
+  margin-top: -4px;
+  background: #f97316;
+  color: #ffffff;
+  font-size: 10px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 3px;
+  font-family: monospace;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 40;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+}
+`
+  document.head.appendChild(style)
 }

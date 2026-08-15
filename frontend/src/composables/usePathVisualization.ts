@@ -2,15 +2,23 @@ import { ref, watch, onUnmounted } from 'vue'
 import type { Ref } from 'vue'
 import type { Graph } from '@antv/x6'
 import { usePathVizStore } from '@/stores/usePathVizStore'
-import { applyMarkingToGraph } from '@/config/pathTools'
+import { applyMarkingToGraph, injectValueBadgeStyle } from '@/config/pathTools'
 
 /**
  * 将 pathViz store 的状态应用到 X6 图，并驱动轮次自动播放。
  * 在 FlowCanvas 中调用一次；store 变化时自动 applyMarkingToGraph。
+ *
+ * @param graph       X6 图实例（shallowRef）
+ * @param overlayEl   差分值徽标覆盖层容器（position:fixed，位于画布上层）
  */
-export function usePathVisualization(graph: Ref<Graph | undefined>) {
+export function usePathVisualization(
+  graph: Ref<Graph | undefined>,
+  overlayEl: Ref<HTMLElement | null>,
+) {
   const store = usePathVizStore()
   let playTimer: ReturnType<typeof setInterval> | null = null
+
+  injectValueBadgeStyle()
 
   const stopPlay = () => {
     if (playTimer) {
@@ -22,13 +30,13 @@ export function usePathVisualization(graph: Ref<Graph | undefined>) {
 
   const apply = () => {
     if (!store.visible || !store.result) {
-      applyMarkingToGraph(graph.value, {
+      applyMarkingToGraph(graph.value, overlayEl.value, {
         trails: [], ioMap: { inputs: [], outputs: [] },
         round: 1, trailIndex: 0, showUnion: false,
       })
       return
     }
-    applyMarkingToGraph(graph.value, {
+    applyMarkingToGraph(graph.value, overlayEl.value, {
       trails: store.result.solutions,
       ioMap: store.result.io_map,
       round: store.round,
@@ -44,6 +52,13 @@ export function usePathVisualization(graph: Ref<Graph | undefined>) {
     // （keep-alive 只在访问过 /editor 后才缓存），挂载即应用一次标记
     { immediate: true },
   )
+
+  // 平移/缩放时徽标位置变化，重算一次
+  watch(graph, (g) => {
+    if (!g) return
+    g.on('scale', apply)
+    g.on('translate', apply)
+  }, { immediate: true })
 
   // 自动播放：步进到末尾自动停止
   watch(() => store.playing, (playing) => {

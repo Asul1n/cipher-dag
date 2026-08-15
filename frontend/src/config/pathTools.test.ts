@@ -1,68 +1,101 @@
-import { describe, it, expect, vi } from 'vitest'
-import { NodeTool } from '@antv/x6/es/registry/tool/index.js'
-import { DiffBadge } from './pathTools'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { applyMarkingToGraph, renderValueOverlay, injectValueBadgeStyle } from './pathTools'
 
-describe('DiffBadge tool', () => {
-  it('已注册到 NodeTool 注册表', () => {
-    expect(NodeTool.registry.exist('diff-badge')).toBe(true)
+function mockNode(id: string, shape: string, x = 0, y = 0) {
+  return {
+    id,
+    shape,
+    position: () => ({ x, y }),
+    size: () => ({ width: 60, height: 30 }),
+    removeTools: vi.fn(),
+    addTools: vi.fn(),
+  } as any
+}
+
+function mockGraph(nodes: any[]) {
+  return {
+    getNodes: () => nodes,
+    localToClient: (x: number, y: number) => ({ x, y }),
+  } as any
+}
+
+describe('applyMarkingToGraph', () => {
+  let overlay: HTMLElement
+
+  beforeEach(() => {
+    overlay = document.createElement('div')
+    document.body.appendChild(overlay)
+  })
+  afterEach(() => {
+    overlay.remove()
   })
 
-  it('diff-badge 定义存在', () => {
-    expect(DiffBadge).toBeDefined()
-  })
+  const ioMap = { inputs: ['in_a'], outputs: ['out_a'] }
+  const trails = [{ input1_r1: '0hex00000001' }]
 
-  it('render() 不抛异常且渲染出 body/label 子节点', () => {
-    // 回归：ToolItem.render() 把 markup selectors 存进 childNodes，而非 selectors
-    const tool = new DiffBadge({ value: '0x00000001' })
-    ;(tool as any).cellView = {
-      cell: { id: 'n1', isNode: () => true, isEdge: () => false },
-      getBBox: () => ({ x: 0, y: 0, width: 100, height: 40 }),
-    }
-    expect(() => (tool as any).render()).not.toThrow()
-    expect((tool as any).childNodes.body).toBeTruthy()
-    expect((tool as any).childNodes.label).toBeTruthy()
-  })
+  it('活跃节点加 boundary、非活跃 removeTools', () => {
+    const inA = mockNode('in_a', 'cipher-plain-var')
+    const outA = mockNode('out_a', 'cipher-plain-var', 200, 0)
+    const graph = mockGraph([inA, outA])
 
-  it('update() 把差分值写入 label 文本并设置容器 transform', () => {
-    const tool = new DiffBadge({ value: '0x00000001' })
-    ;(tool as any).cellView = {
-      cell: { id: 'n1', isNode: () => true, isEdge: () => false },
-      getBBox: () => ({ x: 100, y: 200, width: 60, height: 30 }),
-    }
-    ;(tool as any).render()
-    const label = (tool as any).childNodes.label
-    expect(label.textContent).toBe('0x00000001')
-    // 文本居中于徽标：x = badgeW/2, y = badgeH/2
-    expect(label.getAttribute('x')).not.toBeNull()
-    expect(label.getAttribute('fill')).toBe('#ffffff')
-    // 容器 transform 指向节点上方居中位置
-    const transform = (tool as any).container.getAttribute('transform')
-    expect(transform).toContain('translate(')
-  })
-
-  it('applyMarkingToGraph 对活跃节点 addTools、非活跃节点 removeTools', async () => {
-    const { applyMarkingToGraph } = await import('./pathTools')
-    const addTools = vi.fn()
-    const removeTools = vi.fn()
-    const node = (id: string, shape: string) => ({
-      id, shape, addTools, removeTools,
+    applyMarkingToGraph(graph, overlay, {
+      trails, ioMap, round: 1, trailIndex: 0, showUnion: false,
     })
-    const graph: any = {
-      getNodes: () => [
-        node('in_a', 'cipher-plain-var'),
-        node('xor_1', 'cipher-xor'),
-      ],
-    }
-    const ioMap = { inputs: ['in_a'], outputs: ['xor_1'] }
-    applyMarkingToGraph(graph, {
-      trails: [{ input1_r1: '0hex00000001' }],
-      ioMap,
-      round: 1,
-      trailIndex: 0,
-      showUnion: false,
+
+    expect(inA.removeTools).toHaveBeenCalled()
+    expect(inA.addTools).toHaveBeenCalled()          // 活跃 → boundary
+    expect(outA.addTools).not.toHaveBeenCalled()     // 不活跃
+  })
+
+  it('活跃节点在覆盖层渲染值徽标', () => {
+    const inA = mockNode('in_a', 'cipher-plain-var')
+    const graph = mockGraph([inA])
+
+    applyMarkingToGraph(graph, overlay, {
+      trails, ioMap, round: 1, trailIndex: 0, showUnion: false,
     })
-    // in_a 活跃 → addTools；xor_1 查不到（无 v_xor_... 变量）→ removeTools
-    expect(addTools).toHaveBeenCalled()
-    expect(removeTools).toHaveBeenCalled()
+
+    const badges = overlay.querySelectorAll('.path-value-badge')
+    expect(badges.length).toBe(1)
+    expect(badges[0].textContent).toBe('0hex00000001')
+  })
+
+  it('关闭状态（空 trails）清空覆盖层与工具', () => {
+    const inA = mockNode('in_a', 'cipher-plain-var')
+    const graph = mockGraph([inA])
+
+    applyMarkingToGraph(graph, overlay, { trails: [], ioMap: { inputs: [], outputs: [] }, round: 1, trailIndex: 0, showUnion: false })
+
+    expect(overlay.querySelectorAll('.path-value-badge').length).toBe(0)
+    expect(inA.removeTools).toHaveBeenCalled()
+    expect(inA.addTools).not.toHaveBeenCalled()
+  })
+})
+
+describe('renderValueOverlay', () => {
+  it('只渲染 active 且有值的节点', () => {
+    const overlay = document.createElement('div')
+    const nodes = [
+      { id: 'a', position: () => ({ x: 0, y: 0 }), size: () => ({ width: 60, height: 30 }) },
+      { id: 'b', position: () => ({ x: 100, y: 0 }), size: () => ({ width: 60, height: 30 }) },
+    ] as any
+    const graph = { localToClient: (x: number, y: number) => ({ x, y }) } as any
+
+    renderValueOverlay(graph, overlay, nodes, {
+      a: { active: true, value: '0x1' },
+      b: { active: true, value: null },
+    })
+
+    const badges = overlay.querySelectorAll('.path-value-badge')
+    expect(badges.length).toBe(1)
+    expect(badges[0].textContent).toBe('0x1')
+  })
+})
+
+describe('injectValueBadgeStyle', () => {
+  it('注入徽标样式且不重复', () => {
+    injectValueBadgeStyle()
+    injectValueBadgeStyle()
+    expect(document.getElementById('path-value-badge-style')).toBeTruthy()
   })
 })

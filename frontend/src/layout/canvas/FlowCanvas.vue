@@ -1,12 +1,15 @@
 <template>
   <div class="editor-main-container">
 
-    <div 
-      :id="canvasId" 
-      class="canvas-wrapper" 
-      @drop="handleDropToCanvas" 
+    <div
+      :id="canvasId"
+      class="canvas-wrapper"
+      @drop="handleDropToCanvas"
       @dragover.prevent
     ></div>
+
+    <!-- 差分值徽标覆盖层（position:fixed，配合 graph.localToClient 定位） -->
+    <div ref="markOverlay" class="path-mark-overlay"></div>
 
     <transition name="el-zoom-in-top">
       <div v-if="analysisResult" class="floating-analysis-panel">
@@ -49,6 +52,7 @@ import { useX6Graph } from '@/hooks/useX6Graph'
 import { useCanvasInteraction } from '@/hooks/useCanvasInteraction'
 import AnfResultPanel from '@/components/algebric/AnfResultPanel.vue'
 import { useAnfAnalysis } from '@/composables/useAnfAnalysis'
+import { ref } from 'vue'
 import PathMarkToolbar from '@/components/path/PathMarkToolbar.vue'
 import { usePathVisualization } from '@/composables/usePathVisualization'
 import { usePathVizStore } from '@/stores/usePathVizStore'
@@ -68,15 +72,24 @@ const {
 } = useCanvasInteraction(graph)
 
 const pathVizStore = usePathVizStore() // 图可视化状态（模板直接用响应式 store）
+const markOverlay = ref<HTMLElement | null>(null) // 差分值徽标覆盖层
 
 onMounted(() => {
   initGraph() // 1. 初始化 X6
   setupContextMenu() // 2. 注入右键逻辑
   setupKeyboard() // 3. 注入快捷键逻辑
-  usePathVisualization(graph) // 4. 挂载图可视化：监听 store 变化应用标记（graph.value 已就绪）
+  usePathVisualization(graph, markOverlay) // 4. 挂载图可视化（graph.value 已就绪）
 })
 </script>
 
 <style lang="scss"scoped>
 @use "@/styles/flow_canvas.scss" as *;
+
+.path-mark-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 40;
+  pointer-events: none;
+}
 </style>
