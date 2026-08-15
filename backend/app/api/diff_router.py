@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Depends, Body
 from services.analyzers.stp_diff_analyzer import StpDiffAnalyzer
 from services.analyzers.unified_diff_analyzer import UnifiedDiffAnalyzer
 from services.solvers.stp_solver import STPSolver, STPTimeoutError
+from services.fixed_path import run_fixed_path
 from schemas.algrithm_model import CipherRequest
 from schemas.analysis_schema import AnalysisResponse, SearchConfig, SearchMode, UniversalAnalysisResponse, TaskStatus, AnalysisTaskType, AnalysisDomain, SolveStatus
 from typing import Optional, List, Dict, Any
@@ -32,6 +33,18 @@ async def analyze_differential(payload: dict = Body(...)):
     start_time = time.time()
 
     try:
+        # 固定路径验证模式：分派到 fixed_path 处理器
+        if payload.get('mode') == 'fixed':
+            result_data = await asyncio.to_thread(run_fixed_path, payload)
+            return UniversalAnalysisResponse(
+                task_id=str(uuid.uuid4()),
+                status=TaskStatus.SUCCESS,
+                domain=AnalysisDomain.DIFFERENTIAL,
+                task_type=AnalysisTaskType.DIFF_FIXED_PATH,
+                execution_time=round(time.time() - start_time, 2),
+                data=result_data,
+            )
+
         # 提取求解器配置
         solver_config = payload.get('solverConfig', {})
         target_engine = solver_config.get('engine', 'stp')
