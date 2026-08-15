@@ -249,6 +249,39 @@ class STPSolver:
         logger.info(f"最优搜索未找到解 (0..{max_w})")
         return []
 
+    def run_fixed_path(self, cvc: str, limit: int = 100) -> List[Dict[str, str]]:
+        """
+        固定路径差分：枚举连接固定 ΔX→ΔY 的所有中间轨迹。
+
+        与 _run_all_sat 不同：输入/输出差分已被固定约束锁定，阻断仅针对
+        中间状态变量（v_*_r*）。若把输入/输出变量也阻断，会与固定约束
+        直接冲突，导致第二次调用即 UNSAT。
+        """
+        results = []
+        current_cvc = cvc
+        intermediate_vars = self._extract_intermediate_vars(cvc)
+
+        for i in range(limit):
+            try:
+                status, model = self._call_stp(current_cvc)
+            except STPTimeoutError as e:
+                e.partial_results = results
+                logger.warning(f"固定路径枚举第 {i} 次超时，已收集 {len(results)} 条轨迹")
+                raise
+
+            if status != "SAT":
+                logger.info(f"固定路径枚举结束于第 {i} 次: {status}")
+                break
+
+            results.append(model)
+            blocking = self._build_var_blocking(model, intermediate_vars)
+            if not blocking:
+                logger.warning("无法构造阻断约束，枚举提前结束")
+                break
+            current_cvc = self._insert_before_query(current_cvc, blocking)
+
+        return results
+
     # ------------------------------------------------------------------ #
     #  辅助方法
     # ------------------------------------------------------------------ #
@@ -262,6 +295,12 @@ class STPSolver:
         # 匹配 "input1_r1 : BITVECTOR(32);" 这样的声明
         pattern = re.compile(r"(input\d+_r\d+)\s*:\s*BITVECTOR")
         return list(dict.fromkeys(pattern.findall(cvc)))  # 去重保序
+
+    @staticmethod
+    def _extract_intermediate_vars(cvc: str) -> List[str]:
+        """从 CVC 声明中提取中间状态变量名（v_*_r*），用于固定路径枚举阻断。"""
+        pattern = re.compile(r"(v_[A-Za-z0-9_]+_r\d+)\s*:\s*BITVECTOR")
+        return list(dict.fromkeys(pattern.findall(cvc)))
 
     @staticmethod
     def _build_input_blocking(model: Dict[str, str], input_vars: List[str]) -> str:
@@ -279,6 +318,20 @@ class STPSolver:
             return ""
 
         # STP/CVC 中逻辑与：使用 AND 关键字
+        combined = " AND ".join(terms)
+        return f"ASSERT(NOT({combined}));"
+
+    @staticmethod
+    def _build_var_blocking(model: Dict[str, str], vars: List[str]) -> str:
+        """按给定变量列表的当前赋值构造阻断约束。"""
+        terms = []
+        for var in vars:
+            if var in model:
+                terms.append(f"({var} = {model[var]})")
+
+        if not terms:
+            return ""
+
         combined = " AND ".join(terms)
         return f"ASSERT(NOT({combined}));"
 
