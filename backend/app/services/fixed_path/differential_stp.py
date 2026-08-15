@@ -17,6 +17,7 @@ class FixedDifferentialStpHandler:
 
     def __init__(self, payload: Dict[str, Any]):
         self.payload = payload
+        self.basic_params = payload.get('basicParams', {})
 
     def handle(self) -> Dict[str, Any]:
         start = time.time()
@@ -41,6 +42,9 @@ class FixedDifferentialStpHandler:
         cvc_code = base_result["cvc"]
         logger.info(f"固定路径 CVC 生成完成: {len(cvc_code)} 字符")
 
+        io_map = self._extract_io_map(analyzer)
+        round_num = int(self.basic_params.get('roundNum', 1))
+
         solver = STPSolver(timeout=solver_timeout)
         try:
             trails = solver.run_fixed_path(cvc_code, limit=limit)
@@ -50,9 +54,12 @@ class FixedDifferentialStpHandler:
         else:
             timeout = False
 
-        return self._build_result(trails, round(time.time() - start, 2), timeout)
+        return self._build_result(trails, round(time.time() - start, 2), timeout,
+                                  io_map=io_map, round_num=round_num)
 
-    def _build_result(self, trails: List[Dict[str, str]], execution_time: float, timeout: bool) -> Dict[str, Any]:
+    def _build_result(self, trails: List[Dict[str, str]], execution_time: float,
+                      timeout: bool, io_map: Dict[str, List[str]],
+                      round_num: int) -> Dict[str, Any]:
         total_prob = 0.0
         for model in trails:
             weight = self._trail_weight(model)
@@ -72,8 +79,17 @@ class FixedDifferentialStpHandler:
             "trail_count": len(trails),
             "is_impossible": (not trails and not timeout),
             "solutions": trails,
+            "round_num": round_num,
+            "io_map": io_map,
             "timeout": timeout,
         }
+
+    @staticmethod
+    def _extract_io_map(analyzer: Any) -> Dict[str, List[str]]:
+        """从分析器的输入输出索引提取 io_map（按 idx 升序）。"""
+        inputs = [nid for nid, _ in sorted(analyzer._input_idx.items(), key=lambda kv: kv[1])]
+        outputs = [nid for nid, _ in sorted(analyzer._output_idx.items(), key=lambda kv: kv[1])]
+        return {"inputs": inputs, "outputs": outputs}
 
     @staticmethod
     def _trail_weight(model: Dict[str, str]) -> int:
