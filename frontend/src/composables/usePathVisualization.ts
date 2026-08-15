@@ -40,6 +40,9 @@ export function usePathVisualization(graph: Ref<Graph | undefined>) {
   watch(
     () => [store.visible, store.trailIndex, store.round, store.showUnion, store.result],
     apply,
+    // immediate：FlowCanvas 可能在 store.visible 已为 true 之后才挂载
+    // （keep-alive 只在访问过 /editor 后才缓存），挂载即应用一次标记
+    { immediate: true },
   )
 
   // 自动播放：步进到末尾自动停止

@@ -118,6 +118,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useRouter } from 'vue-router'
 import type { AnalysisResult } from '@/stores/useResultsStore'
 import { usePathVizStore } from '@/stores/usePathVizStore'
 import RoundFunctionBadge from '@/components/roundfunc/RoundFunctionBadge.vue'
@@ -134,6 +135,7 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const pathVizStore = usePathVizStore()
+const router = useRouter()
 
 // Computed
 const algorithmName = computed(() => {
@@ -160,6 +162,8 @@ function onMarkOnGraph() {
     trail_count: d.trail_count,
     is_impossible: d.is_impossible,
   })
+  // 切到流程编辑器让用户看到图上的标记
+  router.push('/editor')
 }
 
 const statusType = computed(() => {
