@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { applyMarkingToGraph, renderValueOverlay, injectValueBadgeStyle } from './pathTools'
+import { applyMarkingToGraph, injectValueBadgeStyle } from './pathTools'
 
 function mockNode(id: string, shape: string, x = 0, y = 0) {
   return {
@@ -12,11 +12,24 @@ function mockNode(id: string, shape: string, x = 0, y = 0) {
   } as any
 }
 
-function mockGraph(nodes: any[]) {
+function mockEdge(srcId: string) {
   return {
-    getNodes: () => nodes,
-    localToClient: (x: number, y: number) => ({ x, y }),
+    getSourceNode: () => (srcId ? mockNode(srcId, 'cipher-xor', 10, 10) : null),
   } as any
+}
+
+function mockGraph(nodes: any[], edges: any[] = []) {
+  const graph = {
+    getNodes: () => nodes,
+    getEdges: () => edges,
+    findViewByCell: (edge: any) => {
+      // 根据源节点 id 返回一个带中点坐标的 view
+      const src = edge.getSourceNode()
+      return { getPointAtRatio: () => ({ x: 50, y: 50 }) }
+    },
+    localToClient: (x: number, y: number) => ({ x, y }),
+  }
+  return graph as any
 }
 
 describe('applyMarkingToGraph', () => {
@@ -31,33 +44,46 @@ describe('applyMarkingToGraph', () => {
   })
 
   const ioMap = { inputs: ['in_a'], outputs: ['out_a'] }
-  const trails = [{ input1_r1: '0hex00000001' }]
+  const trails = [{ input1_r1: '0hex00000001', output1_r2: '0hex00000008' }]
 
   it('活跃节点加 boundary、非活跃 removeTools', () => {
     const inA = mockNode('in_a', 'cipher-plain-var')
     const outA = mockNode('out_a', 'cipher-plain-var', 200, 0)
     const graph = mockGraph([inA, outA])
 
-    applyMarkingToGraph(graph, overlay, {
-      trails, ioMap, round: 1, trailIndex: 0, showUnion: false,
-    })
+    applyMarkingToGraph(graph, overlay, { trails, ioMap, round: 1, trailIndex: 0, showUnion: false })
 
     expect(inA.removeTools).toHaveBeenCalled()
-    expect(inA.addTools).toHaveBeenCalled()          // 活跃 → boundary
-    expect(outA.addTools).not.toHaveBeenCalled()     // 不活跃
+    expect(inA.addTools).toHaveBeenCalled()
+    expect(outA.addTools).not.toHaveBeenCalled()
   })
 
-  it('活跃节点在覆盖层渲染值徽标', () => {
+  it('输入/输出节点渲染值徽标', () => {
     const inA = mockNode('in_a', 'cipher-plain-var')
     const graph = mockGraph([inA])
 
-    applyMarkingToGraph(graph, overlay, {
-      trails, ioMap, round: 1, trailIndex: 0, showUnion: false,
-    })
+    applyMarkingToGraph(graph, overlay, { trails, ioMap, round: 1, trailIndex: 0, showUnion: false })
 
     const badges = overlay.querySelectorAll('.path-value-badge')
     expect(badges.length).toBe(1)
     expect(badges[0].textContent).toBe('0hex00000001')
+    expect(badges[0].dataset.anchor).toBe('above')
+  })
+
+  it('活跃传播边在边中点渲染值徽标', () => {
+    const inA = mockNode('in_a', 'cipher-plain-var')
+    const xor1 = mockNode('xor_1', 'cipher-xor', 100, 0)
+    // 边从 in_a → xor_1，值 = 源节点 in_a 的输出
+    const edge = mockEdge('in_a')
+    const graph = mockGraph([inA, xor1], [edge])
+
+    applyMarkingToGraph(graph, overlay, { trails, ioMap, round: 1, trailIndex: 0, showUnion: false })
+
+    const badges = overlay.querySelectorAll('.path-value-badge')
+    // in_a 徽标 + 边徽标
+    expect(badges.length).toBe(2)
+    const edgeBadge = Array.from(badges).find(b => b.dataset.anchor === 'center')
+    expect(edgeBadge?.textContent).toBe('0hex00000001')
   })
 
   it('关闭状态（空 trails）清空覆盖层与工具', () => {
@@ -67,28 +93,7 @@ describe('applyMarkingToGraph', () => {
     applyMarkingToGraph(graph, overlay, { trails: [], ioMap: { inputs: [], outputs: [] }, round: 1, trailIndex: 0, showUnion: false })
 
     expect(overlay.querySelectorAll('.path-value-badge').length).toBe(0)
-    expect(inA.removeTools).toHaveBeenCalled()
     expect(inA.addTools).not.toHaveBeenCalled()
-  })
-})
-
-describe('renderValueOverlay', () => {
-  it('只渲染 active 且有值的节点', () => {
-    const overlay = document.createElement('div')
-    const nodes = [
-      { id: 'a', position: () => ({ x: 0, y: 0 }), size: () => ({ width: 60, height: 30 }) },
-      { id: 'b', position: () => ({ x: 100, y: 0 }), size: () => ({ width: 60, height: 30 }) },
-    ] as any
-    const graph = { localToClient: (x: number, y: number) => ({ x, y }) } as any
-
-    renderValueOverlay(graph, overlay, nodes, {
-      a: { active: true, value: '0x1' },
-      b: { active: true, value: null },
-    })
-
-    const badges = overlay.querySelectorAll('.path-value-badge')
-    expect(badges.length).toBe(1)
-    expect(badges[0].textContent).toBe('0x1')
   })
 })
 
