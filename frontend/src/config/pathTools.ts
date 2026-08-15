@@ -1,6 +1,8 @@
-import { ToolsView, NodeTool } from '@antv/x6'
+import { ToolsView } from '@antv/x6'
 import { Dom } from '@antv/x6-common'
 import type { Graph } from '@antv/x6'
+// @antv/x6 主入口不导出 NodeTool（仅类型中有），需从注册表深路径导入
+import { NodeTool } from '@antv/x6/es/registry/tool/index.js'
 import { computeActiveByNode, type IoMap, type GraphNodeRef } from '@/utils/pathMapping'
 
 /** diff-badge tool 选项 */
