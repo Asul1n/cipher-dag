@@ -119,8 +119,8 @@
   "engine": "stp",
   "domain": "differential",
   "solve_status": "sat",
-  "total_probability": "2^-32",
-  "probability_decimal": 2.328e-10,
+  "total_probability": 3.72e-10,
+  "probability_power2": "2^-31.36",
   "trail_count": 3,
   "is_impossible": false,
   "solutions": []
@@ -128,6 +128,8 @@
 ```
 
 - `solve_status`: `sat` | `unsat` | `timeout`。
+- `total_probability`: 十进制数值（规范值），`Pr[ΔX→ΔY] = Σ 2^-w`。多轨迹累加通常不是干净的 2 的幂，故以十进制为准。
+- `probability_power2`: 展示用近似字符串（`≈ 2^-k`）。
 - `is_impossible = true` 当无任何轨迹（`unsat`），即固定 ΔX→ΔY 为不可能差分。
 - `solutions` 为原始 counterexample 解，供现有差分结果组件复用。
 - **不新增**结构化 `paths` 字段——现有 `diffResults.ts`（`extractVariables`/`flattenSolutions`）与 `PathDetailCard` 已能解析 `solutions` 为轮次/分支表格。
@@ -163,14 +165,14 @@ mode == 'fixed'  → 查询固定路径处理器注册表 key=(domain, engine)
 - 复用并修复 impossible 分析器的切片逻辑（原逻辑只固定 `idx == 1`），通用化到所有分支。
 
 **② 轨迹枚举** — `STPSolver.run_fixed_path(cvc, limit)`
-- 现有 `_run_all_sat` 按输入差分阻断；固定路径下输入已固定，需改为按**中间 + 输出变量**阻断，才能枚举多条连接同一 ΔX→ΔY 的中间轨迹。
+- 现有 `_run_all_sat` 按输入差分阻断；固定路径下输入与输出均已被固定约束锁定，需改为**仅按中间状态变量**（`v_*_r*`）阻断——若把输入/输出变量也阻断，会与固定约束直接冲突导致第二次即 UNSAT。仅阻断中间变量才能枚举多条连接同一 ΔX→ΔY 的中间轨迹。
 - 复用 all_sat 循环骨架（`_call_stp` + `_insert_before_query`）。
 - 对每条轨迹提取 `total_weight` → 轨迹概率 `2^-w`。
-- 受枚举上限 `limit` 与 `solverConfig.timeout` 约束；超时沿用 `STPTimeoutError` + 部分结果模式。
+- 受枚举上限 `limit`（默认 100，可由实现计划按需调整）与 `solverConfig.timeout` 约束；超时沿用 `STPTimeoutError` + 部分结果模式。
 
 **③ 结果汇总** — 处理器内完成
-- `total_probability = Σ 2^-w`（十进制），并给出 `probability_decimal` 与最近的 2 的幂近似。
-- 无轨迹 → `solve_status: unsat`、`is_impossible: true`。
+- `total_probability = Σ 2^-w`（十进制），并给出 `probability_power2`（`≈ 2^-k` 近似字符串）。
+- 无轨迹 → `solve_status: unsat`、`is_impossible: true`、`total_probability: 0`。
 - 达到枚举上限 → 返回已收集轨迹 + 提示「已达上限，结果可能不完整」。
 
 ### 4.3 搜索参数语义
