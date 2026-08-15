@@ -5,11 +5,12 @@
       v-for="option in options"
       :key="option.value"
       class="option-card"
-      :class="{ active: modelValue === option.value }"
-      @click="select(option.value)"
+      :class="{ active: modelValue === option.value, disabled: option.disabled }"
+      @click="!option.disabled && select(option.value)"
     >
       <div class="option-header">
-        <span class="option-indicator">
+        <el-tag v-if="option.disabled" size="small" type="info">后续版本</el-tag>
+        <span v-else class="option-indicator">
           <el-icon v-if="modelValue === option.value" class="check-icon">
             <Check />
           </el-icon>
@@ -30,6 +31,7 @@ interface Option {
   value: string
   label: string
   desc?: string
+  disabled?: boolean
 }
 
 interface Props {
@@ -47,6 +49,8 @@ const emit = defineEmits<{
 }>()
 
 function select(value: string) {
+  const option = props.options.find(o => o.value === value)
+  if (option?.disabled) return
   emit('update:modelValue', value)
 }
 </script>
@@ -102,6 +106,17 @@ function select(value: string) {
 
     .option-desc {
       color: #059669; // darker shade of primary color
+    }
+  }
+
+  &.disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+
+    &:hover {
+      border-color: var(--border);
+      transform: none;
+      box-shadow: $shadow-sm;
     }
   }
 }
