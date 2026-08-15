@@ -5,6 +5,29 @@ import { useAnalysisStore } from '@/stores/useAnalysisStore'
 import { useResultsStore } from '@/stores/useResultsStore'
 import { useConstraintStore } from '@/stores/useConstraintStore'
 
+/** 固定路径验证参数 */
+export interface FixedPathParams {
+  inputMode: 'state' | 'branch'
+  inputDiff: string | string[]
+  outputDiff: string | string[]
+  searchDepth?: number
+  maxActiveSBoxes?: number
+  threshold?: string
+}
+
+/** 将固定路径参数转换为发送给后端的固定路径字段（纯函数，便于测试）。 */
+export function buildFixedPathExtras(fp: FixedPathParams): Record<string, any> {
+  return {
+    domain: 'differential',
+    inputMode: fp.inputMode,
+    inputDiff: fp.inputDiff,
+    outputDiff: fp.outputDiff,
+    searchDepth: fp.searchDepth,
+    maxActiveSBoxes: fp.maxActiveSBoxes,
+    threshold: fp.threshold,
+  }
+}
+
 const apiClient = axios.create({
   baseURL: 'http://localhost:8000',
   timeout: 120000 // 默认 120 秒，每次请求可被 solverConfig.timeout 覆盖
@@ -26,7 +49,10 @@ export const useDiffAnalysisService = () => {
     const resultsStore = useResultsStore()
     const constraintStore = useConstraintStore()
 
-    const startDifferentialAnalysis = async (mode: 'optimal' | 'all_sat' | 'single' | 'best' | 'all') => {
+    const startDifferentialAnalysis = async (
+        mode: 'optimal' | 'all_sat' | 'single' | 'best' | 'all' | 'fixed',
+        fixedPath?: FixedPathParams
+    ) => {
         const engine = analysisStore.solverConfig.engine
         const loadingText = engine === 'milp'
             ? '正在构建 MILP 模型并优化求解...'
@@ -42,12 +68,16 @@ export const useDiffAnalysisService = () => {
             const constraints = constraintStore.exportConstraints()
 
             // 3. 注入分析模式参数、求解器配置和约束数据
-            const payload = {
+            const payload: Record<string, any> = {
                 ...graphData,
                 mode: mode,
                 isLastRoundDifferent: false,
                 solverConfig: analysisStore.solverConfig,
                 constraints  // 新增：约束数据
+            }
+            // 固定路径模式：注入固定输入输出差分字段
+            if (fixedPath) {
+                Object.assign(payload, buildFixedPathExtras(fixedPath))
             }
 
             // 3. 发送至后端（axios 超时跟随用户配置的等待时间）
