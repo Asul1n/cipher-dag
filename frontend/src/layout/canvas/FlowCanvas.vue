@@ -13,8 +13,14 @@
         <AnfResultPanel :data="analysisResult" @close="analysisResult = null" />
       </div>
     </transition>
-    
-    <RadialMenu 
+
+    <PathMarkToolbar
+      v-if="pathVizStore.visible"
+      :store="pathVizStore"
+      @close="pathVizStore.close()"
+    />
+
+    <RadialMenu
       :visible="menuState.visible"
       :position="menuState.position"
       :type="menuState.target?.type || 'canvas'"
@@ -43,6 +49,9 @@ import { useX6Graph } from '@/hooks/useX6Graph'
 import { useCanvasInteraction } from '@/hooks/useCanvasInteraction'
 import AnfResultPanel from '@/components/algebric/AnfResultPanel.vue'
 import { useAnfAnalysis } from '@/composables/useAnfAnalysis'
+import PathMarkToolbar from '@/components/path/PathMarkToolbar.vue'
+import { usePathVisualization } from '@/composables/usePathVisualization'
+import { usePathVizStore } from '@/stores/usePathVizStore'
 
 const { analysisResult } = useAnfAnalysis() // 共享分析状态
 
@@ -52,17 +61,19 @@ const canvasId = 'cipher-x6-canvas'
 const { graph, initGraph } = useX6Graph(canvasId)
 
 // 逻辑提取 Hook：负责交互与业务逻辑
-const { 
-  menuState, closeMenu, 
-  setupContextMenu, setupKeyboard, 
-  handleMenuAction, handleDropToCanvas 
+const {
+  menuState, closeMenu,
+  setupContextMenu, setupKeyboard,
+  handleMenuAction, handleDropToCanvas
 } = useCanvasInteraction(graph)
 
+const pathVizStore = usePathVizStore() // 图可视化状态（模板直接用响应式 store）
 
 onMounted(() => {
   initGraph() // 1. 初始化 X6
   setupContextMenu() // 2. 注入右键逻辑
   setupKeyboard() // 3. 注入快捷键逻辑
+  usePathVisualization(graph) // 4. 挂载图可视化：监听 store 变化应用标记（graph.value 已就绪）
 })
 </script>
 
