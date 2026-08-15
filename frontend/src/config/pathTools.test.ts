@@ -23,6 +23,23 @@ describe('DiffBadge tool', () => {
     expect((tool as any).childNodes.label).toBeTruthy()
   })
 
+  it('update() 把差分值写入 label 文本并设置容器 transform', () => {
+    const tool = new DiffBadge({ value: '0x00000001' })
+    ;(tool as any).cellView = {
+      cell: { id: 'n1', isNode: () => true, isEdge: () => false },
+      getBBox: () => ({ x: 100, y: 200, width: 60, height: 30 }),
+    }
+    ;(tool as any).render()
+    const label = (tool as any).childNodes.label
+    expect(label.textContent).toBe('0x00000001')
+    // 文本居中于徽标：x = badgeW/2, y = badgeH/2
+    expect(label.getAttribute('x')).not.toBeNull()
+    expect(label.getAttribute('fill')).toBe('#ffffff')
+    // 容器 transform 指向节点上方居中位置
+    const transform = (tool as any).container.getAttribute('transform')
+    expect(transform).toContain('translate(')
+  })
+
   it('applyMarkingToGraph 对活跃节点 addTools、非活跃节点 removeTools', async () => {
     const { applyMarkingToGraph } = await import('./pathTools')
     const addTools = vi.fn()
