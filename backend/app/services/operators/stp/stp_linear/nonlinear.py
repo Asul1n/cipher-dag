@@ -47,11 +47,11 @@ def handle_stp_linear_sbox(backend, dst: str, srcs: List[str], props: dict):
 
     # 添加权重变量（用于最优线性搜索）
     weight_var = f"weight_{out_var}"
-    backend.ensure_declaration(weight_var, 32)
+    backend.ensure_declaration(weight_var, 16)
 
     # 权重约束：对于理想 S-box，权重为 0（完全线性）
     # 实际应用中应根据 LAT 计算
-    backend.constraints.append(f"ASSERT({weight_var} = 0hex00000000);")
+    backend.constraints.append(f"ASSERT({weight_var} = 0hex0000);")
     backend.weight_vars.append(weight_var)
 
     logger.debug(f"S-box 线性约束已生成: {constraint}")
@@ -101,11 +101,11 @@ def _apply_simple_modadd_approx(backend, x_var: str, y_var: str, z_var: str, wid
 
     # 添加权重变量（用于最优搜索）
     weight_var = f"weight_{z_var}"
-    backend.ensure_declaration(weight_var, 32)
+    backend.ensure_declaration(weight_var, 16)
 
     # 权重约束：weight = |width/2|（近似）
     weight_val = width // 2
-    backend.constraints.append(f"ASSERT({weight_var} = 0hex{weight_val:08X});")
+    backend.constraints.append(f"ASSERT({weight_var} = 0hex{weight_val:04X});")
     backend.weight_vars.append(weight_var)
 
 

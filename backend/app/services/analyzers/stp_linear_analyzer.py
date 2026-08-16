@@ -286,15 +286,17 @@ class StpLinearAnalyzer(BaseGraphParser):
         logger.info(f"初始非零约束: NOT( 所有输入掩码 = 0 )")
 
     def _build_weight_constraints(self) -> List[str]:
+        # 注意：total_weight 与权重变量均为 16 位，与求解器最优搜索注入的
+        # `ASSERT(total_weight = 0hex{w:04x})`（16 位）保持一致，否则 STP 类型不匹配。
         lines = []
-        lines.append("total_weight : BITVECTOR(32);")
+        lines.append("total_weight : BITVECTOR(16);")
 
         if len(self.backend.weight_vars) == 1:
             weight_sum_expr = self.backend.weight_vars[0]
         elif len(self.backend.weight_vars) > 1:
-            weight_sum_expr = f"BVPLUS(32, {', '.join(self.backend.weight_vars)})"
+            weight_sum_expr = f"BVPLUS(16, {', '.join(self.backend.weight_vars)})"
         else:
-            weight_sum_expr = "0hex00000000"
+            weight_sum_expr = "0hex0000"
 
         lines.append(f"ASSERT(total_weight = {weight_sum_expr});")
         return lines

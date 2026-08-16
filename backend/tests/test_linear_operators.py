@@ -38,7 +38,7 @@ def test_modadd_simple_approx():
             {"use_simple_approx": True, "bitwidth": 16})
     assert any("BVXOR" in c for c in backend.constraints)
     assert len(backend.weight_vars) == 1
-    assert "ASSERT(weight_dst_r1 = 0hex00000008);" in backend.constraints
+    assert "ASSERT(weight_dst_r1 = 0hex0008);" in backend.constraints
 
 
 def test_linear_plain_var_registered():
