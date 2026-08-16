@@ -75,7 +75,7 @@ def handle_stp_linear_modadd(backend, dst: str, srcs: List[str], props: dict):
     x_var, y_var = srcs[0], srcs[1]
     z_var = dst
 
-    width = props.get('width', 32)
+    width = int(props.get('width', props.get('bitwidth', backend.config.word_size)))
     use_simple = props.get('use_simple_approx', True)
 
     if use_simple:

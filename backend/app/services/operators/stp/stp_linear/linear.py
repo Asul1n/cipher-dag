@@ -10,37 +10,27 @@ def handle_stp_linear_xor(backend, dst, srcs, props):
 @OperatorRegistry.register("rotate", namespace="stp/linear", min_srcs=1)
 def handle_stp_linear_rotate(backend, dst: str, srcs: list, props: dict):
     """
-    线性分析中的循环移位
-
-    关键：线性掩码随数据一起移动
-    如果 x' = ROTATE(x, n)，则 Γx' = ROTATE(Γx, n)
-
-    这与差分分析完全一致。
+    线性分析中的循环移位：Γx' = ROTATE(Γx, n)，与差分一致。
+    前端 props 用 offset 表示移位量，宽度取 backend.config.word_size。
     """
     if not srcs:
         return
 
     src_var = srcs[0]
-    shift_amount = props.get('shift', 0)
+    offset = int(props.get('offset', 0))
     direction = props.get('direction', 'left')  # 'left' or 'right'
-    width = props.get('width', 32)
+    w = backend.config.word_size
 
-    # 处理边界情况：旋转 0 或 width 位等于不旋转
-    shift_amount = shift_amount % width
+    offset = offset % w
 
-    if shift_amount == 0:
-        # 旋转 0 位，直接赋值
+    if offset == 0:
         constraint = f"ASSERT({dst} = {src_var});"
     elif direction == 'left':
-        # 左循环移位
-        constraint = f"ASSERT({dst} = {src_var} << {shift_amount} | {src_var} >> {width - shift_amount});"
+        constraint = f"ASSERT({dst} = (({src_var} << {offset})[{w-1}:0] | ({src_var} >> {w - offset})[{w-1}:0]));"
     else:
-        # 右循环移位
-        constraint = f"ASSERT({dst} = {src_var} >> {shift_amount} | {src_var} << {width - shift_amount});"
+        constraint = f"ASSERT({dst} = (({src_var} >> {offset})[{w-1}:0] | ({src_var} << {w - offset})[{w-1}:0]));"
 
     backend.constraints.append(constraint)
-    from loguru import logger
-    logger.debug(f"线性 ROTATE: {constraint}")
 
 @OperatorRegistry.register("permute", namespace="stp/linear", min_srcs=1)
 def handle_stp_linear_permute(backend, dst: str, srcs: list, props: dict):
@@ -65,3 +55,9 @@ def handle_stp_linear_permute(backend, dst: str, srcs: list, props: dict):
     
     backend.constraints.append(f"ASSERT({inP} = {inP_cascade});")
     backend.constraints.append(f"ASSERT({outP} = {outP_cascade});")
+
+@OperatorRegistry.register("plain-var", namespace="stp/linear", min_srcs=0)
+def handle_stp_linear_plain_var(backend, dst, srcs, props):
+    """输入/输出变量节点。输出节点 src 非空 → 闭合等值约束。"""
+    if srcs:
+        backend.constraints.append(f"ASSERT({dst} = {srcs[0]});")

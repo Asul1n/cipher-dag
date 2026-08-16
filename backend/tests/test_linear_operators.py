@@ -1,102 +1,55 @@
 # backend/tests/test_linear_operators.py
-import pytest
-from app.services.analyzers.stp_linear_analyzer import StpLinearAnalyzer
+from app.services.operators import OperatorRegistry
+from app.core.backend_context import StpBackendContext
+from app.schemas.cipher_config import CipherConfig
+
+
+def _backend(block_size=32, branch_number=1):
+    config = CipherConfig(block_size=block_size, rounds=1,
+                          branch_number=branch_number,
+                          sbox_bit=8, sbox_content=[], matrix=[],
+                          nonlinear_type='add')
+    return StpBackendContext(config=config, vm=None)
 
 
 def test_rotate_linear_operator():
-    """Test ROTATE operator registration and execution"""
-    payload = {
-        "basicParams": {
-            "algorithmName": "TestRotate",
-            "roundNum": 1,
-            "blockSize": 32,
-            "branchNum": 1
-        },
-        "roundFunction": {
-            "nodes": [
-                {"id": "input1", "type": "input", "label": "input1"},
-                {"id": "rotate1", "type": "rotate", "label": "rotate1",
-                 "props": {"shift": 3, "direction": "left"}},
-                {"id": "output1", "type": "output", "label": "output1"}
-            ],
-            "edges": [
-                {"source": "input1", "target": "rotate1"},
-                {"source": "rotate1", "target": "output1"}
-            ]
-        }
-    }
-
-    analyzer = StpLinearAnalyzer(payload)
-    result = analyzer.parse()
-
-    # Check constraint generated
-    assert len(analyzer.constraints) > 0
-    assert any("<<" in c for c in analyzer.constraints)
+    """左旋转：offset 生效，生成左移 STP 表达式"""
+    backend = _backend(block_size=32, branch_number=1)  # word_size=32
+    handler = OperatorRegistry.get_handler("rotate", namespace="stp/linear")
+    handler(backend, "dst_r1", ["src_r1"], {"offset": 3, "direction": "left"})
+    assert len(backend.constraints) > 0
+    assert any("<<" in c for c in backend.constraints)
 
 
 def test_rotate_right_linear_operator():
-    """Test ROTATE operator with right rotation"""
-    payload = {
-        "basicParams": {
-            "algorithmName": "TestRotateRight",
-            "roundNum": 1,
-            "blockSize": 32,
-            "branchNum": 1
-        },
-        "roundFunction": {
-            "nodes": [
-                {"id": "input1", "type": "input", "label": "input1"},
-                {"id": "rotate1", "type": "rotate", "label": "rotate1",
-                 "props": {"shift": 5, "direction": "right", "width": 32}},
-                {"id": "output1", "type": "output", "label": "output1"}
-            ],
-            "edges": [
-                {"source": "input1", "target": "rotate1"},
-                {"source": "rotate1", "target": "output1"}
-            ]
-        }
-    }
-
-    analyzer = StpLinearAnalyzer(payload)
-    result = analyzer.parse()
-
-    # Check constraint generated
-    assert len(analyzer.constraints) > 0
-    # Right rotation should use >> operator
-    assert any(">>" in c for c in analyzer.constraints)
+    """右旋转：offset 生效，生成右移 STP 表达式"""
+    backend = _backend(block_size=32, branch_number=1)  # word_size=32
+    handler = OperatorRegistry.get_handler("rotate", namespace="stp/linear")
+    handler(backend, "dst_r1", ["src_r1"], {"offset": 5, "direction": "right"})
+    assert len(backend.constraints) > 0
+    assert any(">>" in c for c in backend.constraints)
 
 
 def test_modadd_simple_approx():
-    """Test MODADD simple XOR approximation"""
-    payload = {
-        "basicParams": {
-            "algorithmName": "TestMODADD",
-            "roundNum": 1,
-            "blockSize": 32,
-            "branchNum": 2
-        },
-        "roundFunction": {
-            "nodes": [
-                {"id": "input1", "type": "input", "label": "input1"},
-                {"id": "input2", "type": "input", "label": "input2"},
-                {"id": "add1", "type": "modadd", "label": "add1",
-                 "props": {"use_simple_approx": True, "width": 32}},
-                {"id": "output1", "type": "output", "label": "output1"}
-            ],
-            "edges": [
-                {"source": "input1", "target": "add1"},
-                {"source": "input2", "target": "add1"},
-                {"source": "add1", "target": "output1"}
-            ]
-        }
-    }
+    """MODADD 简化近似：BVXOR 约束 + 按 bitwidth 计算权重（字长 16 → 权重 8）"""
+    backend = _backend(block_size=32, branch_number=2)  # word_size=16
+    handler = OperatorRegistry.get_handler("modadd", namespace="stp/linear")
+    handler(backend, "dst_r1", ["x_r1", "y_r1"],
+            {"use_simple_approx": True, "bitwidth": 16})
+    assert any("BVXOR" in c for c in backend.constraints)
+    assert len(backend.weight_vars) == 1
+    assert "ASSERT(weight_dst_r1 = 0hex00000008);" in backend.constraints
 
-    analyzer = StpLinearAnalyzer(payload)
-    result = analyzer.parse()
 
-    # Check constraint generated (should use XOR)
-    assert len(analyzer.constraints) > 0
-    assert any("BVXOR" in c for c in analyzer.constraints)
+def test_linear_plain_var_registered():
+    """输出闭合算子必须注册在 stp/linear 命名空间下"""
+    handler = OperatorRegistry.get_handler("plain-var", namespace="stp/linear")
+    assert handler is not None
 
-    # Check weight variable added
-    assert len(analyzer.weight_vars) > 0
+
+def test_linear_plain_var_closes_output():
+    """plain-var 算子在有源时生成等值约束"""
+    backend = _backend()
+    handler = OperatorRegistry.get_handler("plain-var", namespace="stp/linear")
+    handler(backend, "output1_r1", ["v_rotate_node_X_r1"], {})
+    assert "ASSERT(output1_r1 = v_rotate_node_X_r1);" in backend.constraints
