@@ -1,100 +1,61 @@
 # backend/tests/test_stp_linear_analyzer.py
-import pytest
+import json
+from pathlib import Path
+
 from app.services.analyzers.stp_linear_analyzer import StpLinearAnalyzer
+from app.services.analyzers.GraphParser import BaseGraphParser
 
 
-def test_linear_analyzer_init():
-    """Test StpLinearAnalyzer initialization"""
-    payload = {
+def _load_lea_payload(round_num=2):
+    """从 roundfunc 库加载 LEA-128 真实图，构造分析 payload。"""
+    lib_path = Path(__file__).resolve().parents[1] / "app" / "data" / "roundfunc_library.json"
+    data = json.loads(lib_path.read_text(encoding="utf-8"))
+    entry = next(e for e in data["entries"] if e["name"] == "LEA-128")
+    return {
         "basicParams": {
-            "algorithmName": "TestARX",
-            "roundNum": 2,
-            "blockSize": 64,
-            "branchNum": 2
+            "algorithmName": "LEA-128",
+            "roundNum": round_num,
+            "blockSize": entry["branch_num"] * entry["bitwidth"],
+            "branchNum": entry["branch_num"],
         },
-        "roundFunction": {
-            "nodes": [
-                {"id": "input1", "type": "input", "label": "input1"},
-                {"id": "input2", "type": "input", "label": "input2"},
-                {"id": "xor1", "type": "xor", "label": "xor1"},
-                {"id": "output1", "type": "output", "label": "output1"}
-            ],
-            "edges": [
-                {"source": "input1", "target": "xor1"},
-                {"source": "input2", "target": "xor1"},
-                {"source": "xor1", "target": "output1"}
-            ]
-        }
+        "roundFunction": entry["graph"],
     }
 
-    analyzer = StpLinearAnalyzer(payload)
 
-    assert analyzer.algorithm_name == "TestARX"
-    assert analyzer.round_num == 2
-    assert analyzer._get_namespace() == "stp/linear"
-    assert analyzer.vm is not None
+def test_analyzer_is_graphparser_subclass():
+    analyzer = StpLinearAnalyzer(_load_lea_payload())
+    assert isinstance(analyzer, BaseGraphParser)
 
 
-def test_declare_round_variables():
-    """Test round variable declaration"""
-    payload = {
-        "basicParams": {
-            "algorithmName": "TestARX",
-            "roundNum": 2,
-            "blockSize": 64,
-            "branchNum": 2
-        },
-        "roundFunction": {
-            "nodes": [],
-            "edges": []
-        }
-    }
-
-    analyzer = StpLinearAnalyzer(payload)
-    analyzer._declare_round_variables(1)
-
-    # Check variables declared
-    assert "input_mask_1_r1" in analyzer.variables
-    assert "input_mask_2_r1" in analyzer.variables
-    assert "output_mask_1_r1" in analyzer.variables
-    assert "output_mask_2_r1" in analyzer.variables
-
-    # Check VM registered
-    assert "input_mask_1_r1" in analyzer.vm.variables
-    assert analyzer.vm.variables["input_mask_1_r1"]["type"] == "input"
+def test_cvc_closes_output_masks():
+    """输出掩码必须连到轮函数内部（修复输出悬空）"""
+    analyzer = StpLinearAnalyzer(_load_lea_payload())
+    result = analyzer.parse()
+    cvc = result["cvc"]
+    assert "ASSERT(output1_r1 = v_" in cvc
 
 
-def test_parse_round_basic():
-    """Test basic round parsing with XOR graph"""
-    payload = {
-        "basicParams": {
-            "algorithmName": "TestXOR",
-            "roundNum": 1,
-            "blockSize": 32,
-            "branchNum": 2
-        },
-        "roundFunction": {
-            "nodes": [
-                {"id": "input1", "type": "input", "label": "input1"},
-                {"id": "input2", "type": "input", "label": "input2"},
-                {"id": "xor1", "type": "xor", "label": "xor1"},
-                {"id": "output1", "type": "output", "label": "output1"}
-            ],
-            "edges": [
-                {"source": "input1", "target": "xor1"},
-                {"source": "input2", "target": "xor1"},
-                {"source": "xor1", "target": "output1"}
-            ]
-        }
-    }
+def test_cvc_links_rounds():
+    """第 r+1 轮输入必须等于第 r 轮输出（修复轮间断开）"""
+    analyzer = StpLinearAnalyzer(_load_lea_payload(round_num=2))
+    result = analyzer.parse()
+    cvc = result["cvc"]
+    assert "ASSERT(input1_r2 = output1_r1)" in cvc
 
-    analyzer = StpLinearAnalyzer(payload)
-    analyzer._parse_round(1)
 
-    # Check variables declared
-    assert "input_mask_1_r1" in analyzer.variables
-    assert "input_mask_2_r1" in analyzer.variables
+def test_cvc_uses_stp_valid_not_equal():
+    """初始非零约束必须用 /= （STP CVC 不接受 !=）"""
+    analyzer = StpLinearAnalyzer(_load_lea_payload())
+    result = analyzer.parse()
+    cvc = result["cvc"]
+    assert "/=" in cvc
+    assert "!=" not in cvc
 
-    # Check constraints generated (XOR constraint)
-    assert len(analyzer.constraints) > 0
-    assert any("ASSERT" in c for c in analyzer.constraints)
+
+def test_cvc_applies_rotation():
+    """rotate 必须真实移位（LEA rot_3 = 右移 3，不能是恒等）"""
+    analyzer = StpLinearAnalyzer(_load_lea_payload())
+    result = analyzer.parse()
+    cvc = result["cvc"]
+    # 恒等（offset=0）的错版会让这两个变量直接相等，正确实现应不同
+    assert "ASSERT(v_rotate_node_Vp2UwSSQ_r1 = v_modadd_node_GPSDmNvo_r1)" not in cvc
