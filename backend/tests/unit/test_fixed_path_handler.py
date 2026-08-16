@@ -11,7 +11,7 @@ class TestDispatch:
         with pytest.raises(ValueError, match='不支持的固定路径分析类型'):
             run_fixed_path({
                 'domain': 'linear',
-                'solverConfig': {'engine': 'stp'},
+                'solverConfig': {'engine': 'milp'},  # linear+stp 已支持；milp 未注册
             })
 
     def test_missing_diff_raises(self):
