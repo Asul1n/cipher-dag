@@ -101,8 +101,14 @@ class STPSolver:
             results = self._run_all_sat(base_cvc, limit)
 
         elif mode == SearchMode.OPTIMAL:
-            max_w = int(params.get('max_weight', 128))
+            max_w = int(params.get('max_weight', 0))
             step = int(params.get('step', 1))
+            if max_w <= 0:
+                # 未显式指定上界时，从 CVC 权重常量之和推导，保证不小于真实最小权重
+                computed = self._compute_max_weight(base_cvc)
+                # 推导失败（如 diff 的 w_val_* 动态权重，无 weight_* 常量）回退默认 128
+                max_w = computed if computed > 0 else 128
+                logger.info(f"未指定 max_weight，推导上界 max_w={max_w} (computed={computed})")
             logger.info(f"STP 模式: 最优权重搜索, max_w={max_w}, step={step}")
             results = self._run_optimal_search(base_cvc, max_w, step)
 
@@ -301,6 +307,21 @@ class STPSolver:
         """从 CVC 声明中提取中间状态变量名（v_*_r*），用于固定路径枚举阻断。"""
         pattern = re.compile(r"(v_[A-Za-z0-9_]+_r\d+)\s*:\s*BITVECTOR")
         return list(dict.fromkeys(pattern.findall(cvc)))
+
+    @staticmethod
+    def _compute_max_weight(cvc: str) -> int:
+        """
+        从 CVC 推导最优搜索的理论最大权重 = 所有 weight_* 常量之和。
+
+        total_weight 由 BVPLUS(所有 weight_* 变量) 累加，且每个 weight_* 变量被
+        ASSERT 为固定常量，因此最大可能总权重 = 各常量之和。作为最优搜索上界，
+        保证 max_w 不小于真实最小权重（默认 128 对高权重密码如 LEA 不够）。
+        """
+        pattern = re.compile(r'ASSERT\(\s*weight_\w+\s*=\s*(0(?:x|hex|bin)?[0-9A-Fa-f]+)\s*\);')
+        total = 0
+        for m in pattern.finditer(cvc):
+            total += parse_weight_value(m.group(1))
+        return total
 
     @staticmethod
     def _build_input_blocking(model: Dict[str, str], input_vars: List[str]) -> str:
