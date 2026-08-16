@@ -58,12 +58,12 @@
                 <div class="mask-header">输入掩码</div>
                 <div class="mask-content">
                   <div
-                    v-for="(mask, idx) in data.data.input_masks"
+                    v-for="(mask, idx) in inputMasks"
                     :key="`input-${idx}`"
                     class="mask-item"
                   >
-                    <span class="mask-label">分支 {{ idx }}:</span>
-                    <span class="mask-value">{{ mask }}</span>
+                    <span class="mask-label">分支 {{ idx + 1 }}:</span>
+                    <span class="mask-value">{{ formatHex(mask) }}</span>
                   </div>
                 </div>
               </div>
@@ -73,12 +73,12 @@
                 <div class="mask-header">输出掩码</div>
                 <div class="mask-content">
                   <div
-                    v-for="(mask, idx) in data.data.output_masks"
+                    v-for="(mask, idx) in outputMasks"
                     :key="`output-${idx}`"
                     class="mask-item"
                   >
-                    <span class="mask-label">分支 {{ idx }}:</span>
-                    <span class="mask-value">{{ mask }}</span>
+                    <span class="mask-label">分支 {{ idx + 1 }}:</span>
+                    <span class="mask-value">{{ formatHex(mask) }}</span>
                   </div>
                 </div>
               </div>
@@ -87,19 +87,19 @@
         </div>
 
         <!-- 总偏差 -->
-        <div v-if="data.data.total_bias" class="bias-section">
+        <div v-if="totalBias" class="bias-section">
           <div class="bias-card">
             <span class="bias-label">总偏差:</span>
-            <span class="bias-value">{{ data.data.total_bias }}</span>
+            <span class="bias-value">{{ totalBias }}</span>
           </div>
         </div>
 
         <!-- 轮次掩码传播 -->
-        <div v-if="data.data.round_masks && data.data.round_masks.length > 0" class="round-masks-section">
+        <div v-if="roundMasks && roundMasks.length > 0" class="round-masks-section">
           <h4 class="subsection-title">轮次掩码传播</h4>
           <div class="round-masks-container">
             <div
-              v-for="(roundMask, roundIdx) in data.data.round_masks"
+              v-for="(roundMask, roundIdx) in roundMasks"
               :key="`round-${roundIdx}`"
               class="round-mask-card"
             >
@@ -111,28 +111,51 @@
                   class="round-mask-item"
                 >
                   <span class="round-mask-label">{{ key }}:</span>
-                  <span class="round-mask-value">{{ value }}</span>
+                  <span class="round-mask-value">{{ formatHex(value) }}</span>
                 </div>
               </div>
             </div>
           </div>
         </div>
 
-        <!-- 解决方案详情 -->
-        <div v-if="data.data.solutions && data.data.solutions.length > 0" class="solutions-section">
-          <h4 class="subsection-title">找到的线性路径 ({{ data.data.solutions.length }} 条)</h4>
-          <el-collapse accordion>
-            <el-collapse-item
-              v-for="(solution, idx) in data.data.solutions"
-              :key="idx"
-              :title="`路径 ${idx + 1}`"
-              :name="idx"
-            >
-              <div class="solution-content">
-                <pre>{{ JSON.stringify(solution, null, 2) }}</pre>
-              </div>
-            </el-collapse-item>
-          </el-collapse>
+        <!-- 线性路径表格（不再 JSON dump） -->
+        <div v-if="tableRows.length > 0" class="solutions-section">
+          <h4 class="subsection-title">找到的线性路径 ({{ solutions.length }} 条)</h4>
+          <el-table
+            :data="tableRows"
+            size="small"
+            :max-height="compact ? 300 : 500"
+            border
+          >
+            <el-table-column prop="pathIndex" label="路径" width="70" />
+            <el-table-column prop="round" label="轮数" width="70">
+              <template #default="{ row }">
+                R{{ row.round }}
+              </template>
+            </el-table-column>
+            <el-table-column prop="branch" label="分支" width="70">
+              <template #default="{ row }">
+                B{{ row.branch }}
+              </template>
+            </el-table-column>
+            <el-table-column prop="input" label="输入掩码" min-width="130">
+              <template #default="{ row }">
+                <code class="hex-value">{{ formatHex(row.input) }}</code>
+              </template>
+            </el-table-column>
+            <el-table-column prop="output" label="输出掩码" min-width="130">
+              <template #default="{ row }">
+                <code class="hex-value">{{ formatHex(row.output) }}</code>
+              </template>
+            </el-table-column>
+            <el-table-column v-if="!compact" prop="weight" label="权重" width="90">
+              <template #default="{ row }">
+                <el-tag size="small" type="info">
+                  {{ parseInt(row.weight, 16) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+          </el-table>
         </div>
       </section>
 
@@ -150,6 +173,7 @@
 import { computed } from 'vue'
 import type { AnalysisResult } from '@/stores/useResultsStore'
 import RoundFunctionBadge from '@/components/roundfunc/RoundFunctionBadge.vue'
+import { extractVariables, flattenSolutions, formatHex } from '@/utils/diffResults'
 
 interface Props {
   data: AnalysisResult | null
@@ -159,6 +183,84 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {
   compact: false
 })
+
+// 原始 solutions 与首条解（STP 反例赋值字典）
+const solutions = computed<Array<Record<string, string>>>(() => props.data?.data?.solutions || [])
+const firstSol = computed<Record<string, string> | null>(() => solutions.value[0] || null)
+
+// 解析权重值（兼容 0x / 0hex / 0bin）
+function parseWeightInt(value: string): number | null {
+  if (value.startsWith('0hex')) return parseInt(value.slice(4), 16)
+  if (value.startsWith('0bin')) return parseInt(value.slice(4), 2)
+  if (value.startsWith('0x')) return parseInt(value, 16)
+  const n = parseInt(value, 16)
+  return Number.isNaN(n) ? null : n
+}
+
+// 输入掩码：后端字段优先，缺失则从 solution 第 1 轮推导
+const inputMasks = computed<string[]>(() => {
+  const fromBackend = props.data?.data?.input_masks
+  if (fromBackend && fromBackend.length) return fromBackend
+  const sol = firstSol.value
+  if (!sol) return []
+  const rounds = extractVariables(sol)
+  const r1 = rounds[1]
+  if (!r1) return []
+  return Object.entries(r1.branches)
+    .sort((a, b) => Number(a[0]) - Number(b[0]))
+    .map(([, b]) => b.input)
+    .filter(Boolean)
+})
+
+// 输出掩码：后端字段优先，缺失则从 solution 最后一轮推导
+const outputMasks = computed<string[]>(() => {
+  const fromBackend = props.data?.data?.output_masks
+  if (fromBackend && fromBackend.length) return fromBackend
+  const sol = firstSol.value
+  if (!sol) return []
+  const rounds = extractVariables(sol)
+  const roundKeys = Object.keys(rounds).map(Number)
+  if (!roundKeys.length) return []
+  const last = Math.max(...roundKeys)
+  if (!rounds[last]) return []
+  return Object.entries(rounds[last].branches)
+    .sort((a, b) => Number(a[0]) - Number(b[0]))
+    .map(([, b]) => b.output)
+    .filter(Boolean)
+})
+
+// 总偏差：后端字段优先，缺失则从 total_weight 推导 2^-w
+const totalBias = computed<string | null>(() => {
+  const fromBackend = props.data?.data?.total_bias
+  if (fromBackend) return fromBackend
+  const tw = firstSol.value?.total_weight
+  if (!tw) return null
+  const w = parseWeightInt(tw)
+  return w === null ? null : `2^-${w}`
+})
+
+// 轮次掩码传播：后端字段优先，缺失则从 solution 推导
+const roundMasks = computed<Array<Record<string, string>>>(() => {
+  const fromBackend = props.data?.data?.round_masks
+  if (fromBackend && fromBackend.length) return fromBackend
+  const sol = firstSol.value
+  if (!sol) return []
+  const rounds = extractVariables(sol)
+  return Object.entries(rounds)
+    .sort((a, b) => Number(a[0]) - Number(b[0]))
+    .map(([roundStr, data]) => {
+      const r = Number(roundStr)
+      const dict: Record<string, string> = {}
+      for (const [branchStr, branchData] of Object.entries(data.branches)) {
+        if (branchData.input) dict[`input${branchStr}_r${r}`] = branchData.input
+        if (branchData.output) dict[`output${branchStr}_r${r}`] = branchData.output
+      }
+      return dict
+    })
+})
+
+// 表格行：linear solution 变量命名与 diff 一致，直接复用 flattenSolutions
+const tableRows = computed(() => flattenSolutions(solutions.value))
 
 // Computed
 const algorithmName = computed(() => {
@@ -363,18 +465,12 @@ const statusText = computed(() => {
   .solutions-section {
     margin-top: 20px;
 
-    .solution-content {
-      background: var(--el-fill-color-dark);
-      padding: 12px;
-      border-radius: 4px;
-      overflow-x: auto;
-
-      pre {
-        margin: 0;
-        font-size: 12px;
-        font-family: 'JetBrains Mono', monospace;
-        color: var(--el-text-color-primary);
-      }
+    .hex-value {
+      font-family: 'Courier New', monospace;
+      background: var(--el-fill-color);
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-size: 13px;
     }
   }
 }

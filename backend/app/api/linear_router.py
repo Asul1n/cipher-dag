@@ -7,6 +7,7 @@ from loguru import logger
 from fastapi import APIRouter, HTTPException, Body
 from services.analyzers.stp_linear_analyzer import StpLinearAnalyzer
 from services.solvers.stp_solver import STPSolver, STPTimeoutError
+from services.exporters.extractor import parse_weight_value
 from schemas.analysis_schema import (
     UniversalAnalysisResponse,
     TaskStatus,
@@ -19,6 +20,58 @@ from schemas.analysis_schema import (
 from typing import Dict, Any
 
 router = APIRouter()
+
+
+def _build_linear_summary(solutions, branch_num: int, round_num: int) -> Dict[str, Any]:
+    """
+    从 STP 反例 solution 推导线性特征结构化摘要，供前端面板直接渲染。
+
+    solution 是 {变量名: 值} 字典，变量命名 input{b}_r{r} / output{b}_r{r} / total_weight。
+    返回：
+      input_masks  : 第 1 轮输入掩码（按分支顺序）
+      output_masks : 最后一轮输出掩码（按分支顺序）
+      round_masks  : 每轮 {input{b}_r{r}: val, output{b}_r{r}: val} 数组
+      total_bias   : 从 total_weight 推导的相关偏差 2^-w
+    """
+    if not solutions:
+        return {}
+
+    sol = solutions[0]
+    input_masks: list = []
+    output_masks: list = []
+    round_masks: list = []
+
+    for r in range(1, round_num + 1):
+        round_dict: Dict[str, str] = {}
+        for b in range(1, branch_num + 1):
+            in_var = f"input{b}_r{r}"
+            out_var = f"output{b}_r{r}"
+            if in_var in sol:
+                round_dict[in_var] = sol[in_var]
+                if r == 1:
+                    input_masks.append(sol[in_var])
+            if out_var in sol:
+                round_dict[out_var] = sol[out_var]
+                if r == round_num:
+                    output_masks.append(sol[out_var])
+        if round_dict:
+            round_masks.append(round_dict)
+
+    total_bias = None
+    total_weight = sol.get('total_weight')
+    if total_weight:
+        try:
+            weight_int = parse_weight_value(total_weight)
+            total_bias = f"2^-{weight_int}"
+        except (ValueError, AttributeError):
+            total_bias = None
+
+    return {
+        "input_masks": input_masks,
+        "output_masks": output_masks,
+        "round_masks": round_masks,
+        "total_bias": total_bias,
+    }
 
 
 @router.post("/linear", response_model=UniversalAnalysisResponse)
@@ -105,6 +158,7 @@ async def analyze_linear(payload: dict = Body(...)):
                 data={
                     "solve_status": SolveStatus.TIMEOUT,
                     "solutions": e.partial_results or [],
+                    **_build_linear_summary(e.partial_results, branch_num, round_num),
                     "cvc_code": cvc_code,
                     "file_path": base_result.get("file_path"),
                     "weight_count": len(base_result.get("weights", [])),
@@ -131,6 +185,7 @@ async def analyze_linear(payload: dict = Body(...)):
             data={
                 "solve_status": solve_status,
                 "solutions": solutions or [],
+                **_build_linear_summary(solutions, branch_num, round_num),
                 "cvc_code": cvc_code,
                 "file_path": base_result.get("file_path"),
                 "weight_count": len(base_result.get("weights", [])),
