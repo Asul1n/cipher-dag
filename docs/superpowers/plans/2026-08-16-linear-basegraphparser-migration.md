@@ -57,11 +57,53 @@ git commit -m "fix(router): correct linear analyzer import to services.analyzers
 - Modify: `backend/app/services/operators/stp/stp_linear/nonlinear.py`
 - Test: `backend/tests/test_linear_operators.py`
 
-- [ ] **Step 1: 写失败测试**
+- [ ] **Step 1: 重写测试文件（直接测算子，用新语义）**
 
-在 `backend/tests/test_linear_operators.py` 末尾追加（import 沿用现有测试的 `app.` 前缀风格）：
+注意：原 `test_linear_operators.py` 里 3 个旧测试（`test_rotate_linear_operator` / `test_rotate_right_linear_operator` / `test_modadd_simple_approx`）编码的是旧接口（走 `StpLinearAnalyzer.parse()`、props 用 `shift`/`width`、断言 `analyzer.constraints`）——这些正是本次要修掉的 bug，迁移后不成立。因此**整个文件重写**为直接调用算子 handler + `StpBackendContext` 作 backend（与 `StpBackendContext`/`CipherConfig` 目标架构解耦）：
+
+将 `backend/tests/test_linear_operators.py` 整体替换为：
 ```python
+# backend/tests/test_linear_operators.py
 from app.services.operators import OperatorRegistry
+from app.core.backend_context import StpBackendContext
+from app.schemas.cipher_config import CipherConfig
+
+
+def _backend(block_size=32, branch_number=1):
+    config = CipherConfig(block_size=block_size, rounds=1,
+                          branch_number=branch_number,
+                          sbox_bit=8, sbox_content=[], matrix=[],
+                          nonlinear_type='add')
+    return StpBackendContext(config=config, vm=None)
+
+
+def test_rotate_linear_operator():
+    """左旋转：offset 生效，生成左移 STP 表达式"""
+    backend = _backend(block_size=32, branch_number=1)  # word_size=32
+    handler = OperatorRegistry.get_handler("rotate", namespace="stp/linear")
+    handler(backend, "dst_r1", ["src_r1"], {"offset": 3, "direction": "left"})
+    assert len(backend.constraints) > 0
+    assert any("<<" in c for c in backend.constraints)
+
+
+def test_rotate_right_linear_operator():
+    """右旋转：offset 生效，生成右移 STP 表达式"""
+    backend = _backend(block_size=32, branch_number=1)  # word_size=32
+    handler = OperatorRegistry.get_handler("rotate", namespace="stp/linear")
+    handler(backend, "dst_r1", ["src_r1"], {"offset": 5, "direction": "right"})
+    assert len(backend.constraints) > 0
+    assert any(">>" in c for c in backend.constraints)
+
+
+def test_modadd_simple_approx():
+    """MODADD 简化近似：BVXOR 约束 + 按 bitwidth 计算权重（字长 16 → 权重 8）"""
+    backend = _backend(block_size=32, branch_number=2)  # word_size=16
+    handler = OperatorRegistry.get_handler("modadd", namespace="stp/linear")
+    handler(backend, "dst_r1", ["x_r1", "y_r1"],
+            {"use_simple_approx": True, "bitwidth": 16})
+    assert any("BVXOR" in c for c in backend.constraints)
+    assert len(backend.weight_vars) == 1
+    assert "ASSERT(weight_dst_r1 = 0hex00000008);" in backend.constraints
 
 
 def test_linear_plain_var_registered():
@@ -72,13 +114,7 @@ def test_linear_plain_var_registered():
 
 def test_linear_plain_var_closes_output():
     """plain-var 算子在有源时生成等值约束"""
-    from app.core.backend_context import StpBackendContext
-    from app.schemas.cipher_config import CipherConfig
-
-    config = CipherConfig(block_size=128, rounds=2, branch_number=4,
-                          sbox_bit=8, sbox_content=[], matrix=[],
-                          nonlinear_type='add')
-    backend = StpBackendContext(config=config, vm=None)
+    backend = _backend()
     handler = OperatorRegistry.get_handler("plain-var", namespace="stp/linear")
     handler(backend, "output1_r1", ["v_rotate_node_X_r1"], {})
     assert "ASSERT(output1_r1 = v_rotate_node_X_r1);" in backend.constraints
@@ -86,8 +122,11 @@ def test_linear_plain_var_closes_output():
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `cd /home/asuka/CryptoPlatform/backend && python -m pytest tests/test_linear_operators.py::test_linear_plain_var_registered tests/test_linear_operators.py::test_linear_plain_var_closes_output -v`
-Expected: `FAIL`（`get_handler` 返回 None）
+Run: `cd /home/asuka/CryptoPlatform/backend && python -m pytest tests/test_linear_operators.py -v`
+Expected: 5 个测试 FAIL——
+- `test_rotate_linear_operator` / `test_rotate_right_linear_operator`：旧 rotate 读 `shift`（默认 0）→ 恒等约束，断言 `<<`/`>>` 失败
+- `test_modadd_simple_approx`：旧 modadd 不读 `bitwidth` → 权重 `0hex00000010` 而非 `0hex00000008`
+- `test_linear_plain_var_registered` / `test_linear_plain_var_closes_output`：`get_handler` 返回 None
 
 - [ ] **Step 3: 修改 `stp_linear/linear.py`**
 
@@ -144,7 +183,7 @@ width = int(props.get('width', props.get('bitwidth', backend.config.word_size)))
 - [ ] **Step 5: 运行测试确认通过**
 
 Run: `cd /home/asuka/CryptoPlatform/backend && python -m pytest tests/test_linear_operators.py -v`
-Expected: 全部 PASS（含原有测试）
+Expected: 5 个测试全部 PASS（rotate 左/右、modadd bitwidth、plain-var 注册/闭合）
 
 - [ ] **Step 6: 提交**
 
