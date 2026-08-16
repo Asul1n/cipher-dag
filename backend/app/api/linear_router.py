@@ -5,7 +5,7 @@ import time
 import asyncio
 from loguru import logger
 from fastapi import APIRouter, HTTPException, Body
-from services.analyzer.stp_linear_analyzer import StpLinearAnalyzer
+from services.analyzers.stp_linear_analyzer import StpLinearAnalyzer
 from services.solvers.stp_solver import STPSolver, STPTimeoutError
 from schemas.analysis_schema import (
     UniversalAnalysisResponse,
