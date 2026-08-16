@@ -48,6 +48,37 @@
         </el-row>
       </section>
 
+      <!-- 固定路径线性特征摘要 -->
+      <section
+        v-if="data.data?.total_correlation !== undefined"
+        class="fixed-path-summary"
+      >
+        <h3 class="section-title">线性特征摘要</h3>
+        <el-alert
+          v-if="data.data.is_impossible"
+          title="该掩码组合下无线性特征"
+          description="固定输入输出掩码下无任何传播轨迹。"
+          type="warning"
+          :closable="false"
+          show-icon
+          class="impossible-banner"
+        />
+        <el-row :gutter="16">
+          <el-col :span="8">
+            <div class="info-item">
+              <span class="label">总相关:</span>
+              <span class="value">{{ data.data.correlation_power2 || data.data.total_correlation }}</span>
+            </div>
+          </el-col>
+          <el-col :span="8">
+            <div class="info-item">
+              <span class="label">轨迹数:</span>
+              <span class="value">{{ data.data.trail_count }}</span>
+            </div>
+          </el-col>
+        </el-row>
+      </section>
+
       <!-- 线性特征信息 -->
       <section v-if="data.data?.solve_status === 'sat'" class="linear-info">
         <!-- 输入/输出掩码 -->
@@ -339,6 +370,37 @@ const statusText = computed(() => {
 
       .value {
         font-weight: 500;
+      }
+    }
+  }
+
+  .fixed-path-summary {
+    margin-bottom: 20px;
+    padding: 12px;
+    background: var(--el-fill-color-light);
+    border-radius: 4px;
+
+    .impossible-banner {
+      margin-bottom: 12px;
+    }
+
+    .info-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+
+      .label {
+        color: var(--el-text-color-secondary);
+        font-size: 13px;
+      }
+
+      .value {
+        font-weight: 500;
+      }
+
+      .approx {
+        color: var(--el-text-color-secondary);
+        font-size: 12px;
       }
     }
   }

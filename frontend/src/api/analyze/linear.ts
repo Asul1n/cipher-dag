@@ -5,6 +5,8 @@ import { ElLoading, ElNotification } from 'element-plus'
 import { useAnalysisStore } from '@/stores/useAnalysisStore'
 import { useResultsStore } from '@/stores/useResultsStore'
 import { useConstraintStore } from '@/stores/useConstraintStore'
+import type { FixedPathParams } from './diff'
+import { buildFixedPathExtras } from './diff'
 
 const apiClient = axios.create({
   baseURL: 'http://localhost:8000',
@@ -26,7 +28,10 @@ export const useLinearAnalysisService = () => {
     const resultsStore = useResultsStore()
     const constraintStore = useConstraintStore()
 
-    const startLinearAnalysis = async (mode: 'optimal' | 'all_sat' | 'single' | 'best' | 'all') => {
+    const startLinearAnalysis = async (
+        mode: 'optimal' | 'all_sat' | 'single' | 'best' | 'all' | 'fixed',
+        fixedPath?: FixedPathParams
+    ) => {
         const engine = analysisStore.solverConfig.engine
         const loadingText = engine === 'milp'
             ? '正在构建 MILP 模型并优化求解...'
@@ -47,6 +52,11 @@ export const useLinearAnalysisService = () => {
                 mode: mode,
                 solverConfig: analysisStore.solverConfig,
                 constraints
+            }
+
+            // 固定路径模式：注入固定输入输出掩码字段
+            if (fixedPath) {
+                Object.assign(payload, buildFixedPathExtras(fixedPath))
             }
 
             // 4. 发送至后端（axios 超时跟随用户配置的等待时间）

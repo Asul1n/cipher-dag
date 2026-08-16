@@ -195,6 +195,7 @@ import { useAnalysisStore } from '@/stores/useAnalysisStore'
 import { useConstraintStore } from '@/stores/useConstraintStore'
 import { useProjectStore } from '@/stores/useProjectStore'
 import { useDiffAnalysisService, type FixedPathParams } from '@/api/analyze/diff'
+import { useLinearAnalysisService } from '@/api/analyze/linear'
 import type { Constraint } from '@/types/constraint'
 import ConfigCard from '@/components/analysis/ConfigCard.vue'
 import ConfigPageLayout from '@/components/analysis/ConfigPageLayout.vue'
@@ -240,13 +241,13 @@ watch(branchNum, (n) => {
 
 const analysisTypeOptions = [
   { value: 'diff', label: '差分分析', desc: '固定输入输出差分，验证传播路径' },
-  { value: 'linear', label: '线性分析', desc: '追踪线性掩码传播（后续版本）', disabled: true },
+  { value: 'linear', label: '线性分析', desc: '固定输入输出掩码，枚举线性传播轨迹' },
   { value: 'impossible', label: '不可能差分', desc: '验证不可能差分路径（后续版本）', disabled: true },
   { value: 'zero-correlation', label: '零相关线性', desc: '验证零相关特征（后续版本）', disabled: true }
 ]
 
-const inputLabel = '输入差分'
-const outputLabel = '输出差分'
+const inputLabel = computed(() => store.fixedParams.analysisType === 'linear' ? '输入掩码' : '输入差分')
+const outputLabel = computed(() => store.fixedParams.analysisType === 'linear' ? '输出掩码' : '输出差分')
 
 const inputPlaceholder = computed(() => {
   switch (inputFormat.value) {
@@ -281,8 +282,8 @@ const outputFormatPrefix = computed(() => {
 })
 
 const summaryItems = computed(() => [
-  { label: '输入差分', value: currentInputDisplay() },
-  { label: '输出差分', value: currentOutputDisplay() },
+  { label: store.fixedParams.analysisType === 'linear' ? '输入掩码' : '输入差分', value: currentInputDisplay() },
+  { label: store.fixedParams.analysisType === 'linear' ? '输出掩码' : '输出差分', value: currentOutputDisplay() },
   { label: '轮数', value: `${projectStore.config.roundNum} 轮` }
 ])
 
@@ -450,6 +451,7 @@ function buildFixedPath(): FixedPathParams {
         : `0x${convertToHex(b.value.trim(), b.format)}`
     }
     return {
+      domain: store.fixedParams.analysisType === 'linear' ? 'linear' : 'differential',
       inputMode: 'branch',
       inputDiff: inputBranches.value.map(toHex),
       outputDiff: outputBranches.value.map(toHex),
@@ -459,6 +461,7 @@ function buildFixedPath(): FixedPathParams {
     }
   }
   return {
+    domain: store.fixedParams.analysisType === 'linear' ? 'linear' : 'differential',
     inputMode: 'state',
     inputDiff: inputState.value || '0x0001',
     outputDiff: outputState.value || '0x1000',
@@ -470,7 +473,13 @@ function buildFixedPath(): FixedPathParams {
 
 async function submitAnalysis() {
   try {
-    await diffService.startDifferentialAnalysis('fixed', buildFixedPath())
+    const fp = buildFixedPath()
+    const type = store.fixedParams.analysisType
+    if (type === 'linear') {
+      await useLinearAnalysisService().startLinearAnalysis('fixed', fp)
+    } else {
+      await diffService.startDifferentialAnalysis('fixed', fp)
+    }
   } catch (error) {
     console.error('分析执行失败:', error)
   }

@@ -30,6 +30,11 @@ export interface AnalysisResult {
     output_masks?: Array<string>
     total_bias?: string
     round_masks?: Array<Record<string, string>>
+    // Fixed-path linear analysis specific fields
+    total_correlation?: number
+    correlation_power2?: string
+    is_impossible?: boolean
+    trail_count?: number
   }
 }
 

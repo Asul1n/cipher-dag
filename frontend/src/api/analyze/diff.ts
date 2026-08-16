@@ -7,6 +7,7 @@ import { useConstraintStore } from '@/stores/useConstraintStore'
 
 /** 固定路径验证参数 */
 export interface FixedPathParams {
+  domain?: 'differential' | 'linear'
   inputMode: 'state' | 'branch'
   inputDiff: string | string[]
   outputDiff: string | string[]
@@ -18,7 +19,7 @@ export interface FixedPathParams {
 /** 将固定路径参数转换为发送给后端的固定路径字段（纯函数，便于测试）。 */
 export function buildFixedPathExtras(fp: FixedPathParams): Record<string, any> {
   return {
-    domain: 'differential',
+    domain: fp.domain || 'differential',
     inputMode: fp.inputMode,
     inputDiff: fp.inputDiff,
     outputDiff: fp.outputDiff,

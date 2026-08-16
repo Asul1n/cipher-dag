@@ -53,14 +53,15 @@ describe('FixedModePanel', () => {
     expect(wrapper.findAll('.branch-item').length).toBe(6)
   })
 
-  it('分析类型选择器仅差分可选，其余灰显', async () => {
+  it('差分与线性可选，其余灰显', async () => {
     const wrapper = mount(FixedModePanel)
     await flushPromises()
 
     const opts = (wrapper.vm as any).analysisTypeOptions
     expect(opts.find((o: any) => o.value === 'diff').disabled).toBeFalsy()
+    expect(opts.find((o: any) => o.value === 'linear').disabled).toBeFalsy()
     for (const o of opts) {
-      if (o.value !== 'diff') {
+      if (o.value !== 'diff' && o.value !== 'linear') {
         expect(o.disabled).toBe(true)
       }
     }
