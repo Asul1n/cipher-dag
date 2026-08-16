@@ -1,12 +1,13 @@
 """固定路径分析处理器注册表：按 (domain, engine) 分派。"""
 from typing import Dict, Tuple, Type
 from services.fixed_path.differential_stp import FixedDifferentialStpHandler
+from services.fixed_path.linear_stp import FixedLinearStpHandler
 
 
 FIXED_HANDLERS: Dict[Tuple[str, str], Type] = {
     ('differential', 'stp'): FixedDifferentialStpHandler,
+    ('linear', 'stp'): FixedLinearStpHandler,
     # 扩展位（后续版本）：
-    # ('linear', 'stp'): FixedLinearStpHandler,
     # ('differential', 'milp'): FixedDifferentialMilpHandler,
 }
 

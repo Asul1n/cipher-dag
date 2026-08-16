@@ -88,6 +88,19 @@ async def analyze_linear(payload: dict = Body(...)):
     start_time = time.time()
 
     try:
+        # 固定路径验证模式：分派到 fixed_path 处理器
+        if payload.get('mode') == 'fixed':
+            from services.fixed_path import run_fixed_path
+            result_data = await asyncio.to_thread(run_fixed_path, payload)
+            return UniversalAnalysisResponse(
+                task_id=str(uuid.uuid4()),
+                status=TaskStatus.SUCCESS,
+                domain=AnalysisDomain.LINEAR,
+                task_type=AnalysisTaskType.LINEAR_FIXED_PATH,
+                execution_time=round(time.time() - start_time, 2),
+                data=result_data,
+            )
+
         basic_params = payload.get('basicParams', {})
         constraints = payload.get('constraints', [])
         mode_str = payload.get('mode', 'single')

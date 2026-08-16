@@ -33,6 +33,7 @@ class AnalysisTaskType(str, Enum):
     # 线性领域下的子模式
     LINEAR_AUTO_SEARCH = "linear_auto_search"  # 线性特征搜索
     LINEAR_ZERO_CORRELATION = "linear_zero_correlation"  # 零相关线性
+    LINEAR_FIXED_PATH = "linear_fixed_path"      # 固定路径线性验证
 
     # 代数领域下的子模式
     ALG_BOOLEAN_SOLVE = "alg_boolean_solve"    # 布尔方程求解
