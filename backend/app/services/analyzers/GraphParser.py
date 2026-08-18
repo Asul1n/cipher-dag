@@ -273,13 +273,27 @@ class BaseGraphParser(ABC):
         """子类全局收尾（只调用一次）"""
         pass
 
-    @abstractmethod
+    def link_vars_by_branch(self, out_r: int, in_r: int) -> List[tuple]:
+        """跨图按分支配对第 out_r 轮输出与第 in_r 轮输入变量名。
+
+        命名不变量：output{b}_r{out_r} -> input{b}_r{in_r}，分支号 b 与
+        每图 io 索引一致（名称数字排序），保证不同图之间按相同分支对接。
+        """
+        cur = self.graph_ctx[self.schedule[out_r - 1]]
+        nxt = self.graph_ctx[self.schedule[in_r - 1]]
+        pairs: List[tuple] = []
+        for b in range(1, self.branch_num + 1):
+            out_nid = cur.get('output_nodes', {}).get(b)
+            in_nid = nxt.get('input_nodes', {}).get(b)
+            if not out_nid or not in_nid:
+                logger.warning(f"轮间连接失败: 分支 {b} 缺 input/output 节点")
+                continue
+            pairs.append((f"output{b}_r{out_r}", f"input{b}_r{in_r}"))
+        return pairs
+
     def link_rounds(self, r: int):
-        """
-        轮间连接钩子。
-        基类不再提供默认实现，因为不同分析模式（差分/线性/MILP）
-        和不同命名规则下，连接逻辑完全不同。
-        """
-        pass
-    
+        """默认轮间连接：ASSERT(input{b}_r{r+1} = output{b}_r{r})，供 STP 后端复用"""
+        for ov, iv in self.link_vars_by_branch(r, r + 1):
+            self.backend.constraints.append(f"ASSERT({iv} = {ov});")
+
 

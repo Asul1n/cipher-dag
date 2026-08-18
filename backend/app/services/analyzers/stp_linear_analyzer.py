@@ -8,7 +8,6 @@ from loguru import logger
 from core.backend_context import StpBackendContext
 from datetime import datetime
 import os
-import re
 
 
 class StpLinearAnalyzer(BaseGraphParser):
@@ -17,14 +16,12 @@ class StpLinearAnalyzer(BaseGraphParser):
     def __init__(self, payload):
         super().__init__(payload)
 
-        # 输入/输出索引（plain-var 按 name 数字排序）
+        # 输入/输出索引（基类 _activate_graph 已预计算，每轮激活时刷新）
         self._input_idx: Dict[str, int] = {}
         self._output_idx: Dict[str, int] = {}
-        self._build_io_index()
 
         # 统一节点元数据：input / output / key / intermediate
         self._node_meta: Dict[str, Dict[str, Any]] = {}
-        self._build_node_meta()
 
         # 声明注册表（每个变量在 CVC 中只声明一次）
         self._declared_vars: Set[str] = set()
@@ -97,30 +94,40 @@ class StpLinearAnalyzer(BaseGraphParser):
         if not fp:
             return
 
+        round1_ctx = self.graph_ctx[self.schedule[0]]
+        last_ctx = self.graph_ctx[self.schedule[self.round_num - 1]]
+
+        # 分支映射：优先用第 1/末轮图 ctx 的分支顺序；空图（合成/旧单测直接注入
+        # _input_idx/_output_idx 的场景）回退到旧索引映射，保证语义等价。
+        input_map = round1_ctx['input_nodes'] or {idx: nid for nid, idx in self._input_idx.items()}
+        output_map = last_ctx['output_nodes'] or {idx: nid for nid, idx in self._output_idx.items()}
+
         width_hex = self.default_width // 4
         input_values = self._normalize_branch_mask(fp['input_mask'], width_hex)
         output_values = self._normalize_branch_mask(fp['output_mask'], width_hex)
 
-        if len(input_values) != len(self._input_idx):
+        if len(input_values) != len(input_map):
             raise ValueError(
-                f"输入掩码分支数 {len(input_values)} 与实际输入节点数 {len(self._input_idx)} 不符")
-        if len(output_values) != len(self._output_idx):
+                f"输入掩码分支数 {len(input_values)} 与实际输入节点数 {len(input_map)} 不符")
+        if len(output_values) != len(output_map):
             raise ValueError(
-                f"输出掩码分支数 {len(output_values)} 与实际输出节点数 {len(self._output_idx)} 不符")
+                f"输出掩码分支数 {len(output_values)} 与实际输出节点数 {len(output_map)} 不符")
 
-        # 固定输入掩码（第一轮输入）
-        for nid, idx in sorted(self._input_idx.items(), key=lambda kv: kv[1]):
-            var = self.get_var(nid, 1)
+        # 固定输入掩码（第一轮输入，按第 1 轮图的分支顺序）
+        for b in range(1, len(input_map) + 1):
+            nid = input_map[b]
+            var = f"input{b}_r1"
             self.ensure_declaration(var, self.default_width)
-            self.backend.constraints.append(f"ASSERT({var} = 0hex{input_values[idx - 1]});")
-            logger.info(f"固定输入掩码: {var} = 0hex{input_values[idx - 1]}")
+            self.backend.constraints.append(f"ASSERT({var} = 0hex{input_values[b - 1]});")
+            logger.info(f"固定输入掩码: {var} = 0hex{input_values[b - 1]}")
 
-        # 固定输出掩码（最后一轮输出）
-        for nid, idx in sorted(self._output_idx.items(), key=lambda kv: kv[1]):
-            var = self.get_var(nid, self.round_num)
+        # 固定输出掩码（最后一轮输出，按第 N 轮图的分支顺序）
+        for b in range(1, len(output_map) + 1):
+            nid = output_map[b]
+            var = f"output{b}_r{self.round_num}"
             self.ensure_declaration(var, self.default_width)
-            self.backend.constraints.append(f"ASSERT({var} = 0hex{output_values[idx - 1]});")
-            logger.info(f"固定输出掩码: {var} = 0hex{output_values[idx - 1]}")
+            self.backend.constraints.append(f"ASSERT({var} = 0hex{output_values[b - 1]});")
+            logger.info(f"固定输出掩码: {var} = 0hex{output_values[b - 1]}")
 
     def set_user_constraints(self, constraints: List[Dict]) -> None:
         self.user_constraints = constraints
@@ -213,27 +220,6 @@ class StpLinearAnalyzer(BaseGraphParser):
         else:
             logger.info(f"  -> 无算子 {node_type}，仅保留声明")
 
-    def link_rounds(self, r: int):
-        """轮间连接：第 r 轮输出 = 第 r+1 轮输入（按分支）。"""
-        for b in range(1, self.config.branch_number + 1):
-            out_nid = None
-            in_nid = None
-            for nid, meta in self._node_meta.items():
-                if meta.get('role') == 'output' and meta.get('idx') == b:
-                    out_nid = nid
-                if meta.get('role') == 'input' and meta.get('idx') == b:
-                    in_nid = nid
-
-            if not out_nid or not in_nid:
-                logger.warning(f"轮间连接失败: 找不到分支 {b} 的 input/output 节点")
-                continue
-
-            cur_out = self.get_var(out_nid, round_idx=r)
-            nxt_in = self.get_var(in_nid, round_idx=r + 1)
-            if cur_out and nxt_in:
-                self.backend.constraints.append(f"ASSERT({nxt_in} = {cur_out});")
-                logger.info(f"轮间连接: {nxt_in} = {cur_out} (round {r} -> {r+1})")
-
     def after_parse(self, order: List[str]):
         if self.current_round < self.round_num:
             return
@@ -269,21 +255,14 @@ class StpLinearAnalyzer(BaseGraphParser):
         return result
 
     def _add_initial_non_zero_constraint(self):
-        input_vars = []
-        for nid, meta in self._node_meta.items():
-            if meta.get('role') == 'input':
-                v = self.get_var(nid, round_idx=1)
-                if v:
-                    input_vars.append(v)
-
+        round1_ctx = self.graph_ctx[self.schedule[0]]
+        input_vars = [f"input{b}_r1" for b in sorted(round1_ctx['input_nodes'])]
         if not input_vars:
             logger.warning("未找到输入节点，跳过初始非零约束")
             return
-
         zero_literal = f"0bin{'0' * self.default_width}"
         conditions = " OR ".join([f"({v} /= {zero_literal})" for v in input_vars])
         self.backend.constraints.append(f"ASSERT({conditions});")
-        logger.info(f"初始非零约束: NOT( 所有输入掩码 = 0 )")
 
     def _build_weight_constraints(self) -> List[str]:
         # 注意：total_weight 与权重变量均为 16 位，与求解器最优搜索注入的
@@ -300,73 +279,6 @@ class StpLinearAnalyzer(BaseGraphParser):
 
         lines.append(f"ASSERT(total_weight = {weight_sum_expr});")
         return lines
-
-    # ------------------------------------------------------------------ #
-    #  图 / 变量
-    # ------------------------------------------------------------------ #
-
-    def _build_io_index(self):
-        """分配 input/output 索引：优先按 name 中的数字排序，无数字按节点 id 兜底。"""
-
-        def extract_sort_key(node_id: str) -> tuple:
-            name = self._extract(self.nodes.get(node_id), 'name', node_id)
-            m = re.search(r'(\d+)', name)
-            if m:
-                return (0, int(m.group(1)), node_id)
-            return (1, 0, node_id)
-
-        inputs = []
-        outputs = []
-        for nid in self.nodes:
-            if self._extract(self.nodes[nid], 'type', '') != 'plain-var':
-                continue
-            if self.in_degree.get(nid, 0) == 0:
-                inputs.append(nid)
-            elif len(self.adj.get(nid, [])) == 0:
-                outputs.append(nid)
-
-        for idx, nid in enumerate(sorted(inputs, key=extract_sort_key), 1):
-            self._input_idx[nid] = idx
-            logger.info(f"input 索引: {nid} → input{idx}")
-
-        for idx, nid in enumerate(sorted(outputs, key=extract_sort_key), 1):
-            self._output_idx[nid] = idx
-            logger.info(f"output 索引: {nid} → output{idx}")
-
-    def _build_node_meta(self):
-        for nid in self.get_topological_order():
-            ntype = self._extract(self.nodes[nid], 'type', '')
-            meta = {'type': ntype, 'id': nid}
-
-            if ntype == 'key-var':
-                meta['role'] = 'key'
-            elif nid in self._input_idx:
-                meta['role'] = 'input'
-                meta['idx'] = self._input_idx[nid]
-            elif nid in self._output_idx:
-                meta['role'] = 'output'
-                meta['idx'] = self._output_idx[nid]
-            else:
-                meta['role'] = 'intermediate'
-
-            self._node_meta[nid] = meta
-
-    def get_var(self, node_id: str, round_idx: int) -> Optional[str]:
-        """统一变量名生成接口：input{idx}_r{r} / output{idx}_r{r} / v_{type}_{sanitized}_r{r}"""
-        meta = self._node_meta.get(node_id)
-        if not meta:
-            return None
-
-        role = meta['role']
-        if role == 'key':
-            return None
-        elif role == 'input':
-            return f"input{meta['idx']}_r{round_idx}"
-        elif role == 'output':
-            return f"output{meta['idx']}_r{round_idx}"
-        else:
-            sanitized = node_id.replace('-', '_')
-            return f"v_{meta['type']}_{sanitized}_r{round_idx}"
 
     def ensure_declaration(self, var_name: Optional[str], width: Optional[int] = None):
         """幂等地注册变量声明，确保 CVC 先声明后使用。"""

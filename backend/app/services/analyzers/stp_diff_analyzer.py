@@ -7,7 +7,6 @@ from loguru import logger
 from core.backend_context import StpBackendContext
 from datetime import datetime
 import os
-import re
 
 class StpDiffAnalyzer(BaseGraphParser):
     def __init__(self, payload):
@@ -20,11 +19,10 @@ class StpDiffAnalyzer(BaseGraphParser):
 
         self._input_idx: Dict[str, int] = {}
         self._output_idx: Dict[str, int] = {}
-        self._build_io_index()
+        # 基类 _activate_graph 已预计算 io 索引与 node_meta（每轮激活时刷新）
 
         # 自建统一节点元数据，完全替代对 vm.node_info 的依赖
         self._node_meta: Dict[str, Dict[str, Any]] = {}
-        self._build_node_meta()
 
         # 自建声明注册表，确保每个变量在 CVC 中只声明一次
         self._declared_vars: Set[str] = set()
@@ -130,30 +128,40 @@ class StpDiffAnalyzer(BaseGraphParser):
         if not fp:
             return
 
+        round1_ctx = self.graph_ctx[self.schedule[0]]
+        last_ctx = self.graph_ctx[self.schedule[self.round_num - 1]]
+
+        # 分支映射：优先用第 1/末轮图 ctx 的分支顺序；空图（合成/旧单测直接注入
+        # _input_idx/_output_idx 的场景）回退到旧索引映射，保证语义等价。
+        input_map = round1_ctx['input_nodes'] or {idx: nid for nid, idx in self._input_idx.items()}
+        output_map = last_ctx['output_nodes'] or {idx: nid for nid, idx in self._output_idx.items()}
+
         width_hex = self.default_width // 4
         input_values = self._normalize_branch_diff(fp['input_diff'], width_hex)
         output_values = self._normalize_branch_diff(fp['output_diff'], width_hex)
 
-        if len(input_values) != len(self._input_idx):
+        if len(input_values) != len(input_map):
             raise ValueError(
-                f"输入差分分支数 {len(input_values)} 与实际输入节点数 {len(self._input_idx)} 不符")
-        if len(output_values) != len(self._output_idx):
+                f"输入差分分支数 {len(input_values)} 与实际输入节点数 {len(input_map)} 不符")
+        if len(output_values) != len(output_map):
             raise ValueError(
-                f"输出差分分支数 {len(output_values)} 与实际输出节点数 {len(self._output_idx)} 不符")
+                f"输出差分分支数 {len(output_values)} 与实际输出节点数 {len(output_map)} 不符")
 
-        # 固定输入差分（第一轮输入）
-        for nid, idx in sorted(self._input_idx.items(), key=lambda kv: kv[1]):
-            var = self.get_var(nid, 1)
+        # 固定输入差分（第一轮输入，按第 1 轮图的分支顺序）
+        for b in range(1, len(input_map) + 1):
+            nid = input_map[b]
+            var = f"input{b}_r1"
             self.ensure_declaration(var, self.default_width)
-            self.backend.constraints.append(f"ASSERT({var} = 0hex{input_values[idx - 1]});")
-            logger.info(f"固定输入差分: {var} = 0hex{input_values[idx - 1]}")
+            self.backend.constraints.append(f"ASSERT({var} = 0hex{input_values[b - 1]});")
+            logger.info(f"固定输入差分: {var} = 0hex{input_values[b - 1]}")
 
-        # 固定输出差分（最后一轮输出）
-        for nid, idx in sorted(self._output_idx.items(), key=lambda kv: kv[1]):
-            var = self.get_var(nid, self.round_num)
+        # 固定输出差分（最后一轮输出，按第 N 轮图的分支顺序）
+        for b in range(1, len(output_map) + 1):
+            nid = output_map[b]
+            var = f"output{b}_r{self.round_num}"
             self.ensure_declaration(var, self.default_width)
-            self.backend.constraints.append(f"ASSERT({var} = 0hex{output_values[idx - 1]});")
-            logger.info(f"固定输出差分: {var} = 0hex{output_values[idx - 1]}")
+            self.backend.constraints.append(f"ASSERT({var} = 0hex{output_values[b - 1]});")
+            logger.info(f"固定输出差分: {var} = 0hex{output_values[b - 1]}")
 
     def apply_constraints(self) -> None:
         """
@@ -352,126 +360,15 @@ class StpDiffAnalyzer(BaseGraphParser):
             logger.error(f"after_parse 失败: {e}")
             raise
 
-    def _build_node_meta(self):
-        """根据图结构为所有节点分配角色，消除与 vm.node_info 的不一致"""
-        for nid in self.get_topological_order():
-            ntype = self._extract(self.nodes[nid], 'type', '')
-            meta = {'type': ntype, 'id': nid}
-
-            if ntype == 'key-var':
-                meta['role'] = 'key'
-            elif nid in self._input_idx:
-                meta['role'] = 'input'
-                meta['idx'] = self._input_idx[nid]
-            elif nid in self._output_idx:
-                meta['role'] = 'output'
-                meta['idx'] = self._output_idx[nid]
-            else:
-                meta['role'] = 'intermediate'
-
-            self._node_meta[nid] = meta
-
-
-    # def _build_io_index(self):
-    #     """根据图结构，给 plain-var 节点分配 input1/input2... output1/output2..."""
-    #     in_idx = 1
-    #     out_idx = 1
-    #     for nid in self.get_topological_order():
-    #         ntype = self._extract(self.nodes[nid], 'type', '')
-    #         if ntype == 'plain-var':
-    #             if self.in_degree.get(nid, 0) == 0:
-    #                 self._input_idx[nid] = in_idx
-    #                 in_idx += 1
-    #             elif len(self.adj.get(nid, [])) == 0:
-    #                 self._output_idx[nid] = out_idx
-    #                 out_idx += 1
-
-    def _build_io_index(self):
-        """分配 input/output 索引：优先按 name 中的数字排序，无数字则按拓扑序兜底"""
-        
-        def extract_sort_key(node_id: str) -> tuple:
-            """返回 (是否有数字, 数字值, 节点id)，用于稳定排序"""
-            name = self._extract(self.nodes.get(node_id), 'name', node_id)
-            m = re.search(r'(\d+)', name)
-            if m:
-                return (0, int(m.group(1)), node_id)  # 有数字的排前面
-            return (1, 0, node_id)  # 无数字的排后面
-        
-        # 收集 plain-var 并按角色分类
-        inputs = []
-        outputs = []
-        for nid in self.nodes:
-            if self._extract(self.nodes[nid], 'type', '') != 'plain-var':
-                continue
-            if self.in_degree.get(nid, 0) == 0:
-                inputs.append(nid)
-            elif len(self.adj.get(nid, [])) == 0:
-                outputs.append(nid)
-        
-        # 按 name 中的数字排序后分配索引
-        for idx, nid in enumerate(sorted(inputs, key=extract_sort_key), 1):
-            self._input_idx[nid] = idx
-            logger.info(f"input 索引: {nid}(name={self._extract(self.nodes[nid], 'name', '')}) → input{idx}")
-        
-        for idx, nid in enumerate(sorted(outputs, key=extract_sort_key), 1):
-            self._output_idx[nid] = idx
-            logger.info(f"output 索引: {nid}(name={self._extract(self.nodes[nid], 'name', '')}) → output{idx}")
-
-    def get_var(self, node_id: str, round_idx: int) -> Optional[str]:
-        """
-        统一变量名生成接口。
-        完全替代 _resolve_var 和 vm.get_var，消除命名分裂。
-        """
-        meta = self._node_meta.get(node_id)
-        if not meta:
-            return None
-
-        role = meta['role']
-        if role == 'key':
-            return None
-        elif role == 'input':
-            return f"input{meta['idx']}_r{round_idx}"
-        elif role == 'output':
-            return f"output{meta['idx']}_r{round_idx}"
-        else:
-            sanitized = node_id.replace('-', '_')
-            return f"v_{meta['type']}_{sanitized}_r{round_idx}"
-
-    # def _resolve_var(self, node_id: str, node_type: str, round_idx: int) -> Optional[str]:
-    #     """
-    #     直接根据图结构生成变量名，不再依赖 VM 的 node_info。
-    #     """
-    #     if node_type == 'key-var':
-    #         return None
-
-    #     # 输入节点
-    #     if node_id in self._input_idx:
-    #         return f"input{self._input_idx[node_id]}_r{round_idx}"
-
-    #     # 输出节点
-    #     if node_id in self._output_idx:
-    #         return f"output{self._output_idx[node_id]}_r{round_idx}"
-
-    #     # 中间节点
-    #     sanitized = node_id.replace('-', '_')
-    #     return f"v_{node_type}_{sanitized}_r{round_idx}"
-        
     def _add_initial_non_zero_constraint(self):
-        input_vars = []
-        for nid, meta in self._node_meta.items():
-            if meta.get('role') == 'input':
-                v = self.get_var(nid, round_idx=1)
-                if v:
-                    input_vars.append(v)
-
+        round1_ctx = self.graph_ctx[self.schedule[0]]
+        input_vars = [f"input{b}_r1" for b in sorted(round1_ctx['input_nodes'])]
         if not input_vars:
             logger.warning("未找到输入节点，跳过初始非零约束")
             return
-
         zero_str = f"0bin{'0' * self.default_width}"
         conditions = " AND ".join([f"({v} = {zero_str})" for v in input_vars])
         self.backend.constraints.append(f"ASSERT(NOT({conditions}));")
-        logger.info(f"初始非零约束已添加: NOT( {' AND '.join(input_vars)} = 0 )")
 
     def ensure_declaration(self, var_name: Optional[str], width: Optional[int] = None):
         """幂等地注册变量声明，确保 CVC 中先声明、后使用"""
@@ -481,30 +378,6 @@ class StpDiffAnalyzer(BaseGraphParser):
             width = self.default_width
         self.stp_declarations.append(f"{var_name} : BITVECTOR({width});")
         self._declared_vars.add(var_name)
-
-    def link_rounds(self, r: int):
-        """
-        轮间连接：第 r 轮输出 = 第 r+1 轮输入。
-        由 GraphParser.parse() 在每轮结束时调用（r < round_num）。
-        """
-        for b in range(1, self.config.branch_number + 1):
-            out_nid = None
-            in_nid = None
-            for nid, meta in self._node_meta.items():
-                if meta.get('role') == 'output' and meta.get('idx') == b:
-                    out_nid = nid
-                if meta.get('role') == 'input' and meta.get('idx') == b:
-                    in_nid = nid
-
-            if not out_nid or not in_nid:
-                logger.warning(f"轮间连接失败: 找不到分支 {b} 的 input/output 节点")
-                continue
-
-            cur_out = self.get_var(out_nid, round_idx=r)
-            nxt_in = self.get_var(in_nid, round_idx=r + 1)
-            if cur_out and nxt_in:
-                self.backend.constraints.append(f"ASSERT({nxt_in} = {cur_out});")
-                logger.info(f"轮间连接: {nxt_in} = {cur_out} (round {r} -> {r+1})")
 
     def _build_weight_constraints(self) -> List[str]:
         lines = []
