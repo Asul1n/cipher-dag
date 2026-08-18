@@ -219,11 +219,13 @@ class FixedLinearStpHandler:
 
         correlation_power2 = f"2^-{-math.log2(total_corr):.2f}" if total_corr > 0 else "0"
 
+        # 注意：total_correlation 不破坏性舍入。round(x, 12) 对权重>~40 的轨迹
+        # （如 2^-96）会下溢成 0.0；前端主显示用 correlation_power2（2^-w 形式）。
         return {
             "engine": "stp",
             "domain": "linear",
             "solve_status": solve_status,
-            "total_correlation": round(total_corr, 12),
+            "total_correlation": total_corr,
             "correlation_power2": correlation_power2,
             "total_bias": correlation_power2,
             "trail_count": len(trails),
@@ -333,7 +335,7 @@ print('output_masks:', d.get('output_masks'))
 print('round_masks:', json.dumps(d.get('round_masks'))[:300])
 "
 ```
-Expected: `solve_status: sat`、`trail_count >= 1`、`total_correlation > 0`、`domain: linear`、`input_masks`/`output_masks`/`round_masks` 存在。
+Expected: `solve_status: sat`、`trail_count >= 1`、`domain: linear`、`input_masks`/`output_masks`/`round_masks` 存在；`total_correlation` 是正小浮点数（该测试掩码下权重 96，≈ `1.26e-29`，**不**应为 `0.0`），`correlation_power2` 为 `2^-96.00`。
 
 - [ ] **Step 5: 提交**
 
@@ -349,6 +351,20 @@ cd /home/asuka/CryptoPlatform && git add backend/app/services/fixed_path/linear_
 - Modify: `frontend/src/api/analyze/linear.ts`
 - Modify: `frontend/src/views/analysis-modes/FixedModePanel.vue`
 - Modify: `frontend/src/components/linear/LinearResultPanel.vue`
+- Modify: `frontend/src/stores/useResultsStore.ts`
+- Modify: `frontend/src/views/analysis-modes/FixedModePanel.test.ts`
+
+- [ ] **Step 0: `AnalysisResult.data` 类型补 fixed-path 字段**
+
+在 `frontend/src/stores/useResultsStore.ts` 的 `AnalysisResult.data` 对象类型里加（镜像后端 `FixedLinearStpHandler` 响应契约）：
+```ts
+    // Fixed-path linear analysis specific fields
+    total_correlation?: number
+    correlation_power2?: string
+    is_impossible?: boolean
+    trail_count?: number
+```
+同时 `FixedModePanel.test.ts` 里「仅差分可选，其余灰显」的断言改为「差分与线性可选，impossible/zero-correlation 灰显」（linear 已启用）。
 
 - [ ] **Step 1: `linear.ts` 支持 fixed 模式**
 
@@ -421,10 +437,7 @@ async function submitAnalysis() {
           <el-col :span="8">
             <div class="info-item">
               <span class="label">总相关:</span>
-              <span class="value">{{ data.data.total_correlation }}</span>
-              <span v-if="data.data.correlation_power2" class="approx">
-                ≈ {{ data.data.correlation_power2 }}
-              </span>
+              <span class="value">{{ data.data.correlation_power2 || data.data.total_correlation }}</span>
             </div>
           </el-col>
           <el-col :span="8">

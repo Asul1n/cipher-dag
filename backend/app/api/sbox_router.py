@@ -2,15 +2,15 @@
 S-box API 路由
 """
 from fastapi import APIRouter, HTTPException
-from app.schemas.sbox_api_schema import (
+from schemas.sbox_api_schema import (
     SBoxAnalyzeRequest,
     SBoxAnalyzeResponse,
     PresetListResponse,
     PresetDetailResponse,
     PresetInfo,
 )
-from app.services.sbox.analyzer import SBoxAnalyzer
-from app.services.sbox.presets import SBoxPresets
+from services.sbox.analyzer import SBoxAnalyzer
+from services.sbox.presets import SBoxPresets
 from loguru import logger
 
 router = APIRouter(prefix="/sbox", tags=["S-box"])

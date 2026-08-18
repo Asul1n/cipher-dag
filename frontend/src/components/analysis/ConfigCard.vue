@@ -4,14 +4,17 @@
   <div class="config-card">
     <div
       class="card-header"
-      :class="{ collapsed: isCollapsed }"
+      :class="{ collapsed: isCollapsed, collapsible: collapsible }"
       @click="toggleCollapse"
     >
-      <span class="card-title">{{ title }}</span>
-      <span class="collapse-icon">
+      <div class="header-title">
+        <span v-if="index" class="section-index">{{ formattedIndex }}</span>
+        <span class="card-title">{{ title }}</span>
+      </div>
+      <span v-if="collapsible" class="collapse-icon" :class="{ collapsed: isCollapsed }">
         <svg
-          width="16"
-          height="16"
+          width="14"
+          height="14"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -38,11 +41,14 @@ import { useLayoutStore } from '@/stores/useLayoutStore'
 interface Props {
   title: string
   cardId: string
+  index?: number
   defaultCollapsed?: boolean
+  collapsible?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  defaultCollapsed: false
+  defaultCollapsed: false,
+  collapsible: true
 })
 
 // ==================== Store ====================
@@ -55,9 +61,14 @@ const isCollapsed = computed(() => {
   return layoutStore.isCardCollapsed(props.cardId)
 })
 
+const formattedIndex = computed(() => {
+  return props.index ? String(props.index).padStart(2, '0') : ''
+})
+
 // ==================== Methods ====================
 
 function toggleCollapse() {
+  if (!props.collapsible) return
   layoutStore.toggleCard(props.cardId)
 }
 
@@ -72,61 +83,79 @@ onMounted(() => {
 </script>
 
 <style scoped lang="scss">
+@use '@/styles/analysis' as *;
+
 .config-card {
-  background: #ffffff;
-  border: 1px solid #e1e4e8;
-  border-radius: 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
   overflow: hidden;
-  transition: box-shadow 0.2s ease;
+  transition: border-color $transition-fast;
 
   &:hover {
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+    border-color: var(--border-strong);
   }
+}
 
-  .card-header {
-    padding: 16px 20px;
-    background: #fafbfc;
-    border-bottom: 1px solid #e1e4e8;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
+.card-header {
+  padding: $spacing-lg $spacing-xl;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  cursor: default;
+  user-select: none;
+
+  &.collapsible {
     cursor: pointer;
-    user-select: none;
-
-    .card-title {
-      font-size: 14px;
-      font-weight: 600;
-      color: #24292e;
-    }
-
-    .collapse-icon {
-      transition: transform 0.2s ease;
-      color: #586069;
-      display: flex;
-      align-items: center;
-    }
-
-    &.collapsed {
-      border-bottom: none;
-
-      .collapse-icon {
-        transform: rotate(-90deg);
-      }
-    }
   }
 
-  .card-content {
-    padding: 20px;
-    max-height: 1000px;
-    overflow: hidden;
-    transition: max-height 0.3s ease, padding 0.3s ease, opacity 0.3s ease;
+  .header-title {
+    display: flex;
+    align-items: baseline;
+    gap: $spacing-md;
+  }
+
+  .section-index {
+    font-family: $font-family-mono;
+    font-size: $font-size-md;
+    font-weight: $font-weight-bold;
+    color: $color-primary;
+    letter-spacing: -0.5px;
+  }
+
+  .card-title {
+    font-family: $font-family-base;
+    font-size: $font-size-md;
+    font-weight: $font-weight-semibold;
+    color: $color-text-primary-dark;
+  }
+
+  .collapse-icon {
+    color: $color-text-muted;
+    transition: transform $transition-base;
+    display: flex;
+    align-items: center;
 
     &.collapsed {
-      max-height: 0;
-      padding-top: 0;
-      padding-bottom: 0;
-      opacity: 0;
+      transform: rotate(-90deg);
     }
+  }
+}
+
+.card-content {
+  padding: 0 $spacing-xl $spacing-xl;
+  max-height: 1200px;
+  overflow: hidden;
+  opacity: 1;
+  transition:
+    max-height $transition-base ease-out,
+    opacity $transition-base ease-out,
+    padding $transition-base ease-out;
+
+  &.collapsed {
+    max-height: 0;
+    padding-bottom: 0;
+    opacity: 0;
   }
 }
 </style>
