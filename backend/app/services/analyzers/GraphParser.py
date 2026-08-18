@@ -25,37 +25,18 @@ class BaseGraphParser(ABC):
         self.current_round = 1
 
         rf = self._extract(payload, 'roundFunction', {})
-        nodes_list = self._extract(rf, 'nodes', [])
 
-        self.nodes: Dict[str, Any] = {}
-        self.name_to_id: Dict[str, str] = {}  # name -> id 映射
-
-        self.name_to_id: Dict[str, str] = {}  # name -> id 映射
-
-        for n in nodes_list:
-            raw_id = self._extract(n, 'id', None)
-            if raw_id is None:
-                continue
-            str_id = str(raw_id)
-            self.nodes[str_id] = n
-
-            # 建立 name -> id 映射（edges 里用 name 引用）
-            name = self._extract(n, 'name', str_id)
-            self.name_to_id[str(name)] = str_id
-
-        logger.info(f"GraphParser: 加载 {len(self.nodes)} 个节点")
-        logger.info(f"GraphParser: name_to_id 映射={self.name_to_id}")
-        if self.nodes:
-            sample_key = list(self.nodes.keys())[0]
-            sample_inputs = self._extract(self.nodes[sample_key], 'inputNames', [])
-            logger.info(f"GraphParser: 示例节点 key={sample_key}, inputNames={sample_inputs}")
-
-        # 图结构
-        self.adj = defaultdict(list)          # id -> list of target ids
-        self.reverse_adj = defaultdict(list)  # id -> list of source ids (前驱)
-        self.in_degree = {nid: 0 for nid in self.nodes}
-
-        self._build_graph(rf)
+        # 图结构：构建独立上下文（单图模式 → 只有一张图）
+        ctx = self._build_graph_ctx(rf)
+        self.graph_ctx = [ctx]
+        self.schedule = [0] * self.round_num
+        self._active_order = ctx['order']
+        self._active_ctx = ctx
+        self.nodes = ctx['nodes']
+        self.name_to_id = ctx['name_to_id']
+        self.adj = ctx['adj']
+        self.reverse_adj = ctx['reverse_adj']
+        self.in_degree = ctx['in_degree']
 
     @staticmethod
     def _extract(obj: Any, field: str, default: Any = None) -> Any:
@@ -72,37 +53,50 @@ class BaseGraphParser(ABC):
             return obj.get(field, default)
         return default
 
-    def _build_graph(self, rf: Any):
-        """
-        从前端 edges 数组构建图。
-        edges[i] = {"source": "X0", "target": "xor_1"}  （用 name，不是 id）
-        """
-        edges = self._extract(rf, 'edges', [])
-        logger.info(f"GraphParser: 收到 {len(edges)} 条 edges")
+    def _build_graph_ctx(self, rf: Any) -> Dict[str, Any]:
+        """从前端 edges 数组构建独立图上下文。
 
-        for edge in edges:
+        返回 {"nodes", "name_to_id", "adj", "reverse_adj", "in_degree", "order"}
+        """
+        nodes: Dict[str, Any] = {}
+        name_to_id: Dict[str, str] = {}
+        for n in self._extract(rf, 'nodes', []):
+            raw_id = self._extract(n, 'id', None)
+            if raw_id is None:
+                continue
+            str_id = str(raw_id)
+            nodes[str_id] = n
+            name = self._extract(n, 'name', str_id)
+            name_to_id[str(name)] = str_id
+
+        adj = defaultdict(list)
+        reverse_adj = defaultdict(list)
+        in_degree = {nid: 0 for nid in nodes}
+
+        for edge in self._extract(rf, 'edges', []):
             src = str(self._extract(edge, 'source', ''))
             tgt = str(self._extract(edge, 'target', ''))
-
-            # 优先按 id 查，否则按 name 映射到 id =====
-            src_id = src if src in self.nodes else self.name_to_id.get(src)
-            tgt_id = tgt if tgt in self.nodes else self.name_to_id.get(tgt)
-
+            src_id = src if src in nodes else name_to_id.get(src)
+            tgt_id = tgt if tgt in nodes else name_to_id.get(tgt)
             if not src_id or not tgt_id:
-                logger.warning(f"Edge 引用未知: '{src}' -> '{tgt}' (name_to_id 有 {list(self.name_to_id.keys())})")
+                logger.warning(f"Edge 引用未知: '{src}' -> '{tgt}'")
                 continue
-
-            if src_id not in self.nodes or tgt_id not in self.nodes:
+            if src_id not in nodes or tgt_id not in nodes:
                 logger.warning(f"Edge 引用不在节点池中的 ID: {src_id} -> {tgt_id}")
                 continue
+            adj[src_id].append(tgt_id)
+            reverse_adj[tgt_id].append(src_id)
+            in_degree[tgt_id] += 1
 
-            self.adj[src_id].append(tgt_id)
-            self.reverse_adj[tgt_id].append(src_id)
-            self.in_degree[tgt_id] += 1
-
-        logger.info(f"GraphParser: 图构建完成")
-        logger.info(f"GraphParser: in_degree={dict(self.in_degree)}")
-        logger.info(f"GraphParser: adj={dict(self.adj)}")
+        ctx = {
+            'nodes': nodes,
+            'name_to_id': name_to_id,
+            'adj': adj,
+            'reverse_adj': reverse_adj,
+            'in_degree': in_degree,
+        }
+        ctx['order'] = self._topo_sort(ctx)
+        return ctx
 
     def get_node_inputs(self, node_id: str) -> List[str]:
         """
@@ -111,55 +105,47 @@ class BaseGraphParser(ABC):
         """
         return list(self.reverse_adj.get(node_id, []))
 
-    def get_topological_order(self) -> List[str]:
-        local_in_degree = self.in_degree.copy()
+    def _topo_sort(self, ctx: Dict[str, Any]) -> List[str]:
+        local_in_degree = ctx['in_degree'].copy()
         queue = deque([nid for nid, deg in local_in_degree.items() if deg == 0])
         order: List[str] = []
-
-        logger.info(f"拓扑排序初始队列(入度=0): {list(queue)}")
-
         while queue:
             u = queue.popleft()
             order.append(u)
-            for v in self.adj[u]:
+            for v in ctx['adj'][u]:
                 local_in_degree[v] -= 1
                 if local_in_degree[v] == 0:
                     queue.append(v)
-
-        if len(order) != len(self.nodes):
-            remaining = set(self.nodes.keys()) - set(order)
+        if len(order) != len(ctx['nodes']):
+            remaining = set(ctx['nodes'].keys()) - set(order)
             raise RuntimeError(f"图中存在环，剩余节点: {remaining}")
-
-        logger.info(f"拓扑排序结果: {order}")
         return order
+
+    def get_topological_order(self) -> List[str]:
+        """返回当前激活图的拓扑序（图池构建时已缓存）"""
+        return self._active_order
+
+    def _activate_graph(self, gi: int) -> None:
+        """切换到图池第 gi 张图（Task 3 完整实现，当前为占位）"""
+        raise NotImplementedError("Task 3 实现")
 
     def parse(self):
         order = self.get_topological_order()
-
         for r in range(1, self.round_num + 1):
             self.current_round = r
             self.before_parse()
-
-            logger.info(f"--- 解析第 {r}/{self.round_num} 轮, order长度={len(order)} ---")
-
             for node_id in order:
                 node = self.nodes[node_id]
                 n_type = self._extract(node, 'type', 'unknown')
                 n_props = self._extract(node, 'props', {})
-
                 if hasattr(n_props, 'model_dump'):
                     n_props = n_props.model_dump()
                 elif hasattr(n_props, 'dict'):
                     n_props = n_props.dict()
-
                 inputs = self.get_node_inputs(node_id)
-
-                logger.info(f"[R{r}] 节点 {node_id} type={n_type} inputs={inputs}")
                 self.emit_node(node_id, n_type, inputs, n_props)
-
             if r < self.round_num:
                 self.link_rounds(r)
-
         return self.after_parse(order)
     
     # ─── 抽象钩子 ───
