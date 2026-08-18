@@ -43,3 +43,11 @@ coverage/
 .DS_Store
 Thumbs.db
 backend/app/data/
+
+# Python 构建产物
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# 求解器生成的临时文件
+generated_cvc/

@@ -1,5 +1,0 @@
-input1_r1 : BITVECTOR(8);
-input2_r1 : BITVECTOR(8);
-ASSERT(input1_r1 != 0hex00 OR input2_r1 != 0hex00);
-QUERY(FALSE);
-COUNTEREXAMPLE;

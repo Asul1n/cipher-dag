@@ -1,4 +1,0 @@
-test_var : BITVECTOR(32);
-ASSERT(test_var = 0hex00000000);
-QUERY(FALSE);
-COUNTEREXAMPLE;
