@@ -2,6 +2,7 @@
 """Stp 分析器多轮函数端到端（生成 CVC 结构断言）"""
 from services.analyzers.stp_diff_analyzer import StpDiffAnalyzer
 from services.analyzers.stp_linear_analyzer import StpLinearAnalyzer
+from services.analyzers.unified_diff_analyzer import UnifiedDiffAnalyzer
 
 
 def _gn(nid, name, ntype, **props):
@@ -96,3 +97,20 @@ class TestStpLinearMultiRound:
         p = _payload(a, b, round_num=2)
         cvc = _cvc(StpLinearAnalyzer(p))
         assert "ASSERT(input1_r2 = output1_r1);" in cvc
+
+
+class TestUnifiedDiffMultiRound:
+    def test_get_var_uses_base_meta(self):
+        a = _arx_graph("A")
+        p = {"basicParams": _basic(1), "roundFunction": a, "mode": "auto"}
+        an = UnifiedDiffAnalyzer(p)
+        assert an.get_var("A_xin", 1) == "input1_r1"
+        assert an.get_var("A_xor", 1) == "v_xor_A_xor_r1"
+
+    def test_link_pairs_cross_graph(self):
+        a, b = _arx_graph("A"), _arx_graph("B")
+        p = _payload(a, b, round_num=2)
+        an = UnifiedDiffAnalyzer(p)
+        pairs = an.link_vars_by_branch(1, 2)
+        assert ("output1_r1", "input1_r2") in pairs
+        assert ("output2_r1", "input2_r2") in pairs

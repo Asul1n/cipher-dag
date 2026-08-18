@@ -75,66 +75,6 @@ class UnifiedDiffAnalyzer(BaseGraphParser):
                 timeout=self.solver_config.get('timeout', 60)
             )
 
-    def get_var(self, node_id: str, round_idx: int) -> Optional[str]:
-        """
-        生成变量名
-
-        Args:
-            node_id: 节点 ID
-            round_idx: 轮次
-
-        Returns:
-            str: 变量名
-        """
-        node = self.nodes.get(node_id)
-        if not node:
-            return None
-
-        ntype = self._extract(node, 'type', 'unknown')
-
-        if ntype == 'key-var':
-            return None
-        elif ntype == 'plain-var':
-            # 根据入度判断是输入还是输出
-            in_deg = self.in_degree.get(node_id, 0)
-            out_deg = len(self.adj.get(node_id, []))
-
-            if in_deg == 0:
-                # 输入节点
-                idx = self._get_input_idx(node_id)
-                return f"input{idx}_r{round_idx}"
-            elif out_deg == 0:
-                # 输出节点
-                idx = self._get_output_idx(node_id)
-                return f"output{idx}_r{round_idx}"
-
-        # 中间节点
-        sanitized = node_id.replace('-', '_')
-        return f"v_{ntype}_{sanitized}_r{round_idx}"
-
-    def _get_input_idx(self, node_id: str) -> int:
-        """获取输入节点索引"""
-        # 简化实现：根据拓扑顺序
-        idx = 1
-        for nid in self.get_topological_order():
-            if nid == node_id:
-                return idx
-            ntype = self._extract(self.nodes.get(nid), 'type', '')
-            if ntype == 'plain-var' and self.in_degree.get(nid, 0) == 0:
-                idx += 1
-        return idx
-
-    def _get_output_idx(self, node_id: str) -> int:
-        """获取输出节点索引"""
-        idx = 1
-        for nid in self.get_topological_order():
-            if nid == node_id:
-                return idx
-            ntype = self._extract(self.nodes.get(nid), 'type', '')
-            if ntype == 'plain-var' and len(self.adj.get(nid, [])) == 0:
-                idx += 1
-        return idx
-
     # ------------------------------------------------------------------ #
     #  BaseGraphParser 钩子实现
     # ------------------------------------------------------------------ #
@@ -203,15 +143,9 @@ class UnifiedDiffAnalyzer(BaseGraphParser):
 
         logger.info("图解析完成，开始后处理")
 
-        # 添加初始非零约束
-        input_vars = []
-        for nid in order:
-            ntype = self._extract(self.nodes.get(nid), 'type', '')
-            if ntype == 'plain-var' and self.in_degree.get(nid, 0) == 0:
-                v = self.get_var(nid, 1)
-                if v:
-                    input_vars.append(v)
-
+        # 添加初始非零约束（按第 1 轮图的分支顺序收集输入变量）
+        round1_ctx = self.graph_ctx[self.schedule[0]]
+        input_vars = [f"input{b}_r1" for b in sorted(round1_ctx['input_nodes'])]
         self.builder.add_initial_nonzero_constraint(input_vars)
 
         # 设置目标函数（仅 MILP）
@@ -229,27 +163,13 @@ class UnifiedDiffAnalyzer(BaseGraphParser):
         Args:
             r: 当前轮次
         """
-        # 获取第 r 轮输出和第 r+1 轮输入
-        output_vars = []
-        input_vars = []
-
-        for nid in self.nodes:
-            ntype = self._extract(self.nodes.get(nid), 'type', '')
-            if ntype == 'plain-var':
-                in_deg = self.in_degree.get(nid, 0)
-                out_deg = len(self.adj.get(nid, []))
-
-                if out_deg == 0:
-                    # 输出节点
-                    output_vars.append(self.get_var(nid, r))
-                elif in_deg == 0:
-                    # 输入节点
-                    input_vars.append(self.get_var(nid, r + 1))
-
-        # 按索引排序匹配
-        output_vars = sorted([v for v in output_vars if v])
-        input_vars = sorted([v for v in input_vars if v])
-
+        # 轮间连接：跨图按分支配对，交给约束构建器
+        pairs = self.link_vars_by_branch(r, r + 1)
+        if not pairs:
+            logger.warning(f"轮间连接为空: round {r} -> {r + 1}")
+            return
+        output_vars = [ov for ov, _ in pairs]
+        input_vars = [iv for _, iv in pairs]
         self.builder.link_rounds(r, output_vars, input_vars)
 
     # ------------------------------------------------------------------ #
