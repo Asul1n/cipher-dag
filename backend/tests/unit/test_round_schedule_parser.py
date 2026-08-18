@@ -40,3 +40,45 @@ class TestGraphCtx:
         assert parser._active_order[0] == "n_in"
         assert parser._active_order[-1] == "n_out"
         # get_var 断言在 Task 3（基类 get_var）里覆盖
+
+
+class TestSchedule:
+    def test_alternation_selects_graphs(self):
+        nodes_a = [_gn("a_in", "X0", "plain-var", mode="input", bitwidth=8),
+                   _gn("a_out", "Y0", "plain-var", mode="output", bitwidth=8)]
+        nodes_b = [_gn("b_in", "X0", "plain-var", mode="input", bitwidth=8),
+                   _gn("b_out", "Y0", "plain-var", mode="output", bitwidth=8)]
+        edges_a = [{"source": "X0", "target": "Y0", "sourcePort": "out", "targetPort": "in"}]
+        payload = _payload(
+            nodes_a, edges_a, round_num=4,
+            roundFunctions=[{"nodes": nodes_a, "edges": edges_a},
+                            {"nodes": nodes_b, "edges": edges_a}],
+            roundCycle=[0, 1], lastRoundFunction={"nodes": nodes_b, "edges": edges_a},
+            isLastRoundDifferent=True,
+        )
+        parser = _DummyParser(payload)
+        # 末轮图追加在池尾（index=len(roundFunctions)=2）
+        assert parser.schedule == [0, 1, 0, 2]
+
+    def test_activate_switches_nodes(self):
+        nodes_a = [_gn("a_in", "X0", "plain-var", mode="input", bitwidth=8)]
+        nodes_b = [_gn("b_in", "X0", "plain-var", mode="input", bitwidth=8)]
+        edges = []
+        payload = _payload(
+            nodes_a, edges, round_num=2,
+            roundFunctions=[{"nodes": nodes_a, "edges": edges},
+                            {"nodes": nodes_b, "edges": edges}],
+            roundCycle=[0, 1],
+        )
+        parser = _DummyParser(payload)
+        parser._activate_graph(0)
+        assert "a_in" in parser.nodes
+        parser._activate_graph(1)
+        assert "b_in" in parser.nodes
+
+    def test_single_graph_backward_compat(self):
+        nodes = [_gn("n_in", "X0", "plain-var", mode="input", bitwidth=8)]
+        payload = _payload(nodes, [], round_num=3)
+        parser = _DummyParser(payload)
+        assert parser.schedule == [0, 0, 0]
+        assert len(parser.graph_ctx) == 1

@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from collections import deque, defaultdict
-from typing import List, Any, Dict
+import re
+from typing import List, Any, Dict, Optional
 from loguru import logger
 
 class BaseGraphParser(ABC):
@@ -24,19 +25,20 @@ class BaseGraphParser(ABC):
         self.default_width = self.block_size // self.branch_num
         self.current_round = 1
 
-        rf = self._extract(payload, 'roundFunction', {})
+        # 图池：默认 roundFunction，或 roundFunctions[]（末轮图追加到池尾）
+        self.graph_payloads = self._collect_graph_payloads(payload)
+        self.schedule = self._build_schedule(payload)
+        self.graph_ctx = [self._build_graph_ctx(rf) for rf in self.graph_payloads]
 
-        # 图结构：构建独立上下文（单图模式 → 只有一张图）
-        ctx = self._build_graph_ctx(rf)
-        self.graph_ctx = [ctx]
-        self.schedule = [0] * self.round_num
-        self._active_order = ctx['order']
-        self._active_ctx = ctx
-        self.nodes = ctx['nodes']
-        self.name_to_id = ctx['name_to_id']
-        self.adj = ctx['adj']
-        self.reverse_adj = ctx['reverse_adj']
-        self.in_degree = ctx['in_degree']
+        # 每图预计算 io/元数据（分支号 → 节点）
+        # 注意：用 _compute_node_meta 而非 _build_node_meta —— 后者是 Stp 子类
+        # 现有的无参方法名（Task 4 才删除），基类 ctx 构建器必须改名避免冲突。
+        for ctx in self.graph_ctx:
+            self._compute_io(ctx)
+            self._compute_node_meta(ctx)
+
+        # 激活第 1 轮使用的图（子类 __init__ 依赖 self.nodes 等）
+        self._activate_graph(self.schedule[0])
 
     @staticmethod
     def _extract(obj: Any, field: str, default: Any = None) -> Any:
@@ -125,16 +127,122 @@ class BaseGraphParser(ABC):
         """返回当前激活图的拓扑序（图池构建时已缓存）"""
         return self._active_order
 
+    def _collect_graph_payloads(self, payload: Any) -> List[Any]:
+        rf = self._extract(payload, 'roundFunction', {})
+        round_functions = self._extract(payload, 'roundFunctions', None)
+        is_last_diff = bool(self._extract(payload, 'isLastRoundDifferent', False))
+        last_round = self._extract(payload, 'lastRoundFunction', None)
+        pool = list(round_functions) if round_functions else [rf]
+        if is_last_diff and last_round is not None:
+            pool.append(last_round)  # 末轮图固定在池尾
+        return pool
+
+    def _build_schedule(self, payload: Any) -> List[int]:
+        round_functions = self._extract(payload, 'roundFunctions', None)
+        round_cycle = self._extract(payload, 'roundCycle', None) or [0]
+        is_last_diff = bool(self._extract(payload, 'isLastRoundDifferent', False))
+        pool_len = len(round_functions) if round_functions else 1
+        schedule: List[int] = []
+        for r in range(1, self.round_num + 1):
+            if is_last_diff and r == self.round_num:
+                schedule.append(pool_len)          # 末轮图在池尾
+            elif round_functions:
+                schedule.append(round_cycle[(r - 1) % len(round_cycle)])
+            else:
+                schedule.append(0)
+        return schedule
+
+    def _compute_io(self, ctx: Dict[str, Any]) -> None:
+        """给 ctx 计算 input/output 索引与分支映射。
+
+        ctx['input_idx']: node_id -> 分支号；ctx['input_nodes']: 分支号 -> node_id
+        （output 同理）。分支号 = 输入/输出 plain-var 按名称数字排序后的序号。
+        """
+        ctx['input_idx'] = {}
+        ctx['output_idx'] = {}
+        ctx['input_nodes'] = {}
+        ctx['output_nodes'] = {}
+
+        def sort_key(nid: str) -> tuple:
+            name = self._extract(ctx['nodes'][nid], 'name', nid)
+            m = re.search(r'(\d+)', str(name))
+            if m:
+                return (0, int(m.group(1)), nid)
+            return (1, 0, nid)
+
+        inputs, outputs = [], []
+        for nid in ctx['nodes']:
+            if self._extract(ctx['nodes'][nid], 'type', '') != 'plain-var':
+                continue
+            if ctx['in_degree'].get(nid, 0) == 0:
+                inputs.append(nid)
+            elif len(ctx['adj'].get(nid, [])) == 0:
+                outputs.append(nid)
+
+        for idx, nid in enumerate(sorted(inputs, key=sort_key), 1):
+            ctx['input_idx'][nid] = idx
+            ctx['input_nodes'][idx] = nid
+        for idx, nid in enumerate(sorted(outputs, key=sort_key), 1):
+            ctx['output_idx'][nid] = idx
+            ctx['output_nodes'][idx] = nid
+
+    def _compute_node_meta(self, ctx: Dict[str, Any]) -> None:
+        """给 ctx 构建 node_meta：{node_id: {'role':..., 'idx':..., 'type':...}}"""
+        ctx['node_meta'] = {}
+        for nid in ctx['order']:
+            ntype = self._extract(ctx['nodes'][nid], 'type', '')
+            meta: Dict[str, Any] = {'type': ntype, 'id': nid}
+            if ntype == 'key-var':
+                meta['role'] = 'key'
+            elif nid in ctx['input_idx']:
+                meta['role'] = 'input'
+                meta['idx'] = ctx['input_idx'][nid]
+            elif nid in ctx['output_idx']:
+                meta['role'] = 'output'
+                meta['idx'] = ctx['output_idx'][nid]
+            else:
+                meta['role'] = 'intermediate'
+            ctx['node_meta'][nid] = meta
+
     def _activate_graph(self, gi: int) -> None:
-        """切换到图池第 gi 张图（Task 3 完整实现，当前为占位）"""
-        raise NotImplementedError("Task 3 实现")
+        """切换到图池第 gi 张图（指针切换，无重建）"""
+        ctx = self.graph_ctx[gi]
+        self.nodes = ctx['nodes']
+        self.name_to_id = ctx['name_to_id']
+        self.adj = ctx['adj']
+        self.reverse_adj = ctx['reverse_adj']
+        self.in_degree = ctx['in_degree']
+        self._active_order = ctx['order']
+        self._active_ctx = ctx
+        self._input_idx = ctx['input_idx']
+        self._output_idx = ctx['output_idx']
+        self._node_meta = ctx['node_meta']
+
+    def get_var(self, node_id: str, round_idx: int, ctx: Optional[Dict[str, Any]] = None) -> Optional[str]:
+        """统一变量名生成：input{idx}_r{r} / output{idx}_r{r} / v_{type}_{sanitized}_r{r}
+
+        ctx 缺省用当前激活图；跨图查询时显式传目标图上下文。
+        """
+        target = ctx if ctx is not None else self._active_ctx
+        meta = target.get('node_meta', {}).get(node_id)
+        if not meta:
+            return None
+        role = meta.get('role')
+        if role == 'key':
+            return None
+        elif role == 'input':
+            return f"input{meta['idx']}_r{round_idx}"
+        elif role == 'output':
+            return f"output{meta['idx']}_r{round_idx}"
+        sanitized = str(node_id).replace('-', '_')
+        return f"v_{meta['type']}_{sanitized}_r{round_idx}"
 
     def parse(self):
-        order = self.get_topological_order()
         for r in range(1, self.round_num + 1):
             self.current_round = r
+            self._activate_graph(self.schedule[r - 1])
             self.before_parse()
-            for node_id in order:
+            for node_id in self._active_order:
                 node = self.nodes[node_id]
                 n_type = self._extract(node, 'type', 'unknown')
                 n_props = self._extract(node, 'props', {})
@@ -146,7 +254,7 @@ class BaseGraphParser(ABC):
                 self.emit_node(node_id, n_type, inputs, n_props)
             if r < self.round_num:
                 self.link_rounds(r)
-        return self.after_parse(order)
+        return self.after_parse(self._active_order)
     
     # ─── 抽象钩子 ───
 
