@@ -37,6 +37,9 @@ class BaseGraphParser(ABC):
             self._compute_io(ctx)
             self._compute_node_meta(ctx)
 
+        # 跨图结构一致性（设计文档 5.2 节）：全部分支数/宽度一致
+        self._validate_graph_consistency()
+
         # 激活第 1 轮使用的图（子类 __init__ 依赖 self.nodes 等）
         self._activate_graph(self.schedule[0])
 
@@ -203,6 +206,34 @@ class BaseGraphParser(ABC):
             else:
                 meta['role'] = 'intermediate'
             ctx['node_meta'][nid] = meta
+
+    def _validate_graph_consistency(self) -> None:
+        """所有轮函数图输入/输出分支数必须 = branchNum，分支宽度一致。"""
+        if len(self.graph_ctx) <= 1:
+            return
+        ref_in = len(self.graph_ctx[0]['input_nodes'])
+        ref_out = len(self.graph_ctx[0]['output_nodes'])
+        ref_bw = self._graph_branch_width(self.graph_ctx[0])
+        for i, ctx in enumerate(self.graph_ctx[1:], start=1):
+            if len(ctx['input_nodes']) != ref_in or len(ctx['output_nodes']) != ref_out:
+                raise ValueError(
+                    f"轮函数图 {i} 分支数与第 0 图不一致: "
+                    f"{len(ctx['input_nodes'])}进/{len(ctx['output_nodes'])}出 vs "
+                    f"{ref_in}进/{ref_out}出（branchNum={self.branch_num}）")
+            bw = self._graph_branch_width(ctx)
+            if bw != ref_bw:
+                raise ValueError(f"轮函数图 {i} 分支宽度 {bw} 与第 0 图 {ref_bw} 不一致")
+
+    def _graph_branch_width(self, ctx: Dict[str, Any]) -> Optional[int]:
+        """图分支宽度：取输入 plain-var 的 bitwidth（兼容 dict 与 Pydantic 模型节点）"""
+        widths = set()
+        for b in sorted(ctx['input_nodes']):
+            nid = ctx['input_nodes'][b]
+            props = self._extract(ctx['nodes'][nid], 'props', {})
+            if hasattr(props, 'model_dump'):
+                props = props.model_dump()
+            widths.add(int(props.get('bitwidth', self.default_width)))
+        return next(iter(widths)) if widths else self.default_width
 
     def _activate_graph(self, gi: int) -> None:
         """切换到图池第 gi 张图（指针切换，无重建）"""

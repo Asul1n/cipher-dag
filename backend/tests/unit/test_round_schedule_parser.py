@@ -82,3 +82,23 @@ class TestSchedule:
         parser = _DummyParser(payload)
         assert parser.schedule == [0, 0, 0]
         assert len(parser.graph_ctx) == 1
+
+
+class TestStructuralValidation:
+    def test_branch_count_mismatch_raises(self):
+        g2 = {"nodes": [_gn("a0", "X0", "plain-var", mode="input", bitwidth=8),
+                        _gn("a1", "Y0", "plain-var", mode="output", bitwidth=8)],
+              "edges": [{"source": "X0", "target": "Y0", "sourcePort": "out", "targetPort": "in"}]}
+        g4 = {"nodes": [_gn("b0", "X0", "plain-var", mode="input", bitwidth=8),
+                        _gn("b1", "X1", "plain-var", mode="input", bitwidth=8),
+                        _gn("b2", "X2", "plain-var", mode="input", bitwidth=8),
+                        _gn("b3", "X3", "plain-var", mode="input", bitwidth=8),
+                        _gn("b4", "Y0", "plain-var", mode="output", bitwidth=8),
+                        _gn("b5", "Y1", "plain-var", mode="output", bitwidth=8),
+                        _gn("b6", "Y2", "plain-var", mode="output", bitwidth=8),
+                        _gn("b7", "Y3", "plain-var", mode="output", bitwidth=8)],
+              "edges": []}
+        p = _payload(g2, [], round_num=2,
+                     roundFunctions=[g2, g4], roundCycle=[0, 1])
+        with pytest.raises(ValueError, match="分支"):
+            _DummyParser(p)
