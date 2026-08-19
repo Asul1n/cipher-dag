@@ -69,11 +69,15 @@ export const useDiffAnalysisService = () => {
             const constraints = constraintStore.exportConstraints()
 
             // 3. 注入分析模式参数、求解器配置和约束数据
+            // maxWeight（权重阈值）在 autoParams 里，需随 solverConfig 一起发送
             const payload: Record<string, any> = {
                 ...graphData,
                 mode: mode,
                 isLastRoundDifferent: false,
-                solverConfig: analysisStore.solverConfig,
+                solverConfig: {
+                    ...analysisStore.solverConfig,
+                    maxWeight: analysisStore.autoParams.maxWeight,
+                },
                 constraints  // 新增：约束数据
             }
             // 固定路径模式：注入固定输入输出差分字段
