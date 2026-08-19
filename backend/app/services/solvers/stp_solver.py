@@ -311,16 +311,22 @@ class STPSolver:
     @staticmethod
     def _compute_max_weight(cvc: str) -> int:
         """
-        从 CVC 推导最优搜索的理论最大权重 = 所有 weight_* 常量之和。
+        从 CVC 推导最优搜索的理论最大权重。
 
-        total_weight 由 BVPLUS(所有 weight_* 变量) 累加，且每个 weight_* 变量被
-        ASSERT 为固定常量，因此最大可能总权重 = 各常量之和。作为最优搜索上界，
-        保证 max_w 不小于真实最小权重（默认 128 对高权重密码如 LEA 不够）。
+        - 常量权重：weight_x = 0x.. → 直接相加。
+        - 动态权重：weight_x = BVPLUS(16, <位项...>) → 每个位项最大为 1，上界 = 位项数。
+          只统计含 ':' 的切片项（如 carry_a[1:1]），排除 total_weight = BVPLUS(16, weight_a, ..)
+          这类变量聚合行，避免重复计数。
         """
-        pattern = re.compile(r'ASSERT\(\s*weight_\w+\s*=\s*(0(?:x|hex|bin)?[0-9A-Fa-f]+)\s*\);')
         total = 0
-        for m in pattern.finditer(cvc):
+        const_re = re.compile(r'ASSERT\(\s*weight_\w+\s*=\s*(0(?:x|hex|bin)?[0-9A-Fa-f]+)\s*\);')
+        for m in const_re.finditer(cvc):
             total += parse_weight_value(m.group(1))
+
+        bvplus_re = re.compile(r'ASSERT\(\s*weight_\w+\s*=\s*BVPLUS\(\s*16\s*,\s*([^)]+)\)\s*\);')
+        for m in bvplus_re.finditer(cvc):
+            terms = [t.strip() for t in m.group(1).split(',')]
+            total += sum(1 for t in terms if ':' in t)
         return total
 
     @staticmethod

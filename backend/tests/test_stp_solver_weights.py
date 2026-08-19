@@ -20,3 +20,16 @@ def test_compute_max_weight_no_weight_constants_returns_zero():
     """无 weight_* 常量（如 diff 的 w_val_* 动态权重）→ 0，调用方回退默认。"""
     cvc = "a : BITVECTOR(8); ASSERT(a = 0bin00000000); QUERY(FALSE);"
     assert STPSolver._compute_max_weight(cvc) == 0
+
+
+def test_compute_max_weight_counts_bvplus_terms():
+    """动态权重 weight_x = BVPLUS(16, <bit terms>) → 上界按项数计；total_weight 聚合不重复计。"""
+    cvc = """
+    carry_a : BITVECTOR(17);
+    weight_v_modadd_node_A_r1 : BITVECTOR(16);
+    ASSERT(weight_v_modadd_node_A_r1 = BVPLUS(16, 0bin000000000000000@carry_a[1:1], 0bin000000000000000@carry_a[2:2], 0bin000000000000000@carry_a[3:3]));
+    total_weight : BITVECTOR(16);
+    ASSERT(total_weight = BVPLUS(16, weight_v_modadd_node_A_r1));
+    QUERY(FALSE);
+    """
+    assert STPSolver._compute_max_weight(cvc) == 3
