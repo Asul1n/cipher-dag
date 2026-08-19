@@ -64,3 +64,16 @@ def test_linear_plain_var_closes_output():
     handler = OperatorRegistry.get_handler("plain-var", namespace="stp/linear")
     handler(backend, "output1_r1", ["v_rotate_node_X_r1"], {})
     assert "ASSERT(output1_r1 = v_rotate_node_X_r1);" in backend.constraints
+
+
+def test_modadd_weight_bits_mapped():
+    """权重 BVPLUS 项来自 carry[1]..carry[width-1]，不含第 0 位与最高进位。"""
+    backend = _backend(block_size=32, branch_number=2)  # word_size=16
+    handler = OperatorRegistry.get_handler("modadd", namespace="stp/linear")
+    handler(backend, "dst_r1", ["x_r1", "y_r1"], {"bitwidth": 16})
+
+    wline = next(c for c in backend.constraints if c.startswith("ASSERT(weight_dst_r1"))
+    assert "carry_dst_r1[0:0]" not in wline           # 不含第 0 位
+    assert "carry_dst_r1[16:16]" not in wline          # 不含最高进位
+    for j in range(1, 16):
+        assert f"carry_dst_r1[{j}:{j}]" in wline       # 含 1..15
