@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Body
 from services.analyzers.stp_linear_analyzer import StpLinearAnalyzer
 from services.solvers.stp_solver import STPSolver, STPTimeoutError
 from services.exporters.extractor import parse_weight_value
+from services.solvers.search_registry import SearchContext, SearchRegistry
 from schemas.analysis_schema import (
     UniversalAnalysisResponse,
     TaskStatus,
@@ -90,8 +91,8 @@ async def analyze_linear(payload: dict = Body(...)):
     try:
         # 固定路径验证模式：分派到 fixed_path 处理器
         if payload.get('mode') == 'fixed':
-            from services.fixed_path import run_fixed_path
-            result_data = await asyncio.to_thread(run_fixed_path, payload)
+            result_data = await asyncio.to_thread(
+                SearchRegistry.call, 'fixed', SearchContext(mode='fixed', payload=payload))
             return UniversalAnalysisResponse(
                 task_id=str(uuid.uuid4()),
                 status=TaskStatus.SUCCESS,
@@ -129,16 +130,12 @@ async def analyze_linear(payload: dict = Body(...)):
         cvc_code = base_result["cvc"]
         logger.info(f"CVC 生成完成: {len(cvc_code)} 字符")
 
-        # 4. 映射搜索模式
-        mode_mapping = {
-            'single': 'single',
-            'optimal': 'optimal',
-            'best': 'optimal',      # 最佳路径 -> optimal
-            'all_sat': 'all_sat',
-            'all': 'all_sat',       # 所有路径 -> all_sat
-            'fixed': 'single'
-        }
-        mapped_mode = mode_mapping.get(mode_str, 'single')
+        mode_str = payload.get('mode', 'single')
+        canonical = SearchRegistry.canonical(mode_str)
+        if not SearchRegistry.is_registered(canonical):
+            logger.warning(f"未知搜索模式 '{mode_str}'，回退 single")
+            canonical = 'single'
+        mapped_mode = canonical
 
         # 5. 调用 STP 求解器
         algorithm_name = basic_params.get('algorithmName', 'Unknown')
@@ -218,3 +215,9 @@ async def analyze_linear(payload: dict = Body(...)):
     except Exception as e:
         logger.exception("线性分析未捕获异常")
         raise HTTPException(status_code=500, detail=f"内部错误: {str(e)}")
+
+
+@router.get("/search-modes")
+async def list_search_modes():
+    """列出注册的搜索模式与参数 schema，供前端渲染下拉框。"""
+    return {"modes": SearchRegistry.info(), "aliases": SearchRegistry.aliases()}

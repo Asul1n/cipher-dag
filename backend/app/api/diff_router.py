@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Depends, Body
 from services.analyzers.stp_diff_analyzer import StpDiffAnalyzer
 from services.analyzers.unified_diff_analyzer import UnifiedDiffAnalyzer
 from services.solvers.stp_solver import STPSolver, STPTimeoutError
-from services.fixed_path import run_fixed_path
+from services.solvers.search_registry import SearchContext, SearchRegistry
 from schemas.algrithm_model import CipherRequest
 from schemas.analysis_schema import AnalysisResponse, SearchConfig, SearchMode, UniversalAnalysisResponse, TaskStatus, AnalysisTaskType, AnalysisDomain, SolveStatus
 from typing import Optional, List, Dict, Any
@@ -35,7 +35,8 @@ async def analyze_differential(payload: dict = Body(...)):
     try:
         # 固定路径验证模式：分派到 fixed_path 处理器
         if payload.get('mode') == 'fixed':
-            result_data = await asyncio.to_thread(run_fixed_path, payload)
+            result_data = await asyncio.to_thread(
+                SearchRegistry.call, 'fixed', SearchContext(mode='fixed', payload=payload))
             return UniversalAnalysisResponse(
                 task_id=str(uuid.uuid4()),
                 status=TaskStatus.SUCCESS,
@@ -108,15 +109,12 @@ async def analyze_differential(payload: dict = Body(...)):
             # 提取搜索配置
             mode_str = payload.get('mode', 'single')
 
-            # 映射前端 mode 到后端 SearchMode
-            mode_mapping = {
-                'auto': 'all_sat',    # 自动搜索 -> 路径枚举
-                'fixed': 'single',    # 固定模式 -> 单解验证
-                'single': 'single',
-                'all_sat': 'all_sat',
-                'optimal': 'optimal'
-            }
-            mapped_mode = mode_mapping.get(mode_str, 'single')
+            mode_str = payload.get('mode', 'single')
+            canonical = SearchRegistry.canonical(mode_str)
+            if not SearchRegistry.is_registered(canonical):
+                logger.warning(f"未知搜索模式 '{mode_str}'，回退 single")
+                canonical = 'single'
+            mapped_mode = canonical
 
             params = solver_config if solver_config else {}
 
