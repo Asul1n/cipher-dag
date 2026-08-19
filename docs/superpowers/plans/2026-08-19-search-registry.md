@@ -453,7 +453,20 @@ Co-Authored-By: Claude <noreply@anthropic.com>"
                 round_num=round_num,
                 analysis_type=analysis_type,
             )
-            return SearchRegistry.call(mode.value, ctx)
+            results = SearchRegistry.call(mode.value, ctx)
+
+            # 保存结果并提取分析（与旧 _solve_internal 行为一致）
+            if self.save_results and results:
+                self._save_and_analyze_results(
+                    results=results,
+                    cvc_code=base_cvc,
+                    algorithm_name=algorithm_name,
+                    branch_num=branch_num,
+                    round_num=round_num,
+                    mode=mode.value,
+                    analysis_type=analysis_type
+                )
+            return results
         finally:
             self._deadline = None
 ```
