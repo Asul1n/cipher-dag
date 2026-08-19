@@ -33,3 +33,17 @@ def test_compute_max_weight_counts_bvplus_terms():
     QUERY(FALSE);
     """
     assert STPSolver._compute_max_weight(cvc) == 3
+
+
+def test_normalize_solver_params_camelcase():
+    """前端 camelCase maxWeight → 后端 snake_case max_weight（snake 优先，不覆盖）。"""
+    norm = STPSolver._normalize_solver_params({'maxWeight': 4, 'step': 2})
+    assert norm['max_weight'] == 4
+    assert norm['maxWeight'] == 4
+    assert norm['step'] == 2
+
+
+def test_normalize_solver_params_prefers_existing_snake():
+    """已有 snake_case 键时不被 camelCase 覆盖。"""
+    norm = STPSolver._normalize_solver_params({'maxWeight': 4, 'max_weight': 8})
+    assert norm['max_weight'] == 8

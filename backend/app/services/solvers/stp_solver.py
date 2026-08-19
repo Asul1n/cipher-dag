@@ -73,6 +73,8 @@ class STPSolver:
         """
         mode = getattr(config, 'mode', None)
         params = getattr(config, 'params', {}) or {}
+        # 兼容前端 camelCase 参数（maxWeight → max_weight）
+        params = self._normalize_solver_params(params)
 
         # 设置整体求解预算：整个 solve() 从此刻起不超过 self.timeout 秒
         self._deadline = time.monotonic() + self.timeout
@@ -328,6 +330,21 @@ class STPSolver:
             terms = [t.strip() for t in m.group(1).split(',')]
             total += sum(1 for t in terms if ':' in t)
         return total
+
+    @staticmethod
+    def _normalize_solver_params(params: dict) -> dict:
+        """
+        兼容前端 camelCase 求解参数：maxWeight → max_weight。
+
+        前端 solverConfig 用 camelCase（maxWeight），后端求解器读 snake_case
+        （max_weight）。复制一份并补充 snake_case 别名；已存在的 snake_case 键优先。
+        """
+        norm = dict(params)
+        for k, v in list(norm.items()):
+            snake = re.sub(r'(?<!^)(?=[A-Z])', '_', k).lower()
+            if snake != k and snake not in norm:
+                norm[snake] = v
+        return norm
 
     @staticmethod
     def _build_input_blocking(model: Dict[str, str], input_vars: List[str]) -> str:
