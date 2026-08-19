@@ -1,4 +1,3 @@
-import type { GraphSnapshot } from "@/stores/useSnapshotStore";
 import type { WorkflowNode, NodeBusinessProps } from "@/types/node-props"
 import type { AlgorithmConfig } from "@/types/project";
 import type { PortConfig } from "@/config/nodePortSchema";
@@ -9,6 +8,9 @@ import { useEdgeStore } from "@/stores/useEdgeStore"
 import { useX6Graph } from '@/hooks/useX6Graph'
 import { useProjectStore } from "@/stores/useProjectStore";
 import { useAnalysisStore } from "@/stores/useAnalysisStore";
+import { useRoundScheduleStore } from "@/stores/useRoundScheduleStore";
+import { libraryGraphToAnalysisGraph, type AnalysisGraph } from "@/utils/libraryGraphConverter";
+import { expandRoundSchedule } from "./roundScheduleExport"
 import { generatePorts, resolvePortName } from "@/composables/portResolver"
 
 // 导出节点的基本结构
@@ -36,8 +38,10 @@ export interface GraphData {
         nodes: ExportNode[];
         edges: ExportEdge[];
     };
+    roundFunctions?: AnalysisGraph[];
+    roundCycle?: number[];
     isLastRoundDifferent: boolean;
-    lastRoundFunction: GraphSnapshot | null;
+    lastRoundFunction?: AnalysisGraph | null;
 }
 
 
@@ -258,6 +262,37 @@ export function useExportGraph() {
 
         const config = projectStore.exportConfig;
 
+        // 现有画布导出 → 单轮 roundFunction（后端必填，始终保留）
+        const roundFunction = { nodes, edges };
+
+        // --- 多轮函数调度导出（可选）---
+        const schedule = useRoundScheduleStore();
+
+        let roundFunctions: ReturnType<typeof libraryGraphToAnalysisGraph>[] | undefined
+        let roundCycle: number[] | undefined
+        let isLastRoundDifferent = false
+        let lastRoundFunction: ReturnType<typeof libraryGraphToAnalysisGraph> | null = null
+
+        if (schedule.enabled && schedule.slots.length) {
+            const expanded = expandRoundSchedule(
+                schedule.slots,
+                schedule.useLastRound,
+                schedule.lastRound,
+                (s) => {
+                    if (s.source === 'canvas') return roundFunction as AnalysisGraph
+                    return s.graph ? libraryGraphToAnalysisGraph(s.graph) : null
+                },
+            )
+            if (!expanded) {
+                ElMessage.error('轮函数调度导出失败：请检查每个槽位是否已选择轮函数')
+                return null
+            }
+            roundFunctions = expanded.roundFunctions
+            roundCycle = expanded.roundCycle
+            isLastRoundDifferent = expanded.isLastRoundDifferent
+            lastRoundFunction = expanded.lastRoundFunction
+        }
+
         return {
             // 对应后端的 basicParams 字段
             basicParams: {
@@ -269,13 +304,12 @@ export function useExportGraph() {
                 roundFunction: "Generated from graph"
             },
 
-            // 对应后端的 roundFunction 字段
-            roundFunction: {
-                nodes,
-                edges
-            },
+            // 对应后端的 roundFunction 字段（始终保留）
+            roundFunction,
 
-            isLastRoundDifferent: false,
+            ...(roundFunctions !== undefined ? { roundFunctions, roundCycle } : {}),
+            isLastRoundDifferent,
+            ...(lastRoundFunction ? { lastRoundFunction } : {}),
 
             mode: 'auto',
             modeParams: {
