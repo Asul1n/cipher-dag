@@ -30,15 +30,26 @@ def test_rotate_right_linear_operator():
     assert any(">>" in c for c in backend.constraints)
 
 
-def test_modadd_simple_approx():
-    """MODADD 简化近似：BVXOR 约束 + 按 bitwidth 计算权重（字长 16 → 权重 8）"""
+def test_modadd_carry_model():
+    """MODADD 进位感知模型：声明 carry 向量、8 条进位不等式、动态权重（非常量）。"""
     backend = _backend(block_size=32, branch_number=2)  # word_size=16
     handler = OperatorRegistry.get_handler("modadd", namespace="stp/linear")
-    handler(backend, "dst_r1", ["x_r1", "y_r1"],
-            {"use_simple_approx": True, "bitwidth": 16})
-    assert any("BVXOR" in c for c in backend.constraints)
+    handler(backend, "dst_r1", ["x_r1", "y_r1"], {"bitwidth": 16})
+
+    declarations = " ".join(backend.declarations)
+    constraints = " ".join(backend.constraints)
+
+    # 进位向量声明（16 位加法 → 17 位 carry）
+    assert "carry_dst_r1 : BITVECTOR(17);" in declarations
+    # 最高位进位固定 0
+    assert "ASSERT(carry_dst_r1[16:16] = 0bin0);" in constraints
+    # 进位不等式存在，不再用 z = x ⊕ y 的简化近似
+    assert "BVGE" in constraints
+    assert "ASSERT(dst_r1 = BVXOR(x_r1, y_r1));" not in constraints
+    # 权重是动态 BVPLUS，非常量
+    assert "ASSERT(weight_dst_r1 = BVPLUS(16," in constraints
+    assert "0hex0008" not in constraints
     assert len(backend.weight_vars) == 1
-    assert "ASSERT(weight_dst_r1 = 0hex0008);" in backend.constraints
 
 
 def test_linear_plain_var_registered():

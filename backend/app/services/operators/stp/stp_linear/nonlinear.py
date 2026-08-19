@@ -1,4 +1,3 @@
-from utils.stp_expr import bvxor, zero_bin
 from ...operator_registry import OperatorRegistry
 from loguru import logger
 from typing import List
@@ -60,13 +59,19 @@ def handle_stp_linear_sbox(backend, dst: str, srcs: List[str], props: dict):
 @OperatorRegistry.register("modadd", namespace="stp/linear", min_srcs=2)
 def handle_stp_linear_modadd(backend, dst: str, srcs: List[str], props: dict):
     """
-    线性分析中的 MODADD 约束生成
+    线性分析中的 MODADD 约束生成（进位感知模型）。
 
-    原理：模加法的线性近似
-    对于 z = x + y mod 2^n，有近似关系：
-    Γz · z = Γx · x ⊕ Γy · y ⊕ bias
+    原理：z = x + y mod 2^n 的线性近似由进位向量完全刻画（参考 chacha_lin(1).py:14-63）。
+    - 引入进位向量 s : BITVECTOR(n+1)
+    - 对每位 i 施加 8 条进位不等式，关联 x[i], y[i], z[i], s[i], s[i+1]
+    - 最高位进位固定为 0：s[n] = 0
+    - 线性相关权重 = 活跃进位位数：Σ_{j=1}^{n-1} s[j]
 
-    其中 bias 取决于 Γx, Γy, Γz 的选择。
+    Args:
+        backend: 后端上下文
+        dst: 目标变量（输出掩码）
+        srcs: 源变量列表 [x_mask, y_mask]
+        props: 配置属性（width/bitwidth 决定加法位宽）
     """
     if len(srcs) < 2:
         logger.warning("MODADD 需要至少2个输入")
@@ -74,47 +79,44 @@ def handle_stp_linear_modadd(backend, dst: str, srcs: List[str], props: dict):
 
     x_var, y_var = srcs[0], srcs[1]
     z_var = dst
-
     width = int(props.get('width', props.get('bitwidth', backend.config.word_size)))
-    use_simple = props.get('use_simple_approx', True)
 
-    if use_simple:
-        _apply_simple_modadd_approx(backend, x_var, y_var, z_var, width)
-    else:
-        _apply_precise_modadd_approx(backend, x_var, y_var, z_var, width)
+    s_var = f"carry_{z_var}"
+    backend.ensure_declaration(s_var, width + 1)
 
+    # 每位 i 的 8 条进位不等式（移植 chacha_lin(1).py:18-56）
+    for i in range(width):
+        si, sj = f"{s_var}[{i}:{i}]", f"{s_var}[{i + 1}:{i + 1}]"
+        xi, yi, zi = f"{x_var}[{i}:{i}]", f"{y_var}[{i}:{i}]", f"{z_var}[{i}:{i}]"
 
-def _apply_simple_modadd_approx(backend, x_var: str, y_var: str, z_var: str, width: int):
-    """
-    简化 MODADD 线性近似
+        backend.constraints.append(
+            f"ASSERT(BVGE(BVPLUS(3, 0bin00@{sj}, 0bin00@{yi}, 0bin00@{si}), BVPLUS(3, 0bin00@{zi}, 0bin00@{xi})));")
+        backend.constraints.append(
+            f"ASSERT(BVGE(BVPLUS(3, 0bin00@{sj}, 0bin00@{zi}, 0bin00@{xi}), BVPLUS(3, 0bin00@{yi}, 0bin00@{si})));")
+        backend.constraints.append(
+            f"ASSERT(BVGE(BVPLUS(3, 0bin00@{sj}, 0bin00@{zi}, 0bin00@{si}), BVPLUS(3, 0bin00@{xi}, 0bin00@{yi})));")
+        backend.constraints.append(
+            f"ASSERT(BVGE(BVPLUS(3, 0bin00@{sj}, 0bin00@{xi}, 0bin00@{si}), BVPLUS(3, 0bin00@{zi}, 0bin00@{yi})));")
+        backend.constraints.append(
+            f"ASSERT(BVGE(BVPLUS(3, 0bin00@{sj}, 0bin00@{zi}, 0bin00@{yi}), BVPLUS(3, 0bin00@{xi}, 0bin00@{si})));")
+        backend.constraints.append(
+            f"ASSERT(BVGE(BVPLUS(3, 0bin00@{sj}, 0bin00@{xi}, 0bin00@{yi}), BVPLUS(3, 0bin00@{zi}, 0bin00@{si})));")
+        backend.constraints.append(
+            f"ASSERT(BVGE(BVPLUS(3, 0bin00@{zi}, 0bin00@{xi}, 0bin00@{yi}, 0bin00@{si}), 0bin00@{sj}));")
+        backend.constraints.append(
+            f"ASSERT(BVLE(BVPLUS(3, 0bin00@{sj}, 0bin00@{zi}, 0bin00@{xi}, 0bin00@{yi}, 0bin00@{si}), 0bin100));")
 
-    使用 XOR 近似：Γz = Γx ⊕ Γy
-    偏差：Prob(Γz·z = Γx·x ⊕ Γy·y) = 1/2 + ε
+    # 最高位进位固定为 0
+    backend.constraints.append(f"ASSERT({s_var}[{width}:{width}] = 0bin0);")
 
-    对于基础分析，这是一个合理的简化。
-    """
-    logger.info(f"应用简单 MODADD 近似: {x_var} + {y_var} = {z_var}")
-
-    # 线性约束：output_mask = input_mask1 XOR input_mask2
-    constraint = f"ASSERT({z_var} = {bvxor(x_var, y_var)});"
-    backend.constraints.append(constraint)
-
-    # 添加权重变量（用于最优搜索）
+    # 动态权重 = 活跃进位位数（第 1..width-1 位）
     weight_var = f"weight_{z_var}"
     backend.ensure_declaration(weight_var, 16)
-
-    # 权重约束：weight = |width/2|（近似）
-    weight_val = width // 2
-    backend.constraints.append(f"ASSERT({weight_var} = 0hex{weight_val:04X});")
+    terms = [f"0bin{'0' * 15}@{s_var}[{j}:{j}]" for j in range(1, width)]
+    if terms:
+        backend.constraints.append(f"ASSERT({weight_var} = BVPLUS(16, {', '.join(terms)}));")
+    else:
+        backend.constraints.append(f"ASSERT({weight_var} = 0hex0000);")
     backend.weight_vars.append(weight_var)
 
-
-def _apply_precise_modadd_approx(backend, x_var: str, y_var: str, z_var: str, width: int):
-    """
-    精确 MODADD 线性近似
-
-    TODO: Implement precise approximation with carry bits
-    For now, fall back to simple approximation
-    """
-    logger.warning("精确 MODADD 近似尚未实现，使用简化版")
-    _apply_simple_modadd_approx(backend, x_var, y_var, z_var, width)
+    logger.debug(f"MODADD 进位模型已生成: {x_var} + {y_var} = {z_var} (width={width})")
