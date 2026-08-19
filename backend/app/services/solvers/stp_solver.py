@@ -257,6 +257,35 @@ class STPSolver:
         logger.info(f"最优搜索未找到解 (0..{max_w})")
         return []
 
+    def _run_optimal_search_binary(self, cvc: str, max_w: int) -> List[Dict[str, str]]:
+        """
+        二分搜索最小权重：谓词 P(w) = SAT(BVLE(total_weight, w)) 单调递增。
+
+        与线性扫描等价（分界点即最小权重），但调用次数 O(log2(max_w))。
+        超时语义与 _run_optimal_search 一致：_call_stp 抛 STPTimeoutError 时向上传播。
+        """
+        lo, hi = 0, max_w
+        best = None
+
+        while lo < hi:
+            mid = (lo + hi) // 2
+            trial = self._insert_before_query(
+                cvc, f"ASSERT(BVLE(total_weight, 0hex{mid:04x}));")
+            status, model = self._call_stp(trial)
+            if status == "SAT":
+                hi = mid
+                best = model
+            else:
+                lo = mid + 1
+
+        trial = self._insert_before_query(
+            cvc, f"ASSERT(BVLE(total_weight, 0hex{lo:04x}));")
+        status, model = self._call_stp(trial)
+        if status == "SAT":
+            best = model
+
+        return [best] if best is not None else []
+
     def run_fixed_path(self, cvc: str, limit: int = 100) -> List[Dict[str, str]]:
         """
         固定路径差分：枚举连接固定 ΔX→ΔY 的所有中间轨迹。
