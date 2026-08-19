@@ -41,6 +41,7 @@
 import re
 from unittest.mock import patch
 
+from services.exporters.extractor import parse_weight_value
 from services.solvers.stp_solver import STPSolver, STPTimeoutError
 
 
@@ -66,7 +67,8 @@ def test_binary_search_finds_min_weight_fast():
 
     assert calls["n"] <= 8  # ceil(log2(129)) + 1
     assert result, "应找到解"
-    w = int(result[0]["total_weight"], 16)
+    # 0hex 前缀需用 parse_weight_value 解析（int(...,16) 不认 0hex）
+    w = parse_weight_value(result[0]["total_weight"])
     assert w >= 5
 
 
