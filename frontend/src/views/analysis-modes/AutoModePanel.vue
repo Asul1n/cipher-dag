@@ -31,6 +31,15 @@ frontend/src/views/analysis-modes/AutoModePanel.vue
                 direction="vertical"
               />
             </div>
+
+            <div class="strategy-option">
+              <label class="strategy-label">权重搜索方式</label>
+              <OptionCards
+                v-model="store.autoParams.strategy"
+                :options="strategyOptions"
+                direction="vertical"
+              />
+            </div>
           </div>
         </ConfigCard>
 
@@ -149,6 +158,11 @@ const analysisTypeOptions = [
 const searchModeOptions = [
   { value: 'best', label: '最佳路径', desc: '仅返回概率最高的一条' },
   { value: 'all', label: '所有路径', desc: '返回所有满足阈值的路线' }
+]
+
+const strategyOptions = [
+  { value: 'linear', label: '线性扫描', desc: '从 0 逐个权重试，最保守但可能较慢' },
+  { value: 'binary', label: '二分搜索', desc: '折半逼近最小权重，大幅减少 STP 调用' }
 ]
 
 const engineOptions = [

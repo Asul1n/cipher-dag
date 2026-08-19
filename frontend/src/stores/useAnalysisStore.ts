@@ -4,6 +4,7 @@ export const useAnalysisStore = defineStore('analysisStore', {
     state: () => ({
         autoParams: {
             maxWeight: 128,
+            strategy: 'linear',   // 权重搜索策略：'linear' 线性扫描 | 'binary' 二分搜索
             searchMode: 'best',
             analysisType: 'diff'
         },

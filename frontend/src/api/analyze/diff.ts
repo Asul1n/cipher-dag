@@ -77,6 +77,7 @@ export const useDiffAnalysisService = () => {
                 solverConfig: {
                     ...analysisStore.solverConfig,
                     maxWeight: analysisStore.autoParams.maxWeight,
+                    strategy: analysisStore.autoParams.strategy,
                 },
                 constraints  // 新增：约束数据
             }

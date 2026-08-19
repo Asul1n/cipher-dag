@@ -54,6 +54,7 @@ export const useLinearAnalysisService = () => {
                 solverConfig: {
                     ...analysisStore.solverConfig,
                     maxWeight: analysisStore.autoParams.maxWeight,
+                    strategy: analysisStore.autoParams.strategy,
                 },
                 constraints
             }
