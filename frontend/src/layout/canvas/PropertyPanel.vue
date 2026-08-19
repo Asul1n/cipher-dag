@@ -58,6 +58,8 @@
         <span class="title">轮函数库</span>
       </div>
 
+      <RoundScheduleEditor />
+
       <div class="global-actions">
         <div class="action-grid">
           <el-button type="primary" class="industrial-btn" @click="handleSaveToLibrary">
@@ -131,6 +133,7 @@ import { useProjectStore } from '@/stores/useProjectStore'
 import { useRoundFunctionGraph } from '@/composables/useRoundFunctionGraph'
 import { runSnapshotMigration, prepareSaveForm } from '@/utils/roundfuncGraph'
 import RoundFunctionSaveDialog from '@/components/roundfunc/RoundFunctionSaveDialog.vue'
+import RoundScheduleEditor from '@/components/analysis/RoundScheduleEditor.vue'
 import { Camera, Plus, Edit, Delete, Upload } from '@element-plus/icons-vue'
 import SBoxPropertyEditor from '@/components/sbox/SBoxPropertyEditor.vue'
 import type { SBoxConfig } from '@/types/sbox'
