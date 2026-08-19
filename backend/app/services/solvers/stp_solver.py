@@ -9,7 +9,8 @@ from pathlib import Path
 from datetime import datetime
 from typing import Dict, Optional, Tuple, List
 from loguru import logger
-from schemas.analysis_schema import SearchConfig, SearchMode
+from schemas.analysis_schema import SearchConfig
+from services.solvers.search_registry import SearchContext, SearchRegistry
 
 # 导入提取器
 from services.exporters.extractor import parse_stp_counterexample, extract_total_weight, log_differential_trail, log_linear_trail, parse_weight_value
@@ -47,41 +48,49 @@ class STPSolver:
             r"ASSERT\(\s*([A-Za-z0-9_]+)\s*[:=]?=\s*(0(?:bin|hex|x)?[0-9A-Fa-f]+)\s*\);"
         )
 
-    def solve(self, base_cvc: str, config: SearchConfig, algorithm_name: str = "Unknown", branch_num: int = 4, round_num: int = 1, analysis_type: str = "differential") -> List[Dict[str, str]]:
+    def solve(self, base_cvc: str, config: SearchConfig, algorithm_name: str = "Unknown",
+              branch_num: int = 4, round_num: int = 1, analysis_type: str = "differential") -> List[Dict[str, str]]:
         """
-        利用 match-case 实现的模式分发中心
+        求解入口：deadline 管理 + 参数归一化 + 经 SearchRegistry 分派。
 
-        Parameters
-        ----------
-        base_cvc : str
-            CVC 约束代码
-        config : SearchConfig
-            搜索配置
-        algorithm_name : str
-            算法名称（用于保存文件）
-        branch_num : int
-            分支数（用于提取结果）
-        round_num : int
-            轮数（用于提取结果）
-        analysis_type : str
-            分析类型：'differential' 或 'linear'（用于日志输出）
-
-        Returns
-        -------
-        List[Dict[str, str]]
-            求解结果列表
+        各模式的 handler 在 search_registry.py 注册（single/all_sat/optimal/fixed）。
         """
         mode = getattr(config, 'mode', None)
         params = getattr(config, 'params', {}) or {}
-        # 兼容前端 camelCase 参数（maxWeight → max_weight）
         params = self._normalize_solver_params(params)
 
         # 设置整体求解预算：整个 solve() 从此刻起不超过 self.timeout 秒
         self._deadline = time.monotonic() + self.timeout
-
         try:
-            return self._solve_internal(base_cvc, config, mode, params,
-                                        algorithm_name, branch_num, round_num, analysis_type)
+            if mode is None or not SearchRegistry.is_registered(mode.value):
+                logger.error(f"非法搜索模式: {mode}")
+                return []
+
+            ctx = SearchContext(
+                mode=mode.value,
+                payload={},
+                cvc=base_cvc,
+                solver=self,
+                config=SearchConfig(mode=mode, params=params),
+                algorithm_name=algorithm_name,
+                branch_num=branch_num,
+                round_num=round_num,
+                analysis_type=analysis_type,
+            )
+            results = SearchRegistry.call(mode.value, ctx)
+
+            # 保存结果并提取分析（与旧 _solve_internal 行为一致）
+            if self.save_results and results:
+                self._save_and_analyze_results(
+                    results=results,
+                    cvc_code=base_cvc,
+                    algorithm_name=algorithm_name,
+                    branch_num=branch_num,
+                    round_num=round_num,
+                    mode=mode.value,
+                    analysis_type=analysis_type
+                )
+            return results
         finally:
             self._deadline = None
 
@@ -90,47 +99,6 @@ class STPSolver:
         if self._deadline is None:
             return float(self.timeout)
         return self._deadline - time.monotonic()
-
-    def _solve_internal(self, base_cvc: str, config: SearchConfig, mode, params, algorithm_name, branch_num, round_num, analysis_type):
-        if mode == SearchMode.SINGLE:
-            logger.info("STP 模式: 单路径验证")
-            status, model = self._call_stp(base_cvc)
-            results = [model] if model else []
-
-        elif mode == SearchMode.ALL_SAT:
-            limit = int(params.get('limit', 10))
-            logger.info(f"STP 模式: 全路径枚举, limit={limit}")
-            results = self._run_all_sat(base_cvc, limit)
-
-        elif mode == SearchMode.OPTIMAL:
-            max_w = int(params.get('max_weight', 0))
-            step = int(params.get('step', 1))
-            if max_w <= 0:
-                # 未显式指定上界时，从 CVC 权重常量之和推导，保证不小于真实最小权重
-                computed = self._compute_max_weight(base_cvc)
-                # 推导失败（如 diff 的 w_val_* 动态权重，无 weight_* 常量）回退默认 128
-                max_w = computed if computed > 0 else 128
-                logger.info(f"未指定 max_weight，推导上界 max_w={max_w} (computed={computed})")
-            logger.info(f"STP 模式: 最优权重搜索, max_w={max_w}, step={step}")
-            results = self._run_optimal_search(base_cvc, max_w, step)
-
-        else:
-            logger.error(f"非法搜索模式: {mode}")
-            return []
-
-        # 保存结果并提取分析
-        if self.save_results and results:
-            self._save_and_analyze_results(
-                results=results,
-                cvc_code=base_cvc,
-                algorithm_name=algorithm_name,
-                branch_num=branch_num,
-                round_num=round_num,
-                mode=mode.value,
-                analysis_type=analysis_type
-            )
-
-        return results
 
     # ------------------------------------------------------------------ #
     #  原子调用
