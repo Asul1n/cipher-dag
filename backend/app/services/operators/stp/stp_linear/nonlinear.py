@@ -41,6 +41,9 @@ def handle_stp_linear_sbox(backend, dst: str, srcs: List[str], props: dict):
 
     # 简化模型：假设输入掩码和输出掩码相同
     # 这是理想 S-box 的线性近似（实际应根据 DDT/LAT 计算）
+    # TODO(linear-sbox): 线性 S-box 需按 LAT 建模（LS : ARRAY BITVECTOR(2*m) OF BITVECTOR(16)，
+    # 全量填充 weight+1/0 + 按 bitwidth 切片）。数据源：SboxPresets.get(preset_name)。
+    # 当前为理想 S-box 占位（out=in, 权重 0），对真实 S-box 不正确。延后另起子任务。
     constraint = f"ASSERT({out_var} = {in_var});"
     backend.constraints.append(constraint)
 
