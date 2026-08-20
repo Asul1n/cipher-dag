@@ -371,12 +371,40 @@ from services.operators.stp.shared.op_common import canonical_linear_op
 - `call(strict=False)`：已注册算子**恒执行** min_srcs/required_props 校验（`call` 内 strict 只影响未注册分支）；未注册类型返回 None，行为与现状"仅保留声明"一致。
 - `canonical_linear_op` 把 `add/addition/plus` 归一为 `modadd`。
 
-- [ ] **Step 4: 运行确认通过**
+- [ ] **Step 4: 修 `stp/linear/xor` 的 min_srcs 元数据（分发硬化暴露的既有矛盾）**
+
+> 背景：`handle_stp_linear_xor` 注册 `min_srcs=2`，但委托的 `handle_xor_impl`
+> 明确支持 `len(srcs)==1`（差分 key=0 分支）。LEA 图的 XOR 节点有一路 key-var
+> 输入，`emit_node` 从 `src_vars` 排除 key-var → XOR 以 1 src 到达分发。
+> 旧实现直调 handler 绕过校验所以没爆；`call()` 使其生效后 4 个 LEA 集成测试
+> 报 `ValueError: stp/linear/xor 要求至少 2 个输入源`。元数据应为 1。
+
+`backend/app/services/operators/stp/stp_linear/linear.py:6`：
+
+```python
+@OperatorRegistry.register("xor", namespace="stp/linear", min_srcs=2)
+```
+→
+```python
+@OperatorRegistry.register("xor", namespace="stp/linear", min_srcs=1)
+```
+
+- [ ] **Step 5: 运行确认通过**
 
 Run: `cd backend && python -m pytest tests/test_linear_op_generic.py tests/test_linear_operators.py tests/test_stp_linear_analyzer.py -q`
-Expected: 全部通过。
+Expected: 全部通过（含 LEA 图改 `add` 类型的别名集成测试）。
 
-- [ ] **Step 5: 提交**
+- [ ] **Step 6: 分两个提交（各自独立绿）**
+
+先提交 xor 元数据修复（独立、可解释）：
+
+```bash
+cd /home/asuka/CryptoPlatform
+git add backend/app/services/operators/stp/stp_linear/linear.py
+git commit -m "fix(linear): correct stp/linear xor min_srcs 2->1 for key-excluded srcs"
+```
+
+再提交 emit_node 分发改造 + 测试：
 
 ```bash
 cd /home/asuka/CryptoPlatform
