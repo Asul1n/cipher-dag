@@ -1,12 +1,25 @@
 from utils.stp_expr import shift, bvxor, zero_bin
 from ...operator_registry import OperatorRegistry
 from ..shared.op_common import resolve_op_width
-from ..shared.stp_linear import handle_xor_impl
+from loguru import logger
 
 @OperatorRegistry.register("xor", namespace="stp/linear", min_srcs=1)
 def handle_stp_linear_xor(backend, dst, srcs, props):
-    """线性 XOR：和差分公式完全一样，复用"""
-    handle_xor_impl(backend, dst, srcs, props)
+    """
+    线性 XOR 掩码传播（不再复用差分公式）。
+
+    线性掩码过 XOR：输出掩码反传到各输入、累积进非线性（modadd）三元组，
+    由 StpLinearAnalyzer 轮级组合修复处理（见 _apply_linear_round_fixup）。
+    - 单输入（如密钥 XOR，key 为常量）：掩码恒等通过 dst = srcs[0]。
+    - ≥2 输入（真实 y'-XOR）：不生成 dst = src1 ⊕ src2（那是差分规则，线性下错误），
+      仅依赖 dst 已在 emit_node 声明；反传贡献在分析器 fixup 中吸收。
+    """
+    if len(srcs) == 1:
+        backend.constraints.append(f"ASSERT({dst} = {srcs[0]});")
+    elif len(srcs) >= 2:
+        logger.warning(
+            f"线性 XOR 多输入节点 {dst}: 掩码反传由轮级组合处理，"
+            f"此处不生成 dst = src1 ⊕ src2（差分规则不适用于线性）")
 
 @OperatorRegistry.register("rotate", namespace="stp/linear", min_srcs=1)
 def handle_stp_linear_rotate(backend, dst: str, srcs: list, props: dict):
