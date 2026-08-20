@@ -49,3 +49,31 @@ def test_alias_maps_to_modadd():
     assert canonical_linear_op("plus") == "modadd"
     assert canonical_linear_op("rotate") == "rotate"
     assert canonical_linear_op("constant") == "constant"
+
+
+def test_modadd_uses_word_size_without_bitwidth():
+    """modadd 无 props.bitwidth → 按密码字宽生成（word=16 → carry 17 位）。"""
+    from app.services.operators import OperatorRegistry
+    backend = _backend(block_size=32, branch_number=2)  # word_size=16
+    handler = OperatorRegistry.get_handler("modadd", namespace="stp/linear")
+    handler(backend, "dst_r1", ["x_r1", "y_r1"], {})
+    assert "carry_dst_r1 : BITVECTOR(17);" in " ".join(backend.declarations)
+    assert "ASSERT(carry_dst_r1[16:16] = 0bin0);" in backend.constraints
+
+
+def test_modadd_bitwidth_matching_word_size():
+    """节点 bitwidth == 字宽 → 正常生成，无异常。"""
+    from app.services.operators import OperatorRegistry
+    backend = _backend(block_size=32, branch_number=2)
+    handler = OperatorRegistry.get_handler("modadd", namespace="stp/linear")
+    handler(backend, "dst_r1", ["x_r1", "y_r1"], {"bitwidth": 16})
+    assert "carry_dst_r1 : BITVECTOR(17);" in " ".join(backend.declarations)
+
+
+def test_modadd_bitwidth_mismatch_raises():
+    """modadd 节点 bitwidth != 字宽 → ValueError（不再静默错宽）。"""
+    from app.services.operators import OperatorRegistry
+    backend = _backend(block_size=32, branch_number=2)  # word_size=16
+    handler = OperatorRegistry.get_handler("modadd", namespace="stp/linear")
+    with pytest.raises(ValueError, match="bitwidth"):
+        handler(backend, "dst_r1", ["x_r1", "y_r1"], {"bitwidth": 8})

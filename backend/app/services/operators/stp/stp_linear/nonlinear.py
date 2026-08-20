@@ -1,4 +1,5 @@
 from ...operator_registry import OperatorRegistry
+from ..shared.op_common import resolve_op_width
 from loguru import logger
 from typing import List
 
@@ -76,13 +77,9 @@ def handle_stp_linear_modadd(backend, dst: str, srcs: List[str], props: dict):
         srcs: 源变量列表 [x_mask, y_mask]
         props: 配置属性（width/bitwidth 决定加法位宽）
     """
-    if len(srcs) < 2:
-        logger.warning("MODADD 需要至少2个输入")
-        return
-
     x_var, y_var = srcs[0], srcs[1]
     z_var = dst
-    width = int(props.get('width', props.get('bitwidth', backend.config.word_size)))
+    width = resolve_op_width(backend, props, "modadd")
 
     s_var = f"carry_{z_var}"
     backend.ensure_declaration(s_var, width + 1)
