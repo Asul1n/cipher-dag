@@ -2,6 +2,7 @@
 from .GraphParser import BaseGraphParser
 from schemas.cipher_config import CipherConfig
 from services.operators import OperatorRegistry
+from services.operators.stp.shared.op_common import canonical_linear_op
 from services.vm.stp_linear_vm import StpLinearVM
 from typing import List, Dict, Any, Set, Optional
 from loguru import logger
@@ -214,11 +215,11 @@ class StpLinearAnalyzer(BaseGraphParser):
 
         logger.info(f"[R{r}] {node_id} type={node_type} -> dst_var={dst_var}, src_vars={src_vars}")
 
-        handler = OperatorRegistry.get_handler(node_type, namespace="stp/linear")
-        if handler:
-            handler(self.backend, dst_var, src_vars, {**local_props, '_node_id': node_id})
-        else:
-            logger.info(f"  -> 无算子 {node_type}，仅保留声明")
+        canonical = canonical_linear_op(node_type)
+        OperatorRegistry.call(
+            canonical, self.backend, dst_var, src_vars,
+            {**local_props, '_node_id': node_id},
+            namespace="stp/linear", strict=False)
 
     def after_parse(self, order: List[str]):
         if self.current_round < self.round_num:

@@ -87,3 +87,49 @@ def test_rotate_ignores_mismatched_bitwidth():
     rotate(backend, "dst_r1", ["src_r1"],
            {"offset": 3, "direction": "left", "bitwidth": 8})
     assert any("<<" in c for c in backend.constraints)
+
+
+def test_min_srcs_enforced_via_call():
+    """分发走 call() 后，modadd 少于 2 输入 → ValueError（min_srcs 生效）。"""
+    from app.services.operators import OperatorRegistry
+    backend = _backend(block_size=32, branch_number=2)
+    with pytest.raises(ValueError, match="至少"):
+        OperatorRegistry.call("modadd", backend, "dst_r1", ["x_r1"], {},
+                              namespace="stp/linear", strict=False)
+
+
+def test_unknown_node_type_lenient():
+    """未注册节点类型 → call(strict=False) 返回 None，不抛异常。"""
+    from app.services.operators import OperatorRegistry
+    backend = _backend()
+    assert OperatorRegistry.call("constant", backend, "dst_r1", [], {},
+                                 namespace="stp/linear", strict=False) is None
+
+
+def test_alias_dispatches_through_emit_node():
+    """图中 add 类型节点经 emit_node 别名归一 → 命中 modadd handler。"""
+    import json
+    from pathlib import Path
+    from app.services.analyzers.stp_linear_analyzer import StpLinearAnalyzer
+
+    lib_path = Path(__file__).resolve().parents[1] / "app" / "data" / "roundfunc_library.json"
+    data = json.loads(lib_path.read_text(encoding="utf-8"))
+    entry = next(e for e in data["entries"] if e["name"] == "LEA-128")
+    payload = {
+        "basicParams": {
+            "algorithmName": "LEA-128",
+            "roundNum": 1,
+            "blockSize": entry["branch_num"] * entry["bitwidth"],
+            "branchNum": entry["branch_num"],
+        },
+        "roundFunction": entry["graph"],
+    }
+    # 把一个 modadd 节点改名成 add，验证别名走通
+    target = next(n for n in payload["roundFunction"]["nodes"] if n["type"] == "modadd")
+    target["type"] = "add"
+
+    result = StpLinearAnalyzer(payload).parse()
+    cvc = result["cvc"]
+    # add 节点经别名命中 modadd handler，carry/weight 约束照常生成
+    assert "carry_v_add_" in cvc
+    assert "weight_v_add_" in cvc
