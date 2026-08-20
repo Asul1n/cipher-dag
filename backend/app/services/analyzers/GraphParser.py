@@ -283,6 +283,7 @@ class BaseGraphParser(ABC):
                     n_props = n_props.dict()
                 inputs = self.get_node_inputs(node_id)
                 self.emit_node(node_id, n_type, inputs, n_props)
+            self.round_completed(r)
             if r < self.round_num:
                 self.link_rounds(r)
         return self.after_parse(self._active_order)
@@ -302,6 +303,10 @@ class BaseGraphParser(ABC):
     @abstractmethod
     def after_parse(self, order: List[str]) -> Any:
         """子类全局收尾（只调用一次）"""
+        pass
+
+    def round_completed(self, r: int):
+        """每轮节点发射完毕后回调（默认无操作）。子类可覆盖做轮级收尾。"""
         pass
 
     def link_vars_by_branch(self, out_r: int, in_r: int) -> List[tuple]:
