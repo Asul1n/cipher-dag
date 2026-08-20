@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from app.services.analyzers.stp_linear_analyzer import StpLinearAnalyzer
 from app.services.analyzers.GraphParser import BaseGraphParser
 
@@ -14,6 +16,22 @@ def _load_lea_payload(round_num=2):
     return {
         "basicParams": {
             "algorithmName": "LEA-128",
+            "roundNum": round_num,
+            "blockSize": entry["branch_num"] * entry["bitwidth"],
+            "branchNum": entry["branch_num"],
+        },
+        "roundFunction": entry["graph"],
+    }
+
+
+def _load_speck_payload(round_num=1):
+    """从 roundfunc 库加载 Speck-32 图。"""
+    lib_path = Path(__file__).resolve().parents[1] / "app" / "data" / "roundfunc_library.json"
+    data = json.loads(lib_path.read_text(encoding="utf-8"))
+    entry = next(e for e in data["entries"] if e["name"] == "Speck-32")
+    return {
+        "basicParams": {
+            "algorithmName": "Speck-32",
             "roundNum": round_num,
             "blockSize": entry["branch_num"] * entry["bitwidth"],
             "branchNum": entry["branch_num"],
@@ -59,3 +77,48 @@ def test_cvc_applies_rotation():
     cvc = result["cvc"]
     # 恒等（offset=0）的错版会让这两个变量直接相等，正确实现应不同
     assert "ASSERT(v_rotate_node_Vp2UwSSQ_r1 = v_modadd_node_GPSDmNvo_r1)" not in cvc
+
+
+def test_arx_round_fixup_generates_corrected_modadd_triple():
+    """Speck-32 1 轮：modadd 三元组被修正（y_corr/z_corr + XOR 反传），
+    旧差分式 y'-XOR 不再生成。"""
+    analyzer = StpLinearAnalyzer(_load_speck_payload(round_num=1))
+    cvc = analyzer.parse()["cvc"]
+    # 修正变量存在（节点 ID 由库图生成，不硬编码）
+    assert "y_corr_" in cvc
+    assert "z_corr_" in cvc
+    # y_corr = input2 ⊕ ROTR2(output2)：反传旋转 2 位
+    assert "BVXOR(input2_r1, ((output2_r1 >> 2)[15:0] | (output2_r1 << 14)[15:0]))" in cvc
+    # z_corr = modadd 输出 ⊕ output2（= Γx' ⊕ Γy'）
+    assert "BVXOR(v_modadd_node_" in cvc and "output2_r1)" in cvc
+    # 旧差分式 XOR（output2 = v_rot2 ⊕ modadd链）不再生成
+    assert "BVXOR(v_rotate_node_IwztOFHI_r1," not in cvc
+
+
+def _run_stp(cvc):
+    import shutil, subprocess, tempfile, os
+    stp = shutil.which("stp")
+    if not stp:
+        pytest.skip("STP binary not available")
+    fn = tempfile.mktemp(suffix=".cvc")
+    open(fn, "w").write(cvc)
+    try:
+        p = subprocess.run([stp, fn], capture_output=True, text=True, timeout=120)
+        return (p.stdout or "") + (p.stderr or "")
+    finally:
+        os.unlink(fn)
+
+
+def test_speck_paper_trail_1round_weight1():
+    """复现论文 (0008,0008)->(5820,4020)：1 轮 fixed-path SAT 且权重恰为 1。
+
+    精确模型验证过该路径真实相关 2^-1（权重 1）；若模型仍是旧的差分式 XOR
+    组合，fixed-path 会 UNSAT（平台原 bug）。
+    """
+    analyzer = StpLinearAnalyzer(_load_speck_payload(round_num=1))
+    analyzer.set_fixed_path("branch", ["0x0008", "0x0008"], ["0x5820", "0x4020"])
+    cvc = analyzer.parse()["cvc"]
+    cvc = cvc.replace("QUERY(FALSE);",
+                      "ASSERT(total_weight = 0hex0001);\nQUERY(FALSE);")
+    out = _run_stp(cvc)
+    assert "Invalid" in out, f"期望 SAT（Invalid），实际: {out[:300]}"
