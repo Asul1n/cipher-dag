@@ -1,5 +1,6 @@
 from utils.stp_expr import shift, bvxor, zero_bin
 from ...operator_registry import OperatorRegistry
+from ..shared.op_common import resolve_op_width
 from ..shared.stp_linear import handle_xor_impl
 
 @OperatorRegistry.register("xor", namespace="stp/linear", min_srcs=2)
@@ -19,7 +20,7 @@ def handle_stp_linear_rotate(backend, dst: str, srcs: list, props: dict):
     src_var = srcs[0]
     offset = int(props.get('offset', 0))
     direction = props.get('direction', 'left')  # 'left' or 'right'
-    w = backend.config.word_size
+    w = resolve_op_width(backend, props, "rotate", validate=False)
 
     offset = offset % w
 
@@ -43,7 +44,7 @@ def handle_stp_linear_permute(backend, dst: str, srcs: list, props: dict):
     
     inP = srcs[0]
     outP = props.get('out_name', dst)
-    word_size = backend.config.block_size // backend.config.branch_number
+    word_size = resolve_op_width(backend, props, "permute", validate=False)
     
     inP_array = [f"{inP}_{i}" for i in range(word_size - 1, -1, -1)]
     

@@ -77,3 +77,13 @@ def test_modadd_bitwidth_mismatch_raises():
     handler = OperatorRegistry.get_handler("modadd", namespace="stp/linear")
     with pytest.raises(ValueError, match="bitwidth"):
         handler(backend, "dst_r1", ["x_r1", "y_r1"], {"bitwidth": 8})
+
+
+def test_rotate_ignores_mismatched_bitwidth():
+    """rotate 走 validate=False：节点 bitwidth 与字宽不一致不报错，仍生成移位。"""
+    from app.services.operators import OperatorRegistry
+    backend = _backend(block_size=32, branch_number=2)  # word_size=16
+    rotate = OperatorRegistry.get_handler("rotate", namespace="stp/linear")
+    rotate(backend, "dst_r1", ["src_r1"],
+           {"offset": 3, "direction": "left", "bitwidth": 8})
+    assert any("<<" in c for c in backend.constraints)
