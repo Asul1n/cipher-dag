@@ -122,3 +122,20 @@ def test_speck_paper_trail_1round_weight1():
                       "ASSERT(total_weight = 0hex0001);\nQUERY(FALSE);")
     out = _run_stp(cvc)
     assert "Invalid" in out, f"期望 SAT（Invalid），实际: {out[:300]}"
+
+
+def test_speck_1round_min_weight_is_1():
+    """固定输入 (0008,0008)、输出自由，1 轮最优搜索最小权重 = 1。
+
+    正确模型下输入 (0008,0008) 存在权重 1 输出（论文 (5820,4020) 是其一）。
+    旧 bug 模型对输入 (0008,0008) 完全 UNSAT（无任何输出）。
+    """
+    analyzer = StpLinearAnalyzer(_load_speck_payload(round_num=1))
+    analyzer.set_fixed_path("branch", ["0x0008", "0x0008"], ["0x0000", "0x0000"])
+    cvc = analyzer.parse()["cvc"]
+    # 输出自由：去掉输出掩码固定断言，保留输入固定，搜最小权重
+    lines = [ln for ln in cvc.splitlines() if not ln.startswith("ASSERT(output")]
+    cvc = "\n".join(lines)
+    cvc = cvc.replace("QUERY(FALSE);", "ASSERT(BVLE(total_weight, 0hex0001));\nQUERY(FALSE);")
+    out = _run_stp(cvc)
+    assert "Invalid" in out, f"期望存在权重<=1 的输出（SAT），实际: {out[:300]}"
