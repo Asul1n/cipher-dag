@@ -31,6 +31,9 @@ class StpLinearAnalyzer(BaseGraphParser):
         # 用户约束
         self.user_constraints: List[Dict] = []
 
+        # 延迟的 modadd：轮级组合修复前不生成进位/权重约束
+        self._deferred_modadds: List[Dict] = []
+
         # 固定路径掩码配置（固定 ΓX→ΓY）
         self._fixed_path: Optional[Dict] = None
 
@@ -216,10 +219,142 @@ class StpLinearAnalyzer(BaseGraphParser):
         logger.info(f"[R{r}] {node_id} type={node_type} -> dst_var={dst_var}, src_vars={src_vars}")
 
         canonical = canonical_linear_op(node_type)
+        if canonical == 'modadd':
+            # modadd 三元组需按轮级组合修复（XOR 反传累积）后生成，延迟到
+            # round_completed 的 _apply_linear_round_fixup 处理。
+            self._deferred_modadds.append({
+                'round': r,
+                'node_id': node_id,
+                'dst_var': dst_var,
+                'src_nids': list(inputs),
+                'src_vars': src_vars,
+                'props': {**local_props, '_node_id': node_id},
+            })
+            logger.info(f"[R{r}] {node_id} modadd 延迟: dst={dst_var}")
+            return
+
         OperatorRegistry.call(
             canonical, self.backend, dst_var, src_vars,
             {**local_props, '_node_id': node_id},
             namespace="stp/linear", strict=False)
+
+    # ------------------------------------------------------------------ #
+    #  轮级线性组合修复（XOR 反传累积进 modadd 三元组）
+    # ------------------------------------------------------------------ #
+
+    def round_completed(self, r: int):
+        """每轮节点发射完毕后，修正该轮 modadd 的三元组。"""
+        self._apply_linear_round_fixup(r)
+
+    def _find_arx_partners(self, r: int, modadd_nid: str, src_nids: List[str]):
+        """检测 2 分支 ARX 轮模式，返回 (out1_nid, out2_nid, y_dir, y_off) 或 None。
+
+        - out1：modadd 输出链（可经密钥 XOR）到达的 plain-var 输出（x'）。
+        - y 支旋转：modadd 第二输入节点的 rotate 后继。
+        - out2：y 支旋转链到达的 plain-var 输出（y'）。
+        仅当轮恰好 2 进 2 出时判定，避免误伤 4 分支等结构（回退旧行为）。
+        """
+        ctx = self._active_ctx
+        if len(ctx['input_nodes']) != 2 or len(ctx['output_nodes']) != 2:
+            return None
+        nodes, adj, output_idx = ctx['nodes'], ctx['adj'], ctx.get('output_idx', {})
+
+        def find_output_plainvar(start_nid):
+            stack, visited = [start_nid], set()
+            while stack:
+                nid = stack.pop()
+                if nid in visited:
+                    continue
+                visited.add(nid)
+                if nid in output_idx:
+                    return nid
+                stack.extend(adj.get(nid, []))
+            return None
+
+        out1_nid = find_output_plainvar(modadd_nid)
+        if out1_nid is None:
+            return None
+        if len(src_nids) < 2:
+            return None
+        y_in_nid = src_nids[1]
+        rot_nid = None
+        for s in adj.get(y_in_nid, []):
+            if nodes.get(s, {}).get('type') == 'rotate':
+                rot_nid = s
+                break
+        if rot_nid is None:
+            return None
+        out2_nid = find_output_plainvar(rot_nid)
+        if out2_nid is None:
+            return None
+        rot_props = nodes[rot_nid].get('props', {})
+        if hasattr(rot_props, 'model_dump'):
+            rot_props = rot_props.model_dump()
+        return (out1_nid, out2_nid,
+                rot_props.get('direction', 'left'), int(rot_props.get('offset', 0)))
+
+    def _apply_linear_round_fixup(self, r: int):
+        """对该轮每个延迟 modadd 生成修正三元组：
+
+        a = 第一输入掩码（v_rotate，随数据旋转，已正确）
+        b = 第二输入掩码 ⊕ adjoint_rotate(output2)          # Γy ⊕ ROTR2(Γy')
+        c = modadd 输出掩码 ⊕ output2                        # Γx' ⊕ Γy'
+        """
+        pending = [d for d in self._deferred_modadds if d['round'] == r]
+        if not pending:
+            return
+        width = self.default_width
+
+        for d in pending:
+            partners = self._find_arx_partners(r, d['node_id'], d['src_nids'])
+            if partners is None:
+                logger.warning(
+                    f"[R{r}] modadd {d['node_id']} 未匹配 2 分支 ARX 模式，"
+                    f"回退未修正三元组；该结构线性结果可能不正确")
+                OperatorRegistry.call(
+                    'modadd', self.backend, d['dst_var'], d['src_vars'],
+                    d['props'], namespace="stp/linear", strict=False)
+                continue
+
+            out1_nid, out2_nid, direction, offset = partners
+            out1_var = self.get_var(out1_nid, r)
+            out2_var = self.get_var(out2_nid, r)
+            if not out1_var or not out2_var:
+                logger.warning(f"[R{r}] modadd {d['node_id']} 输出变量解析失败，回退")
+                OperatorRegistry.call(
+                    'modadd', self.backend, d['dst_var'], d['src_vars'],
+                    d['props'], namespace="stp/linear", strict=False)
+                continue
+
+            tag = str(d['node_id']).replace('-', '_')
+            y_corr = f"y_corr_{tag}_r{r}"
+            z_corr = f"z_corr_{tag}_r{r}"
+            self.ensure_declaration(y_corr, width)
+            self.ensure_declaration(z_corr, width)
+
+            # y 支旋转的伴随反传：data ROL(off) → 掩码 ROTR(off)；data ROTR → ROTL
+            if direction == 'left':
+                rot_expr = (f"(({out2_var} >> {offset})[{width - 1}:0] | "
+                            f"({out2_var} << {width - offset})[{width - 1}:0])")
+            else:
+                rot_expr = (f"(({out2_var} << {offset})[{width - 1}:0] | "
+                            f"({out2_var} >> {width - offset})[{width - 1}:0])")
+
+            y_var = d['src_vars'][1] if len(d['src_vars']) > 1 else f"0bin{'0' * width}"
+            z_var = d['dst_var']
+            self.backend.constraints.append(
+                f"% --- [R{r}] modadd {d['node_id']} 修正三元组 ---")
+            self.backend.constraints.append(
+                f"ASSERT({y_corr} = BVXOR({y_var}, {rot_expr}));")
+            self.backend.constraints.append(
+                f"ASSERT({z_corr} = BVXOR({z_var}, {out2_var}));")
+            OperatorRegistry.call(
+                'modadd', self.backend, z_corr, [d['src_vars'][0], y_corr],
+                d['props'], namespace="stp/linear", strict=False)
+            logger.info(f"[R{r}] modadd {d['node_id']} 修正三元组: "
+                        f"({d['src_vars'][0]}, {y_corr}, {z_corr})")
+
+        self._deferred_modadds = [d for d in self._deferred_modadds if d['round'] != r]
 
     def after_parse(self, order: List[str]):
         if self.current_round < self.round_num:
