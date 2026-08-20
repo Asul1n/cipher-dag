@@ -3,7 +3,7 @@ from ...operator_registry import OperatorRegistry
 from ..shared.op_common import resolve_op_width
 from ..shared.stp_linear import handle_xor_impl
 
-@OperatorRegistry.register("xor", namespace="stp/linear", min_srcs=2)
+@OperatorRegistry.register("xor", namespace="stp/linear", min_srcs=1)
 def handle_stp_linear_xor(backend, dst, srcs, props):
     """线性 XOR：和差分公式完全一样，复用"""
     handle_xor_impl(backend, dst, srcs, props)
