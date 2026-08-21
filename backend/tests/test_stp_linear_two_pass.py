@@ -453,3 +453,97 @@ def test_dual_modadd_weight_additivity(W, gx0, gx1, gx2, gx3, gy0, gy1):
     )
     out = _run_stp(unsat_cvc)
     assert "Valid" in out, f"期望权重 < {W} UNSAT，实际: {out[:300]}"
+
+
+# --------------------------------------------------------------------- #
+#  Task 6：级联防御路径
+# --------------------------------------------------------------------- #
+#  内联级联图：X1,X2 → modadd_1 → modadd_2(X3) → ROL1 → Y1。
+#  modadd_1 的输出直接进 modadd_2 的输入，两趟 pass 对 modadd_1 的 out 系数
+#  （fwd/bwd 均为 None）生成共享自由变量 coeff_cascade_<nid>_r{r}，下游
+#  modadd_2 的 in1 系数命中同一缓存 key=(round, producer_nid=modadd_1)，
+#  复用同一变量，并记录 warning。
+# --------------------------------------------------------------------- #
+
+def _load_cascade_payload():
+    """内联级联图（word width=8, blockSize=24, branchNum=3，全节点 bitwidth=8）。"""
+    nodes = [
+        {"id": "n_x1", "name": "X1", "type": "plain-var",
+         "props": {"name": "X1", "bitwidth": 8, "mode": "input"}},
+        {"id": "n_x2", "name": "X2", "type": "plain-var",
+         "props": {"name": "X2", "bitwidth": 8, "mode": "input"}},
+        {"id": "n_x3", "name": "X3", "type": "plain-var",
+         "props": {"name": "X3", "bitwidth": 8, "mode": "input"}},
+        {"id": "n_mod1", "name": "modadd_1", "type": "modadd",
+         "props": {"name": "modadd_1", "bitwidth": 8}},
+        {"id": "n_mod2", "name": "modadd_2", "type": "modadd",
+         "props": {"name": "modadd_2", "bitwidth": 8}},
+        {"id": "n_rot", "name": "rot", "type": "rotate",
+         "props": {"name": "rot", "direction": "left", "offset": 1, "bitwidth": 8}},
+        {"id": "n_y1", "name": "Y1", "type": "plain-var",
+         "props": {"name": "Y1", "bitwidth": 8, "mode": "output"}},
+    ]
+    edges = [
+        {"source": "n_x1", "target": "n_mod1"},
+        {"source": "n_x2", "target": "n_mod1"},
+        {"source": "n_mod1", "target": "n_mod2"},
+        {"source": "n_x3", "target": "n_mod2"},
+        {"source": "n_mod2", "target": "n_rot"},
+        {"source": "n_rot", "target": "n_y1"},
+    ]
+    return {
+        "basicParams": {
+            "algorithmName": "Cascade",
+            "roundNum": 1,
+            "blockSize": 24,
+            "branchNum": 3,
+        },
+        "roundFunction": {"nodes": nodes, "edges": edges},
+    }
+
+
+def test_cascade_shared_free_var():
+    """级联（modadd 输出直进另一 modadd）：共享自由变量被两 modadd 引用 + warning。
+
+    注：loguru 的 warning 不进入 pytest caplog（无 pytest-loguru / conftest 桥接），
+    因此用一个临时 loguru sink 捕获消息文本。
+    """
+    from loguru import logger
+
+    messages = []
+    handler_id = logger.add(messages.append, format="{message}")
+    try:
+        analyzer = StpLinearAnalyzer(_load_cascade_payload())
+        cvc = analyzer.parse()["cvc"]
+    finally:
+        logger.remove(handler_id)
+
+    # 级联共享变量出现，且仅声明一个
+    assert "coeff_cascade_" in cvc
+    cascade_vars = {ln.split(" : ")[0] for ln in cvc.splitlines() if ln.startswith("coeff_cascade_")}
+    assert len(cascade_vars) == 1
+    var = next(iter(cascade_vars))
+    assert var == "coeff_cascade_n_mod1_r1"
+
+    # 同一变量被上游 modadd_1 的 out 系数与下游 modadd_2 的 in1 系数引用
+    # → 在整个 CVC 中出现 ≥2 次（声明 + 两条进位链）
+    assert cvc.count(var) >= 2
+
+    # 上游 modadd_1 以级联变量为输出系数：modadd handler 创建 carry_<cascade>
+    assert f"carry_{var} : BITVECTOR(9);" in cvc
+
+    # 下游 modadd_2 的进位约束块内引用同一级联变量（作为 in1 系数）
+    _, marker, mod2_block = cvc.partition("% --- [R1] modadd n_mod2 系数三元组 ---")
+    assert marker
+    assert var in mod2_block
+
+    # 下游 modadd_2 的 in1 系数确实是级联变量（逐位引用），而非新自由变量
+    assert f"{var}[0:0]" in mod2_block
+
+    # 上游 modadd_1 的 out 系数引用（其 carry 约束块内也含级联变量）
+    _, marker1, mod1_block = cvc.partition("% --- [R1] modadd n_mod1 系数三元组 ---")
+    assert marker1
+    assert f"{var}[0:0]" in mod1_block
+
+    # warning 被记录（_wire_coeff 的 logger.warning 含 "级联"）
+    assert any("级联" in m for m in messages)
