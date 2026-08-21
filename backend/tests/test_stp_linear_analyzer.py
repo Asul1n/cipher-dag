@@ -80,17 +80,17 @@ def test_cvc_applies_rotation():
 
 
 def test_arx_round_fixup_generates_corrected_modadd_triple():
-    """Speck-32 1 轮：modadd 三元组被修正（y_corr/z_corr + XOR 反传），
-    旧差分式 y'-XOR 不再生成。"""
+    """Speck-32 1 轮：modadd 系数三元组（coeff_in1/in2/out）经双向系数流生成。"""
     analyzer = StpLinearAnalyzer(_load_speck_payload(round_num=1))
     cvc = analyzer.parse()["cvc"]
-    # 修正变量存在（节点 ID 由库图生成，不硬编码）
-    assert "y_corr_" in cvc
-    assert "z_corr_" in cvc
-    # y_corr = input2 ⊕ ROTR2(output2)：反传旋转 2 位
+    # 系数变量存在（节点 ID 由库图生成，不硬编码）
+    assert "coeff_in1_" in cvc
+    assert "coeff_in2_" in cvc
+    assert "coeff_out_" in cvc
+    # coeff_in2 = input2 ⊕ ROTR2(output2)：反传旋转 2 位
     assert "BVXOR(input2_r1, ((output2_r1 >> 2)[15:0] | (output2_r1 << 14)[15:0]))" in cvc
-    # z_corr = modadd 输出 ⊕ output2（= Γx' ⊕ Γy'）
-    assert "BVXOR(v_modadd_node_" in cvc and "output2_r1)" in cvc
+    # coeff_out = modadd 输出系数 = output2 ⊕ output1（reversed topo 决定 output2 在前）
+    assert "ASSERT(coeff_out_node_6W4RYIQN_r1 = BVXOR(output2_r1, output1_r1));" in cvc
     # 旧差分式 XOR（output2 = v_rot2 ⊕ modadd链）不再生成
     assert "BVXOR(v_rotate_node_IwztOFHI_r1," not in cvc
 
