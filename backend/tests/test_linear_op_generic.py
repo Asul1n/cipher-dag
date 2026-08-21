@@ -130,6 +130,7 @@ def test_alias_dispatches_through_emit_node():
 
     result = StpLinearAnalyzer(payload).parse()
     cvc = result["cvc"]
-    # add 节点经别名命中 modadd handler，carry/weight 约束照常生成
-    assert "carry_v_add_" in cvc
-    assert "weight_v_add_" in cvc
+    # add 节点经别名命中 modadd handler：两趟 pass 后 carry/weight 挂在 coeff_out 三元组上
+    tag = str(target["id"]).replace("-", "_")
+    assert f"carry_coeff_out_{tag}_r1" in cvc
+    assert f"weight_coeff_out_{tag}_r1" in cvc
