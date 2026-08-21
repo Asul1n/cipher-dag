@@ -356,6 +356,63 @@ class StpLinearAnalyzer(BaseGraphParser):
 
         self._deferred_modadds = [d for d in self._deferred_modadds if d['round'] != r]
 
+    # ------------------------------------------------------------------ #
+    #  两趟 pass 系数流 helper（纯函数，供 forward/backward pass 复用）
+    # ------------------------------------------------------------------ #
+
+    @staticmethod
+    def _rot_expr(expr: str, props: Dict[str, Any], width: int) -> str:
+        """旋转前向表达式：data ROL(off) → 掩码 ROL(off)；data ROR(off) → 掩码 ROR(off)。
+
+        - offset 先对 width 取模（STP 不接受 `>> width`/`<< width`）。
+        - offset == 0 → 恒等，原样返回（避免 `>> width` 越界切片）。
+        """
+        direction = props.get('direction', 'left')
+        offset = int(props.get('offset', 0)) % width
+        if offset == 0:
+            return expr
+        w = width
+        if direction == 'right':
+            return (f"(({expr} >> {offset})[{w - 1}:0] | "
+                    f"({expr} << {w - offset})[{w - 1}:0])")
+        return (f"(({expr} << {offset})[{w - 1}:0] | "
+                f"({expr} >> {w - offset})[{w - 1}:0])")
+
+    @staticmethod
+    def _adjoint_rot_expr(expr: str, props: Dict[str, Any], width: int) -> str:
+        """旋转伴随表达式：data ROL(off) → 掩码 ROTR(off)；data ROR(off) → 掩码 ROL(off)。
+
+        即 `_rot_expr` 的左右镜像：掩码沿线性层反向传播时旋转方向取反。
+        """
+        direction = props.get('direction', 'left')
+        offset = int(props.get('offset', 0)) % width
+        if offset == 0:
+            return expr
+        w = width
+        if direction == 'right':
+            # data ROR → 掩码 ROL（用左旋公式）
+            return (f"(({expr} << {offset})[{w - 1}:0] | "
+                    f"({expr} >> {w - offset})[{w - 1}:0])")
+        # data ROL → 掩码 ROTR（用右旋公式）
+        return (f"(({expr} >> {offset})[{w - 1}:0] | "
+                f"({expr} << {w - offset})[{w - 1}:0])")
+
+    @staticmethod
+    def _combine_coeff(a: Optional[str], b: Optional[str]) -> Optional[str]:
+        """合并同一条线的前向/后向系数：both → BVXOR，单个 → 该值，双 None → None。"""
+        if a is not None and b is not None:
+            return f"BVXOR({a}, {b})"
+        if a is not None:
+            return a
+        return b
+
+    @staticmethod
+    def _xor_accum(existing: Optional[str], new: Optional[str]) -> Optional[str]:
+        """系数累加：existing 为 None → new；否则 BVXOR(existing, new)。"""
+        if existing is None:
+            return new
+        return f"BVXOR({existing}, {new})"
+
     def after_parse(self, order: List[str]):
         if self.current_round < self.round_num:
             return
