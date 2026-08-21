@@ -31,6 +31,22 @@ def _load_speck_payload(round_num=1):
     }
 
 
+def _load_lea_payload(round_num=1):
+    """从 roundfunc 库加载 LEA-128 真实图，构造分析 payload。"""
+    lib_path = Path(__file__).resolve().parents[1] / "app" / "data" / "roundfunc_library.json"
+    data = json.loads(lib_path.read_text(encoding="utf-8"))
+    entry = next(e for e in data["entries"] if e["name"] == "LEA-128")
+    return {
+        "basicParams": {
+            "algorithmName": "LEA-128",
+            "roundNum": round_num,
+            "blockSize": entry["branch_num"] * entry["bitwidth"],
+            "branchNum": entry["branch_num"],
+        },
+        "roundFunction": entry["graph"],
+    }
+
+
 @pytest.fixture
 def analyzer():
     return StpLinearAnalyzer(_load_speck_payload(round_num=1))
@@ -107,3 +123,25 @@ def test_xor_accum_none_existing(analyzer):
 
 def test_xor_accum_both(analyzer):
     assert analyzer._xor_accum("x", "y") == "BVXOR(x, y)"
+
+
+# --------------------------------------------------------------------- #
+#  Task 3：LEA-128 结构回归（4 分支两趟 pass 行为）
+# --------------------------------------------------------------------- #
+
+def test_lea_two_pass_structural(caplog):
+    """LEA-128 4 分支：两趟 pass 生成 3 组 coeff 三元组，直通 Y3=X0，无 fallback。"""
+    analyzer = StpLinearAnalyzer(_load_lea_payload(round_num=1))
+    cvc = analyzer.parse()["cvc"]
+    # 恰 3 个 coeff_out 声明
+    assert cvc.count("coeff_out_") >= 3
+    assert sum(1 for ln in cvc.splitlines()
+               if ln.startswith("coeff_out_") and ln.endswith("BITVECTOR(32);")) == 3
+    # 直通 Y3=X0：modadd_1 的输入1 = input1 ⊕ output4
+    assert "BVXOR(input1_r1, output4_r1)" in cvc
+    # ROL9 的伴随 ROTR9（数据 ROL9 → 掩码 ROTR9）
+    assert "((output1_r1 >> 9)[31:0] | (output1_r1 << 23)[31:0])" in cvc
+    # 无级联共享变量、无 fallback warning
+    assert "coeff_cascade_" not in cvc
+    assert "回退未修正" not in cvc
+    assert not any("回退未修正" in r.message for r in caplog.records)
