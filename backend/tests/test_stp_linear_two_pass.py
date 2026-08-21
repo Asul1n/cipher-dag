@@ -308,3 +308,148 @@ def test_speck8_round_weight_matches_full_correlation(W, gx, gy, gxp, gyp):
     )
     out = _run_stp(unsat_cvc)
     assert "Valid" in out, f"期望权重 < {W} UNSAT，实际: {out[:300]}"
+
+
+# --------------------------------------------------------------------- #
+#  Task 5：4-bit 独立双 modadd 轮——多 modadd 权重可加性
+# --------------------------------------------------------------------- #
+#  内联 4-bit 独立双 modadd 轮（blockSize=16, branchNum=4, width=4）：
+#    modadd1(X0,X1) -> ROL1 -> Y0
+#    modadd2(X2,X3) -> ROR1 -> Y1
+#  两趟 pass 生成的 modadd 三元组：
+#    mod1: (gx0, gx1, ROTR1(gy0))   —— 数据 ROL1 → 掩码 ROTR1
+#    mod2: (gx2, gx3, ROL1(gy1))    —— 数据 ROR1 → 掩码 ROL1
+#  两个 modadd 相互独立 → 满轮相关 C = C1 × C2 精确成立，故
+#  W = -log2|C| = W1 + W2（整数相加），即多 modadd 权重可加性。
+# --------------------------------------------------------------------- #
+
+def _ROL1(v: int) -> int:
+    return ((v << 1) | (v >> 3)) & 0xF
+
+
+def _ROR1(v: int) -> int:
+    return ((v >> 1) | (v << 3)) & 0xF
+
+
+def _brute_4bit_dual_corr(gx0: int, gx1: int, gx2: int, gx3: int,
+                          gy0: int, gy1: int) -> float:
+    """全暴力计算 4-bit 独立双 modadd 轮满轮相关 C（2^16 枚举）。
+
+    y0 = ROL1((x0+x1)&0xF)，y1 = ROR1((x2+x3)&0xF)。
+    因两 modadd 独立，C = C1 × C2 精确成立（可加性由断言验证）。
+    """
+    tot = 0
+    for x0 in range(16):
+        for x1 in range(16):
+            y0 = _ROL1((x0 + x1) & 0xF)
+            for x2 in range(16):
+                for x3 in range(16):
+                    y1 = _ROR1((x2 + x3) & 0xF)
+                    s = (_popcount(gx0 & x0) ^ _popcount(gx1 & x1)
+                         ^ _popcount(gx2 & x2) ^ _popcount(gx3 & x3)
+                         ^ _popcount(gy0 & y0) ^ _popcount(gy1 & y1)) & 1
+                    tot += -1 if s else 1
+    return tot / (2 ** 16)
+
+
+def _load_4bit_dual_modadd_payload():
+    """内联 4-bit 独立双 modadd 轮图（无 key-xor，输入直进 modadd）。"""
+    nodes = [
+        {"id": "n_x0", "name": "X0", "type": "plain-var",
+         "props": {"name": "X0", "bitwidth": 4, "mode": "input"}},
+        {"id": "n_x1", "name": "X1", "type": "plain-var",
+         "props": {"name": "X1", "bitwidth": 4, "mode": "input"}},
+        {"id": "n_x2", "name": "X2", "type": "plain-var",
+         "props": {"name": "X2", "bitwidth": 4, "mode": "input"}},
+        {"id": "n_x3", "name": "X3", "type": "plain-var",
+         "props": {"name": "X3", "bitwidth": 4, "mode": "input"}},
+        {"id": "n_mod1", "name": "modadd_1", "type": "modadd",
+         "props": {"name": "modadd_1", "bitwidth": 4}},
+        {"id": "n_rot1", "name": "rot1", "type": "rotate",
+         "props": {"name": "rot1", "direction": "left", "offset": 1, "bitwidth": 4}},
+        {"id": "n_y0", "name": "Y0", "type": "plain-var",
+         "props": {"name": "Y0", "bitwidth": 4, "mode": "output"}},
+        {"id": "n_mod2", "name": "modadd_2", "type": "modadd",
+         "props": {"name": "modadd_2", "bitwidth": 4}},
+        {"id": "n_rot2", "name": "rot2", "type": "rotate",
+         "props": {"name": "rot2", "direction": "right", "offset": 1, "bitwidth": 4}},
+        {"id": "n_y1", "name": "Y1", "type": "plain-var",
+         "props": {"name": "Y1", "bitwidth": 4, "mode": "output"}},
+    ]
+    edges = [
+        {"source": "n_x0", "target": "n_mod1"},
+        {"source": "n_x1", "target": "n_mod1"},
+        {"source": "n_mod1", "target": "n_rot1"},
+        {"source": "n_rot1", "target": "n_y0"},
+        {"source": "n_x2", "target": "n_mod2"},
+        {"source": "n_x3", "target": "n_mod2"},
+        {"source": "n_mod2", "target": "n_rot2"},
+        {"source": "n_rot2", "target": "n_y1"},
+    ]
+    return {
+        "basicParams": {
+            "algorithmName": "Mini2mod",
+            "roundNum": 1,
+            "blockSize": 16,
+            "branchNum": 4,
+        },
+        "roundFunction": {"nodes": nodes, "edges": edges},
+    }
+
+
+# 硬编码掩码六元组 (gx0,gx1,gx2,gx3, gy0,gy1) 及其满轮相关权重 W=-log2|C|。
+# 全暴力精确核对 C，且因两个独立 modadd：C=C1×C2、W=W1+W2（整数相加）。
+#   (2,2,2,2, 4,1): mod1(2,2,ROTR1(4)=2) W1=1, mod2(2,2,ROL1(1)=2) W2=1, C=+0.25  W=2
+#   (4,4,2,2, 8,1): mod1(4,4,ROTR1(8)=4) W1=2, mod2(2,2,ROL1(1)=2) W2=1, C=+0.125 W=3
+#   (8,8,4,4, 1,2): mod1(8,8,ROTR1(1)=8) W1=3, mod2(4,4,ROL1(2)=4) W2=2, C=+0.03125 W=5
+DUAL_MODADD_TUPLES = [
+    (2, 2, 2, 2, 2, 4, 1),
+    (3, 4, 4, 2, 2, 8, 1),
+    (5, 8, 8, 4, 4, 1, 2),
+]
+
+
+@pytest.mark.parametrize("W,gx0,gx1,gx2,gx3,gy0,gy1", DUAL_MODADD_TUPLES)
+def test_dual_modadd_weight_additivity(W, gx0, gx1, gx2, gx3, gy0, gy1):
+    """4-bit 独立双 modadd 轮：平台权重 == -log2|满轮相关| 且两 modadd 权重可加。
+
+    - 全暴力核对 C=C1×C2 精确可加（满轮相关乘积），且 C=±2^-W（整数权重）。
+    - fixed-path 后 total_weight 恰为 W：SAT。
+    - total_weight ≤ W-1：UNSAT（两 modadd 各贡献的权重之和 < W 不可行）。
+    """
+    # 1. 全暴力核对整数权重与可加性
+    C = _brute_4bit_dual_corr(gx0, gx1, gx2, gx3, gy0, gy1)
+    assert C != 0
+    assert -math.log2(abs(C)) == pytest.approx(W, abs=1e-9)
+
+    # 2. 平台 fixed-path 生成 CVC（4 输入分支 → 2 输出分支）
+    analyzer = StpLinearAnalyzer(_load_4bit_dual_modadd_payload())
+    analyzer.set_fixed_path(
+        "branch",
+        [f"0x{gx0:x}", f"0x{gx1:x}", f"0x{gx2:x}", f"0x{gx3:x}"],
+        [f"0x{gy0:x}", f"0x{gy1:x}"],
+    )
+    cvc = analyzer.parse()["cvc"]
+
+    # 两趟 pass 生成了 4-bit 系数变量（两个 modadd）
+    assert "coeff_out_n_mod1_r1 : BITVECTOR(4);" in cvc
+    assert "coeff_out_n_mod2_r1 : BITVECTOR(4);" in cvc
+    # 数据旋转的掩码伴随：ROL1 → ROTR1、ROR1 → ROL1
+    assert "coeff_out_n_mod1_r1 = ((output1_r1 >> 1)[3:0] | (output1_r1 << 3)[3:0])" in cvc
+    assert "coeff_out_n_mod2_r1 = ((output2_r1 << 1)[3:0] | (output2_r1 >> 3)[3:0])" in cvc
+
+    # 3. 权重恰为 W → SAT（STP 输出 Invalid）
+    sat_cvc = cvc.replace(
+        "QUERY(FALSE);",
+        f"ASSERT(total_weight = 0hex{W:04x});\nQUERY(FALSE);",
+    )
+    out = _run_stp(sat_cvc)
+    assert "Invalid" in out, f"期望权重 {W} SAT，实际: {out[:300]}"
+
+    # 4. 权重 ≤ W-1 → UNSAT（STP 输出 Valid）
+    unsat_cvc = cvc.replace(
+        "QUERY(FALSE);",
+        f"ASSERT(BVLE(total_weight, 0hex{W - 1:04x}));\nQUERY(FALSE);",
+    )
+    out = _run_stp(unsat_cvc)
+    assert "Valid" in out, f"期望权重 < {W} UNSAT，实际: {out[:300]}"
