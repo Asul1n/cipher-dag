@@ -257,3 +257,27 @@ c = 0x5820 ⊕ 0x4020         = 0x1800
   这是对线性组合逻辑的重写，不是"给每个算子换个公式"。
 - 本次修复选了 2 分支特判（已验证、改动小、达成本文目标）；通用双向系数流版本是可以做的，
   落点是替换 `_find_arx_partners` 特判，测试基准需要一张真实 LEA 图。
+
+---
+
+## 11. 实现状态（2026-08-21，已通用化）
+
+**通用双向系数流已实现**，替换了 2 分支特判（`_find_arx_partners`/`_apply_linear_round_fixup`）。
+
+- 落点：`StpLinearAnalyzer._apply_linear_two_pass`（`backend/app/services/analyzers/stp_linear_analyzer.py`），
+  由 `round_completed` 每轮调用。后向 pass（`_backward_pass`）先行，前向 pass（`_forward_pass`）用
+  源线**全系数** `combine(fwd[src], bwd[src])`；每个 modadd 生成 `coeff_in1/in2/out_<node>_r{r}`
+  三个系数变量喂给 modadd 进位模型（模型本身未改）。
+- **LEA-128（4 分支）不再 fallback**：3 个 modadd 都生成正确系数三元组；`Y3=X0` 直通
+  （`coeff_in1(modadd_1) = BVXOR(input1_r1, output4_r1)`）与伴随旋转（`ROTR9/ROL5/ROL3`）已验证。
+- **级联**（modadd 输出直进另一 modadd）：用共享自由变量 `coeff_cascade_<node>_r{r}`（`_wire_coeff` 缓存，
+  key=`(round, producer_nid)`），两个 modadd 共用，打 warning。这是 trail 模型的正确处理。
+- **真实 2 输入 XOR 前向**：`fwd[xor] = XOR of data-srcs 全系数` 对任意图"数学上不严谨"，但 scoped
+  密码（Speck/LEA）里真实 XOR 不进 modadd 输入，是死代码——未加断言其正确性的测试。
+- **验证**（`backend/tests/test_stp_linear_two_pass.py`）：
+  - Speck-32 论文路径 `(0008,0008)→(5820,4020)` 1 轮权重 1（回归不变）。
+  - LEA-128 结构回归（3 组三元组、直通、无 fallback）。
+  - **8-bit 单 modadd 轮**（α=ROTR5,β=ROL3）全暴力 2^16 精确核对：平台权重 == `-log2|C|`（W=1,2,3,5）。
+  - **4-bit 独立双 modadd 轮**全暴力核对：`C = C1×C2`、`W = W1+W2`（精确可加性）。
+  - 级联共享自由变量路径。
+- 全量后端测试 397 passed（1 个预存在无关失败：`test_dlct_router.py::test_router_configuration`）。
