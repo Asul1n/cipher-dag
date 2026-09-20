@@ -88,30 +88,45 @@ def speck32_enc(x, y, rounds): ...
 
 ```python
 def sweep(dx, dy, mx, my, rounds, split_round,
-          blocks=256, workers=8, progress_cb=None) -> dict
+          blocks=256, workers=8, top_k=200, progress_cb=None) -> dict
 ```
 
 一趟跑完，同时累积：
 
-1. **相关度**：`corr_sum += Σ sign`，其中 `sign = (-1)^{parity(mx & Δx_r ⊕ my & Δy_r)}`，`Δ_r = E_r(x) ⊕ E_r(x⊕Δ)`
-2. **差分命中计数**：`hit += count(Δ_r == 0)`
-3. **δ 族**（在 `split_round` 处）：`cnt[δ] += 1`，`acc[δ] += sign`，其中 δ = 第 `split_round` 轮后的中间差分
+1. **相关度**：`corr_sum += Σ sign`，其中 `sign = 1 - 2·parity(popcount(Δx_r & mx) + popcount(Δy_r & my))`，`Δ_r = E_r(x) ⊕ E_r(x⊕Δ)`
+2. **δ 族**（在第 `split_round` 轮后的中间差分处）：见下
 
 返回：
 
 ```python
 {
-  "corr_sum": int, "samples": 1 << 32, "hit": int,
-  "families": { (dx, dy): {"cnt": int, "acc": int} },   # 稀疏，按 |贡献| 排序后截断
+  "corr_sum": int, "samples": 1 << 32,
+  "families": [ {"delta": int, "cnt": int, "acc": int}, ... ],   # 按 |acc| 降序
+  "tail":  {"cnt": int, "acc": int},                             # 未单独列出的 δ 合计
   "elapsed_sec": float,
 }
 ```
 
 - 分块用 `ThreadPoolExecutor(max_workers=workers)` 并行（实测 8 线程约 1.66× 加速，4 轮由 4.4 分钟降到 **2.7 分钟**）
 - 每块完成调用 `progress_cb(done_blocks, total_blocks)`
-- δ 族合并：块结果按 δ 累加（必须在主线程合并，保持确定性）
 
-**δ 族的截断位置**：`sweep()` 内部返回**全量**稀疏映射；**截断发生在 `sweep()` 返回之前**——按 `|acc|`（贡献绝对值）降序保留前 **200** 条，其余合并为一项 `{"delta": null, "is_tail": true, "cnt": ..., "acc": ...}`。这样调用方拿到的 `families` 已经是可直接展示的形状，且长尾贡献不丢（报告要求"必须带符号相加"）。
+#### δ 族：先采样定候选，再全程精确累积
+
+**不能**做全量 δ 直方图——实测 δ 空间随切点爆炸：
+
+| 切点 k | 每块不同 δ 数 | 全量直方图 |
+|---|---|---|
+| 1 | 63 | 廉价 |
+| 2 | 19,500 | 可行（`np.unique` 约 +0.16s/块） |
+| 3 | **2,637,480** | **不可行**（全局 δ 空间可达 2³²，dict 爆内存） |
+
+因此采用**实验 `decomp8.py` 的 WATCH 思路推广**：
+
+1. **采样定候选**：先跑 **1 块**（2²⁴ 状态，约 1.2s），对该块的 δ 按 `|acc|`（贡献绝对值）降序取前 `top_k`（默认 200）个 → `watched` 数组
+2. **全程精确累积**：完整 256 块穷举中，每块用 `np.isin(D, watched)` + `np.bincount` 精确累加这些 δ 的 `cnt`/`acc`（每块开销约几十毫秒，可忽略）
+3. **长尾不丢**：`tail.acc = corr_sum − Σ(watched.acc)`，`tail.cnt = 2³² − Σ(watched.cnt)`。因为 `corr_sum` 是全程精确的，所以长尾的**带符号合计**也是精确的——满足报告"必须带符号相加"的要求
+
+> 唯一的近似：候选集取自 2²⁴ 采样（占全空间 0.4%）。一个在采样里微不足道、却在整个空间占主导的 δ 会被漏进长尾。对"主导 δ 必然高频"的情形这不会发生；结果里会标注 `候选集来自 2²⁴ 采样`，不掩饰这一点。
 
 ### 4.4 `theory.py`
 
@@ -228,7 +243,7 @@ frontend/src/api/analyze/dlDecomp.ts
 | 层次 | 内容 |
 |---|---|
 | 快单测 | `theory.py` 对拍 `C(8100,8102 → 0008,0008, r=4) == 0.4250835451`（容差 1e-9）；轮函数/掩码反推的中间量 |
-| 快单测 | `sweep.py` 的累积逻辑：注入 `blocks=1`（只跑 2²⁴）验证 corr_sum/δ 族累加正确、进度回调被调用且单调 |
+| 快单测 | `sweep.py` 的累积逻辑：注入 `blocks=2, top_k=5`（只跑 2×2²⁴，秒级）验证 —— ① `corr_sum`/`cnt` 与逐状态手算一致；② `tail.acc == corr_sum − Σ(watched.acc)` 恒等式成立（长尾带符号不丢）；③ 进度回调被调用且单调；④ 候选采样返回的 δ 个数 ≤ `top_k` |
 | 快单测 | `jobs.py`：start → 状态 running → 完成 → done；并发第二个作业返回 busy |
 | 慢测/手动 | 完整 2³² 穷举（约 2.7 分钟）对拍 `+0.7895876393` —— 标记为 slow，默认不跑 |
 | 前端 | `DlDecompositionPanel` 表单校验 + 轮询状态机（用 mock 的 fetch）+ 结果渲染（两个相关度、倍数差、δ 表） |
