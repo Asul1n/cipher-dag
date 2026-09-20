@@ -1,0 +1,84 @@
+# backend/app/services/dl_decomposition/sweep.py
+"""SPECK32 DL 相关度的穷举计算 + δ 族分解。
+
+一趟穷举 2^32（256 块 × 2^24），累积：
+  1. corr_sum —— 相关度分子，C = corr_sum / 2^32（全程精确）
+  2. δ 族     —— 在第 split_round 轮后的中间差分上分组
+
+δ 族**不能**做全量直方图：实测 δ 空间随切点爆炸（k=1 每块 63 个 / k=2 约 1.95 万 /
+k=3 达 264 万，全局可达 2^32）。故采用实验 decomp8.py 的 WATCH 思路推广：
+先用 1 块（2^24，占全空间 0.4%）采样定出 top_k 候选 δ，再在全程用
+searchsorted + bincount 精确累积这 K 个；长尾 = 总相关度 − Σ(已列)，因 corr_sum
+全程精确，长尾的带符号合计也精确。
+"""
+from __future__ import annotations
+
+import time
+from concurrent.futures import ThreadPoolExecutor
+from typing import Callable, List, Optional
+
+import numpy as np
+
+from .speck32 import BLOCK, TOTAL_BLOCKS, scan_block
+
+
+def pick_candidates(dx: int, dy: int, mx: int, my: int, rounds: int,
+                    split_round: int, top_k: int) -> np.ndarray:
+    """用第 0 块采样，按 |贡献| 取前 top_k 个 δ，返回有序 int64 数组。"""
+    D, sign = scan_block(0, dx, dy, mx, my, rounds, split_round)
+    key = (D << 1) | (sign < 0).astype(np.int64)
+    u, c = np.unique(key, return_counts=True)
+    deltas = (u >> 1).astype(np.int64)
+    acc = np.where((u & 1) == 1, -c, c).astype(np.int64)
+    order = np.argsort(-np.abs(acc))[:top_k]
+    return np.sort(deltas[order])
+
+
+def sweep(dx: int, dy: int, mx: int, my: int, rounds: int, split_round: int,
+          blocks: int = TOTAL_BLOCKS, workers: int = 8, top_k: int = 200,
+          progress_cb: Optional[Callable[[int, int], None]] = None) -> dict:
+    """穷举 blocks 块，返回相关度分子与 δ 族。"""
+    t0 = time.time()
+    watched = pick_candidates(dx, dy, mx, my, rounds, split_round, top_k)
+    k = len(watched)
+
+    cnt = np.zeros(k, dtype=np.int64)
+    acc = np.zeros(k, dtype=np.int64)
+    corr_sum = 0
+    done = 0
+
+    def scan(c: int):
+        return scan_block(c, dx, dy, mx, my, rounds, split_round)
+
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        for D, sign in ex.map(scan, range(blocks)):
+            corr_sum += int(sign.sum())
+            if k:
+                pos = np.searchsorted(watched, D)
+                np.clip(pos, 0, k - 1, out=pos)
+                hit = watched[pos] == D
+                if hit.any():
+                    idx = pos[hit]
+                    # bincount 需要 float 权重；这里所有整数都 < 2^53，float64 精确
+                    cnt += np.bincount(idx, minlength=k).astype(np.int64)
+                    acc += np.bincount(idx, weights=sign[hit].astype(np.float64),
+                                       minlength=k).astype(np.int64)
+            done += 1
+            if progress_cb:
+                progress_cb(done, blocks)
+
+    watched_cnt = int(cnt.sum())
+    watched_acc = int(acc.sum())
+    order = np.argsort(-np.abs(acc))
+    families: List[dict] = [
+        {"delta": int(watched[i]), "cnt": int(cnt[i]), "acc": int(acc[i])}
+        for i in order
+    ]
+    return {
+        "corr_sum": corr_sum,
+        "samples": blocks * BLOCK,
+        "families": families,
+        "tail": {"cnt": blocks * BLOCK - watched_cnt, "acc": corr_sum - watched_acc},
+        "elapsed_sec": time.time() - t0,
+        "candidate_source": f"2^24 采样（占全空间 0.4%），top_k={top_k}",
+    }
