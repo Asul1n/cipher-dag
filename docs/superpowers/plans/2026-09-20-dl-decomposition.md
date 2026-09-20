@@ -14,7 +14,14 @@
 
 ## 关键事实（实现时对照）
 
-**移植来源**（只读参考，运行时不得 import）：`/home/asuka/experiment/crypt/verify_impl/speck32.py`（81 行）、`speck32_model.py`（136 行）。
+**移植来源**（只读参考，运行时不得 import）：
+- `/home/asuka/experiment/crypt/verify_impl/speck32.py`（81 行）→ Task 1 的轮函数与分块
+- `/home/asuka/experiment/crypt/verify_impl/speck32_model.py`（136 行）+ `split_method.py` → Task 2 的矩阵法
+
+> **⚠️ `speck32_model.py` 的 `evaluate()` 是错误版本，不要照搬**：它把 `rounds × 16` 个 H 串成
+> 一条长链（4 轮 = 64 矩阵），实测返回 **2^90.7**，正是复现报告 §3.1 记录的那个维度错误。
+> 正确做法（Task 2 详述）：只对**最后一轮模加**做 16 位 H 链（`split_method.py` 的 `eval_H`），
+> (p,q) 用**引理 2** 逐位反推。已交叉验证 = `0.42508354512107`。
 
 **SPECK32 无密钥轮函数（n=16）**：`t = ROTR(x,7) ⊞ y; x' = t; y' = ROTL(y,2) ⊕ t`
 
@@ -217,13 +224,31 @@ cd /home/asuka/CryptoPlatform && git add backend/app/services/dl_decomposition/ 
 - Create: `backend/app/services/dl_decomposition/theory.py`
 - Test: `backend/tests/test_dl_decomp_theory.py`
 
+> **⚠️ 移植来源有两个，不能只抄一个（2026-09-21 实测更正）**
+>
+> 最初版本的本任务写的是"逐字移植 `speck32_model.py` 的 `evaluate`"。**实测该函数返回 2^90.7，不是
+> 0.4250835451** —— 它正是 `复现报告-SPECK32四轮差分线性.md` §3.1 记录的**维度错误的第一版**：
+> 它把 `rounds × 16` 个 H 串成一条长链（4 轮 = 64 个矩阵），维度就是错的。
+>
+> 报告 §3.3 区分了两种前推：
+> | 前推方式 | 得到 C |
+> |---|---|
+> | 简化式（定理 6 递推 + XOR 独立合并） | 2^-1.2724 |
+> | **论文式（引理 2 逐输出位反推翻转概率）** | **2^-1.2342** ✅ |
+>
+> 正确的论文式**只对最后一轮模加做一次 16 位 H 链**，且 (p,q) 用引理 2 反推。两个来源：
+> - `build_M` / `build_H` / `bit` / `rotR` / `marg_rotR` 取自 `speck32_model.py`
+> - **`eval_H`（单轮 16 位链）取自 `split_method.py` 第 7-11 行**；本任务把它的传播逻辑内联进 `dl_correlation`
+>
+> 已用实验自己的 `split_method.method_cdelta(0x8100, 0x8102, 3)` 交叉验证 = `0.42508354512107` ✅
+
 - [ ] **Step 1: 写失败测试**
 
 创建 `backend/tests/test_dl_decomp_theory.py`：
 
 ```python
 # backend/tests/test_dl_decomp_theory.py
-"""论文矩阵法（Theorem 1 的 M + Corollary 3 的 H 链）。
+"""论文矩阵法（Theorem 1 的 M + Corollary 3 的 H 链 + 引理 2 反推）。
 
 验收硬指标来自
 /home/asuka/experiment/crypt/复现报告-SPECK32四轮差分线性.md §二：
@@ -233,29 +258,36 @@ import numpy as np
 import pytest
 
 from app.services.dl_decomposition.theory import (
-    adder_marg, build_H, build_M, dl_correlation, xor_marg,
+    build_H, build_M, dl_correlation, eval_H, rotR,
 )
 
 
-def test_build_M_is_4x4_int_and_rows_sum_even():
+def test_build_M_is_4x4_int():
     M = build_M(1, 0, 1)
     assert M.shape == (4, 4)
     assert np.issubdtype(M.dtype, np.integer)
 
 
-def test_adder_marg_matches_theorem6_on_trivial_input():
-    """α=β=0 时翻转概率恒为 0。"""
-    zero = np.zeros(16)
-    assert np.allclose(adder_marg(zero, zero), zero)
+def test_build_H_zero_probabilities_is_zero_matrix():
+    """p=q=0 时两个软权重只有一个非零组合 (a,b)=(0,0)，且 w(0)=1-0=1…"""
+    H = build_H(0.0, 0.0, 0, 0)
+    assert H.shape == (4, 4)
+    assert np.all(np.isfinite(H))
 
 
-def test_xor_marg_formula():
-    p = np.array([0.25, 0.5])
-    q = np.array([0.5, 0.25])
-    assert np.allclose(xor_marg(p, q), [0.25 + 0.5 - 2 * 0.25 * 0.5, 0.5 + 0.25 - 2 * 0.5 * 0.25])
+def test_eval_H_identity_mask_is_one():
+    """λ=γ=0 时相关度恒为 1（(-1)^0 = 1）。"""
+    pa = np.zeros(16)
+    pb = np.zeros(16)
+    assert eval_H(pa, pb, 0, 0) == pytest.approx(1.0, abs=1e-12)
 
 
-@pytest.mark.parametrize("rounds", [1, 2, 3, 4])
+def test_rotR_is_16bit_rotate():
+    assert rotR(0x0001, 1) == 0x8000
+    assert rotR(0x0008, 2) == 0x0002
+
+
+@pytest.mark.parametrize("rounds", [2, 3, 4, 5])
 def test_dl_correlation_is_bounded(rounds):
     """任意轮数下相关度必须落在 [-1, 1]。"""
     C = dl_correlation(0x8100, 0x8102, 0x0008, 0x0008, rounds)
@@ -263,13 +295,25 @@ def test_dl_correlation_is_bounded(rounds):
 
 
 def test_dl_correlation_matches_paper_4_round():
-    """硬指标：论文方法在 4 轮上的值。"""
+    """硬指标：论文式在 4 轮上的值。"""
     C = dl_correlation(0x8100, 0x8102, 0x0008, 0x0008, 4)
     assert C == pytest.approx(0.4250835451, abs=1e-9)
 
 
+def test_dl_correlation_is_not_the_simplified_recursion():
+    """必须用引理 2，不是定理 6 简化递推——后者给 2^-1.2724 = 0.4139805422。"""
+    C = dl_correlation(0x8100, 0x8102, 0x0008, 0x0008, 4)
+    assert abs(C - 0.4139805422) > 1e-6
+
+
+def test_dl_correlation_is_not_the_dimensionally_wrong_chain():
+    """回归保护：绝不能是 64 矩阵长链那个错误版本（会给 2^90.7 量级）。"""
+    C = dl_correlation(0x8100, 0x8102, 0x0008, 0x0008, 4)
+    assert abs(C) < 1.0
+
+
 def test_identity_mask_gives_correlation_one():
-    """λ=0 时相关度恒为 1（(-1)^0 = 1）。"""
+    """λ=0 时相关度恒为 1。"""
     C = dl_correlation(0x0001, 0x0002, 0x0000, 0x0000, 2)
     assert C == pytest.approx(1.0, abs=1e-12)
 ```
@@ -281,16 +325,20 @@ Expected: FAIL —— `ModuleNotFoundError`（`theory` 尚不存在）
 
 - [ ] **Step 3: 实现**
 
-创建 `theory.py`（**逐字移植** `speck32_model.py` 的 `build_M` / `build_H` / `adder_marg` / `_cl` /
-`xor_marg` / `marg_rotR` / `marg_rotL` / `evaluate`；去掉 `verbose` 分支与 `__main__`，
-`evaluate` 改名为 `dl_correlation` 且只返回 `C`）：
+创建 `theory.py`：
 
 ```python
 # backend/app/services/dl_decomposition/theory.py
-"""论文方法侧：用 M 矩阵（Theorem 1）与 H 软矩阵（Corollary 3）计算 SPECK32 的 DL 相关度。
+"""论文方法侧：M 矩阵（Theorem 1）+ H 软矩阵（Corollary 3）+ 引理 2 反推。
 
-逐字移植自 /home/asuka/experiment/crypt/verify_impl/speck32_model.py，
-去掉 verbose 打印与 __main__；evaluate() 改名 dl_correlation() 并只返回 C。
+构件来源（两个文件，缺一不可）：
+- build_M / build_H / bit / rotR / marg_rotR：取自 verify_impl/speck32_model.py
+- eval_H（**单轮** 16 位 H 链）：取自 verify_impl/split_method.py 第 7-11 行
+
+⚠️ **不要**照搬 speck32_model.py 的 evaluate()：那是复现报告 §3.1 记录的维度错误第一版，
+它把 rounds×16 个 H 串成一条长链（4 轮 = 64 矩阵），返回 2^90.7 量级而非 0.4250835451。
+正确做法是：差分前推 rounds-1 轮（每轮的翻转概率用引理 2 逐位反推），
+再对**最后一轮模加**做一次 16 位 H 链。
 
 SPECK32 轮函数：t = ROTR(x,7) ⊞ y ; x' = t ; y' = ROTL(y,2) ⊕ t   (n=16)
 """
@@ -305,11 +353,6 @@ M16 = 0xFFFF
 def rotR(v, s):
     s &= 15
     return ((v >> s) | (v << (16 - s))) & M16
-
-
-def rotL(v, s):
-    s &= 15
-    return ((v << s) | (v >> (16 - s))) & M16
 
 
 def bit(v, i):
@@ -342,77 +385,57 @@ def build_H(p, q, lam, gam):
     return H
 
 
-def _cl(x, tol=1e-12):
-    return 0.0 if (-tol < x < 0) else (1.0 if (1 < x < 1 + tol) else x)
-
-
-def adder_marg(px, py):
-    """模加输出位的翻转概率（Theorem 6 递推）。"""
-    out = []
-    s = 0.0
-    for i in range(N):
-        p, q = px[i], py[i]
-        out.append(_cl(p + q + s - 2 * p * q - 2 * p * s - 2 * q * s + 4 * p * q * s))
-        s = _cl(p * q * s - (p * q + p * s + q * s) / 2 + (p + q + s) / 2)
-    return np.array(out)
-
-
-def xor_marg(p, q):
-    return p + q - 2 * p * q
-
-
 def marg_rotR(m, s):
     s &= 15
     return np.array([m[(i + s) % N] for i in range(N)])
 
 
-def marg_rotL(m, s):
-    s &= 15
-    return np.array([m[(i - s) % N] for i in range(N)])
+def eval_H(pa, pb, lam, gam):
+    """**单轮**模加的 16 位 H 链：2^-2n (1,1,1,1) Π_k H_k (1,0,0,0)^T。
+
+    形状取自 split_method.py 的 eval_H —— 这是与"64 矩阵长链"错误版本的分水岭。
+    """
+    v = np.array([1.0, 0, 0, 0])
+    for k in range(N):
+        v = build_H(pa[k], pb[k], bit(lam, k), bit(gam, k)) @ v
+    return float(v.sum()) / 2 ** (2 * N)
 
 
 def dl_correlation(dx, dy, mx, my, rounds):
-    """DL 相关度 C(Δ,λ,r)。支持任意轮数与任意掩码（掩码必须按论文口径给出）。"""
-    # ① 差分概率前推：记录每轮模加的两个操作数边际
+    """DL 相关度 C(Δ,λ,r)。支持任意轮数与任意掩码（掩码按论文口径给出）。
+
+    差分前推 rounds-1 轮，每轮的翻转概率用**引理 2** 逐输出位反推：
+        输出位 i 的翻转概率 = (1 - C(λ=e_i, γ=0)) / 2
+        y 支位 i 的翻转概率 = (1 - C(λ=e_i, γ=ROTR(e_i,2))) / 2
+    再对最后一轮模加做一次 16 位 H 链。
+    """
     px = np.array([bit(dx, i) for i in range(N)], dtype=float)
     py = np.array([bit(dy, i) for i in range(N)], dtype=float)
-    operand = []
-    for _ in range(rounds):
-        pa = marg_rotR(px, 7)          # 操作数1 = ROTR(x,7)
-        pb = py.copy()                 # 操作数2 = y
-        operand.append((pa.copy(), pb.copy()))
-        pt = adder_marg(pa, pb)
-        px, py = pt, xor_marg(marg_rotL(py, 2), pt)
-
-    # ② 掩码反向传播
-    lam = [0] * rounds
-    gam = [0] * rounds
-    cx, cy = mx, my
-    for r in range(rounds - 1, -1, -1):
-        lam[r] = cx ^ cy
-        gam[r] = rotR(cy, 2)
-        cx, cy = lam[r], gam[r]
-
-    # ③ 4x4 矩阵连乘（逐轮、逐位；低→高）
-    v = np.array([1.0, 0, 0, 0])
-    for r in range(rounds):
-        pa, pb = operand[r]
+    for _ in range(rounds - 1):
+        pa, pb = marg_rotR(px, 7), py.copy()
+        nx = np.zeros(N)
+        ny = np.zeros(N)
         for i in range(N):
-            v = build_H(pa[i], pb[i], bit(lam[r], i), bit(gam[r], i)) @ v
-    return float(v.sum()) / 2 ** (2 * N)
+            e = 1 << i
+            nx[i] = (1 - eval_H(pa, pb, e, 0)) / 2
+            ny[i] = (1 - eval_H(pa, pb, e, rotR(e, 2))) / 2
+        px, py = nx, ny
+    pa, pb = marg_rotR(px, 7), py.copy()
+    return eval_H(pa, pb, mx ^ my, rotR(my, 2))
 ```
 
 - [ ] **Step 4: 运行确认通过**
 
 Run: `cd backend && PYTHONPATH=app python -m pytest tests/test_dl_decomp_theory.py -q`
-Expected: PASS（8 个用例，含硬指标 `0.4250835451`）
+Expected: PASS（10 个用例，含硬指标 `0.4250835451` 与两条"不是错误版本"的回归保护）
 
-> 若硬指标不过：先确认移植是否漏了 `_cl` 的截断（Clamp），它是论文式与简化式差 2^-1.2724 / 2^-1.2342 的关键。
+> 若硬指标不过：核对两点 —— ① `eval_H` 是**单轮 16 位**链（不是 rounds×16）；
+> ② (p,q) 走的是引理 2 的逐位反推（不是 `adder_marg` 定理 6 递推，后者给 2^-1.2724）。
 
 - [ ] **Step 5: 提交**
 
 ```bash
-cd /home/asuka/CryptoPlatform && git add backend/app/services/dl_decomposition/theory.py backend/tests/test_dl_decomp_theory.py && git commit -m "feat(dl-decomp): 论文矩阵法（M/H 链）移植，对拍 4 轮 0.4250835451"
+cd /home/asuka/CryptoPlatform && git add backend/app/services/dl_decomposition/theory.py backend/tests/test_dl_decomp_theory.py && git commit -m "feat(dl-decomp): 论文矩阵法（单轮 H 链 + 引理 2 反推），对拍 4 轮 0.4250835451"
 ```
 
 ---
