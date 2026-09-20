@@ -23,8 +23,16 @@
     </el-row>
 
     <el-card shadow="never" class="chart-card">
-      <template #header><span>权重分布</span></template>
+      <template #header>
+        <span>权重分布</span>
+        <span class="sample-note">（基于已返回的 {{ trails.length }} 条）</span>
+      </template>
       <div ref="chartContainer" class="chart-container" style="height: 260px"></div>
+      <!-- 截断时分布只是样本：不标注会让人误以为"高权重档更少" -->
+      <div v-if="truncated" class="sample-warning">
+        已达返回上限，以上分布仅为<strong>已返回路径的样本</strong>，不代表阈值内的真实分布。
+        提高「返回上限」后可看到更完整的分布。
+      </div>
     </el-card>
 
     <div class="engine-info">
@@ -47,8 +55,10 @@ const props = withDefaults(
     mode?: 'diff' | 'linear'
     executionTime?: number
     engine?: string
+    /** 后端标记：枚举因撞上返回上限而提前停止 → 分布只是样本 */
+    truncated?: boolean
   }>(),
-  { mode: 'diff', executionTime: undefined, engine: 'stp' },
+  { mode: 'diff', executionTime: undefined, engine: 'stp', truncated: false },
 )
 
 const optimalWeight = computed(() =>
@@ -121,6 +131,24 @@ watch(weightDistribution, () => initChart(), { deep: true })
 
   .chart-card {
     margin-bottom: 12px;
+  }
+
+  .sample-note {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--el-text-color-secondary);
+    margin-left: 6px;
+  }
+
+  .sample-warning {
+    margin-top: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--el-color-warning-dark-2);
+    background: var(--el-color-warning-light-9);
+    border: 1px solid var(--el-color-warning-light-5);
+    border-radius: 4px;
   }
 
   .engine-info {

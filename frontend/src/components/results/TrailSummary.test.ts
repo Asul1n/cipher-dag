@@ -58,4 +58,21 @@ describe('TrailSummary', () => {
     mountSummary()
     expect(setOption).toHaveBeenCalled()
   })
+
+  it('标题标注样本量（基于已返回的 N 条）', () => {
+    expect(mountSummary().text()).toContain('基于已返回的 3 条')
+  })
+
+  it('截断时给出"仅为样本"的提醒；未截断时没有', () => {
+    expect(mountSummary().find('.sample-warning').exists()).toBe(false)
+    const truncated = mount(TrailSummary, {
+      props: {
+        trails: buildTrails([sol(5, 'a'), sol(6, 'b'), sol(9, 'c')]),
+        truncated: true,
+      },
+      global: { plugins: [ElementPlus] },
+    })
+    expect(truncated.find('.sample-warning').exists()).toBe(true)
+    expect(truncated.text()).toContain('已返回路径的样本')
+  })
 })

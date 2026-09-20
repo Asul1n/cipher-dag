@@ -133,6 +133,7 @@
             mode="linear"
             :execution-time="data.execution_time"
             :engine="data.data?.engine"
+            :truncated="data.data?.truncated"
           />
           <el-alert
             v-if="data.data?.truncated"
