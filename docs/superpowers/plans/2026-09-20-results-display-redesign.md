@@ -16,6 +16,12 @@
 
 **现有前端测试约定**：`*.test.ts` 与源码同目录；`vitest.config.ts` 提供 `@` → `src` 别名、`environment: 'happy-dom'`、`globals: true`。组件测试用 `mount(Comp, { props, global: { plugins: [createPinia()] } })`（见 `src/components/path/PathMarkToolbar.test.ts`）。运行：`cd frontend && npm run test:run`。
 
+**⚠️ `npm run type-check` 在仓库基线上本来就是红的**（约 90 个历史 TS 错误，涉及 `diffResults.ts`、`pathMapping.test.ts`、`libraryGraphConverter.ts` 等，多为严格模式下的索引可能为 undefined）。因此本计划的验收标准是**错误数不增加**，而不是"无错误"。判定方法：
+
+```bash
+cd frontend && npx vue-tsc --noEmit 2>&1 | grep -c "error TS"   # 与改动前对比
+```
+
 **解析正则**（`src/utils/diffResults.ts:14`）：`/^(input|output)(\d+)_r(\d+)$/`。
 
 **状态序列拼接**：`branchValues[b] = [input{b}_r1, output{b}_r1, output{b}_r2, …, output{b}_rN]`。
@@ -341,6 +347,12 @@ describe('TrailBlocks', () => {
     const firstCol = mountBlocks().findAll('.state-col')[0]
     expect(firstCol.find('.col-weight').exists()).toBe(false)
   })
+
+  it('columnFilter 只渲染指定的状态列', () => {
+    const w = mountBlocks({ columnFilter: [0, 4] })
+    expect(w.findAll('.state-col')).toHaveLength(2)
+    expect(w.findAll('.col-label').map(n => n.text())).toEqual(['初始', 'R4'])
+  })
 })
 ```
 
@@ -388,8 +400,10 @@ const props = withDefaults(
     trail: Trail
     highlight?: Array<[number, number]>
     mode?: 'diff' | 'linear'
+    /** B 形态只渲染这些「全量列下标」；undefined = 全部渲染 */
+    columnFilter?: number[]
   }>(),
-  { highlight: () => [], mode: 'diff' },
+  { highlight: () => [], mode: 'diff', columnFilter: undefined },
 )
 
 interface StateCol {
@@ -489,13 +503,17 @@ function isZero(v: string): boolean {
 - [ ] **Step 4: 运行测试确认通过**
 
 Run: `cd frontend && npx vitest run src/components/results/TrailBlocks.test.ts`
-Expected: PASS（6 个用例）
+Expected: PASS（7 个用例）
 
 - [ ] **Step 5: 提交**
 
 ```bash
 cd /home/asuka/CryptoPlatform && git add frontend/src/components/results/ && git commit -m "feat(results): TrailBlocks 状态块链组件（含全 0 灰化与差异高亮）"
 ```
+
+> **实现记录**：Task 2 落地时 `columnFilter` 的**过滤逻辑**已写入 `columns`，但 prop 声明最初被排到
+> Task 5，导致中间态 `props.columnFilter` 未声明（TS 报错）。已提前到本任务声明并补上上面的测试
+> （commit `238a0bf`）。**Task 5 的 Step 1–2 因此作废，跳过。**
 
 ---
 
@@ -1031,7 +1049,7 @@ cd /home/asuka/CryptoPlatform && git add frontend/src/components/results/ && git
 - Create: `frontend/src/components/results/TrailCompare.vue`
 - Test: `frontend/src/components/results/TrailCompare.test.ts`
 
-- [ ] **Step 1: 给 `TrailBlocks` 加 `columnFilter`（先写测试）**
+- [x] ~~**Step 1: 给 `TrailBlocks` 加 `columnFilter`（先写测试）**~~ —— **已并入 Task 2 完成，跳过**
 
 在 `TrailBlocks.test.ts` 追加：
 
@@ -1046,7 +1064,7 @@ cd /home/asuka/CryptoPlatform && git add frontend/src/components/results/ && git
 Run: `cd frontend && npx vitest run src/components/results/TrailBlocks.test.ts`
 Expected: FAIL —— 列数仍为 5
 
-- [ ] **Step 2: 实现 `columnFilter`**
+- [x] ~~**Step 2: 实现 `columnFilter`**~~ —— **已并入 Task 2 完成，跳过**
 
 在 `TrailBlocks.vue` 的 props 里加 `columnFilter?: number[]`（默认 `undefined` = 全渲染），
 并在 `columns` computed 里按 `srcIndex` 过滤：
@@ -1372,8 +1390,8 @@ cd /home/asuka/CryptoPlatform && git rm frontend/src/components/differential/Sta
 
 - [ ] **Step 5: 类型检查 + 跑前端测试**
 
-Run: `cd frontend && npm run type-check && npm run test:run`
-Expected: type-check 无错误；测试全绿
+Run: `cd frontend && npx vue-tsc --noEmit 2>&1 | grep -c "error TS" && npm run test:run`
+Expected: TS 错误数**不高于**改动前（基线已红，见"关键事实"）；测试全绿
 
 - [ ] **Step 6: 提交**
 
@@ -1474,8 +1492,8 @@ Expected: 无输出（相关代码已删除）
 
 - [ ] **Step 5: 类型检查 + 测试**
 
-Run: `cd frontend && npm run type-check && npm run test:run`
-Expected: 全绿
+Run: `cd frontend && npx vue-tsc --noEmit 2>&1 | grep -c "error TS" && npm run test:run`
+Expected: TS 错误数**不高于**改动前；测试全绿
 
 - [ ] **Step 6: 提交**
 
