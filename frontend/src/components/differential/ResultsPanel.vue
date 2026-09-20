@@ -93,37 +93,46 @@
         </div>
       </section>
 
-      <!-- 差分路径表格 -->
+      <!-- 路径列表：分支数 ≤ 8 用状态块，超过回退表格 -->
       <section class="paths-table">
-        <ResultsTable
-          v-if="data.data?.solutions"
-          :solutions="data.data.solutions"
-          :compact="compact"
-        />
+        <template v-if="data.data?.solutions">
+          <TrailSummary
+            v-if="branchCount <= 8"
+            :trails="trails"
+            mode="diff"
+            :execution-time="data.execution_time"
+            :engine="data.data?.engine"
+          />
+          <TrailList
+            v-if="branchCount <= 8"
+            :solutions="data.data.solutions"
+            mode="diff"
+            @compare="onCompare"
+          />
+          <ResultsTable v-else :solutions="data.data.solutions" :compact="compact" />
+        </template>
         <el-empty v-else description="未找到差分路径" :image-size="60" />
       </section>
 
-      <!-- 统计信息 -->
-      <section v-if="!compact" class="statistics">
-        <StatisticsChart
-          v-if="data.data?.solutions"
-          :solutions="data.data.solutions"
-          :execution-time="data.execution_time"
-          :engine="data.data?.engine"
-        />
-      </section>
+      <!-- 对比对话框 -->
+      <el-dialog v-model="showCompare" title="路径对比" width="80%" append-to-body>
+        <TrailCompare :trails="compareTrails" mode="diff" />
+      </el-dialog>
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import type { AnalysisResult } from '@/stores/useResultsStore'
 import { usePathVizStore } from '@/stores/usePathVizStore'
 import RoundFunctionBadge from '@/components/roundfunc/RoundFunctionBadge.vue'
 import ResultsTable from './ResultsTable.vue'
-import StatisticsChart from './StatisticsChart.vue'
+import TrailList from '@/components/results/TrailList.vue'
+import TrailSummary from '@/components/results/TrailSummary.vue'
+import TrailCompare from '@/components/results/TrailCompare.vue'
+import { buildTrails, type Trail } from '@/utils/trailModel'
 
 interface Props {
   data: AnalysisResult | null
@@ -141,6 +150,18 @@ const router = useRouter()
 const algorithmName = computed(() => {
   return props.data?.data?.algorithm || 'Unknown'
 })
+
+const trails = computed(() => buildTrails(props.data?.data?.solutions ?? []))
+/** 分支数从 solution 自身推断，不依赖 store */
+const branchCount = computed(() => trails.value[0]?.branchValues.length ?? 0)
+
+const showCompare = ref(false)
+const compareTrails = ref<Trail[]>([])
+
+function onCompare(selected: Trail[]) {
+  compareTrails.value = selected
+  showCompare.value = true
+}
 
 const hasVisualizableTrails = computed(() =>
   Boolean(
