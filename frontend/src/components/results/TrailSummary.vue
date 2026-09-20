@@ -1,0 +1,131 @@
+<!-- frontend/src/components/results/TrailSummary.vue -->
+<template>
+  <div class="trail-summary">
+    <el-row :gutter="16" class="stats-cards">
+      <el-col :span="8">
+        <el-card shadow="hover" class="stat-card">
+          <div class="stat-value">{{ trails.length }}</div>
+          <div class="stat-label">路径总数</div>
+        </el-card>
+      </el-col>
+      <el-col :span="8">
+        <el-card shadow="hover" class="stat-card">
+          <div class="stat-value">{{ optimalWeight }}</div>
+          <div class="stat-label">最优权重</div>
+        </el-card>
+      </el-col>
+      <el-col :span="8">
+        <el-card shadow="hover" class="stat-card">
+          <div class="stat-value">{{ thirdValue }}</div>
+          <div class="stat-label">{{ thirdLabel }}</div>
+        </el-card>
+      </el-col>
+    </el-row>
+
+    <el-card shadow="never" class="chart-card">
+      <template #header><span>权重分布</span></template>
+      <div ref="chartContainer" class="chart-container" style="height: 260px"></div>
+    </el-card>
+
+    <div class="engine-info">
+      <el-tag type="info" size="small">引擎: {{ engine || 'stp' }}</el-tag>
+      <el-tag type="info" size="small">
+        执行时间: {{ executionTime != null ? executionTime.toFixed(2) : '-' }}s
+      </el-tag>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import * as echarts from 'echarts'
+import type { Trail } from '@/utils/trailModel'
+
+const props = withDefaults(
+  defineProps<{
+    trails: Trail[]
+    mode?: 'diff' | 'linear'
+    executionTime?: number
+    engine?: string
+  }>(),
+  { mode: 'diff', executionTime: undefined, engine: 'stp' },
+)
+
+const optimalWeight = computed(() =>
+  props.trails.length ? Math.min(...props.trails.map(t => t.weight)) : 0,
+)
+
+/** 差分看概率 2^-w；线性看相关 2^-w（同一数值，语义不同） */
+const thirdLabel = computed(() => (props.mode === 'linear' ? '总相关' : '最大概率'))
+const thirdValue = computed(() =>
+  props.trails.length ? `2^-${optimalWeight.value}` : '-',
+)
+
+const chartContainer = ref<HTMLElement>()
+let chart: echarts.ECharts | null = null
+
+const weightDistribution = computed(() => {
+  const dist: Record<number, number> = {}
+  for (const t of props.trails) dist[t.weight] = (dist[t.weight] || 0) + 1
+  const weights = Object.keys(dist).map(Number).sort((a, b) => a - b)
+  return { weights, counts: weights.map(w => dist[w]) }
+})
+
+function initChart() {
+  if (!chartContainer.value) return
+  chart?.dispose()
+  chart = echarts.init(chartContainer.value)
+  chart.setOption({
+    tooltip: { trigger: 'axis', formatter: '权重: {b}<br/>数量: {c}' },
+    xAxis: { type: 'category', name: '权重', data: weightDistribution.value.weights.map(String) },
+    yAxis: { type: 'value', name: '路径数量' },
+    series: [{ type: 'bar', data: weightDistribution.value.counts, itemStyle: { color: '#409EFF' } }],
+  })
+}
+
+const handleResize = () => chart?.resize()
+
+onMounted(() => {
+  initChart()
+  window.addEventListener('resize', handleResize)
+})
+onBeforeUnmount(() => {
+  chart?.dispose()
+  chart = null
+  window.removeEventListener('resize', handleResize)
+})
+watch(weightDistribution, () => initChart(), { deep: true })
+</script>
+
+<style scoped lang="scss">
+.trail-summary {
+  .stats-cards {
+    margin-bottom: 12px;
+  }
+
+  .stat-card {
+    text-align: center;
+
+    .stat-value {
+      font-size: 22px;
+      font-weight: 600;
+      color: var(--el-text-color-primary);
+    }
+
+    .stat-label {
+      font-size: 12px;
+      color: var(--el-text-color-secondary);
+      margin-top: 4px;
+    }
+  }
+
+  .chart-card {
+    margin-bottom: 12px;
+  }
+
+  .engine-info {
+    display: flex;
+    gap: 8px;
+  }
+}
+</style>
