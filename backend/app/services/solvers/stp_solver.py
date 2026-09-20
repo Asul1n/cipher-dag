@@ -316,13 +316,19 @@ class STPSolver:
         - 动态权重：weight_x = BVPLUS(16, <位项...>) → 每个位项最大为 1，上界 = 位项数。
           只统计含 ':' 的切片项（如 carry_a[1:1]），排除 total_weight = BVPLUS(16, weight_a, ..)
           这类变量聚合行，避免重复计数。
+
+        权重变量名两套：线性路径用 `weight_*`，差分路径用 `w_val_*`
+        （见 stp_diff/nonlinear.py:138-139）。两者都要识别，否则差分恒得 0。
         """
         total = 0
-        const_re = re.compile(r'ASSERT\(\s*weight_\w+\s*=\s*(0(?:x|hex|bin)?[0-9A-Fa-f]+)\s*\);')
+        weight_var = r'(?:weight_|w_val_)\w+'
+        const_re = re.compile(
+            rf'ASSERT\(\s*{weight_var}\s*=\s*(0(?:x|hex|bin)?[0-9A-Fa-f]+)\s*\);')
         for m in const_re.finditer(cvc):
             total += parse_weight_value(m.group(1))
 
-        bvplus_re = re.compile(r'ASSERT\(\s*weight_\w+\s*=\s*BVPLUS\(\s*16\s*,\s*([^)]+)\)\s*\);')
+        bvplus_re = re.compile(
+            rf'ASSERT\(\s*{weight_var}\s*=\s*BVPLUS\(\s*16\s*,\s*([^)]+)\)\s*\);')
         for m in bvplus_re.finditer(cvc):
             terms = [t.strip() for t in m.group(1).split(',')]
             total += sum(1 for t in terms if ':' in t)
@@ -495,10 +501,10 @@ class STPSolver:
                         # 线性分析：权重表示相关优势
                         logger.info(f"总权重: {total_weight} (相关优势 2^{weight_int})")
                     else:
-                        # 差分分析：权重表示概率
-                        probability_bits = 64 - weight_int  # 假设 64 位分组密码
+                        # 差分分析：总权重 w 即概率指数，Pr = 2^-w
+                        # （此前误用 64 - w，把权重 5 打印成 2^-59）
                         logger.info(f"总权重: {total_weight} ({weight_int} 比特)")
-                        logger.info(f"差分概率: 2^{-probability_bits}")
+                        logger.info(f"差分概率: 2^-{weight_int}")
                 except (ValueError, AttributeError) as e:
                     logger.warning(f"无法解析权重值 '{total_weight}': {e}")
             else:
