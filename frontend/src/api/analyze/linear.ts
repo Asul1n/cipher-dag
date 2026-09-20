@@ -47,13 +47,14 @@ export const useLinearAnalysisService = () => {
             const constraints = constraintStore.exportConstraints()
 
             // 3. 注入分析模式参数、求解器配置和约束数据
-            // maxWeight（权重阈值）在 autoParams 里，需随 solverConfig 一起发送
+            // maxWeight（权重阈值）与 limit（返回上限）在 autoParams 里，需随 solverConfig 一起发送
             const payload = {
                 ...graphData,
                 mode: mode,
                 solverConfig: {
                     ...analysisStore.solverConfig,
                     maxWeight: analysisStore.autoParams.maxWeight,
+                    limit: analysisStore.autoParams.limit,
                     strategy: analysisStore.autoParams.strategy,
                 },
                 constraints

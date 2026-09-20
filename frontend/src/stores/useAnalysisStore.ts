@@ -4,6 +4,7 @@ export const useAnalysisStore = defineStore('analysisStore', {
     state: () => ({
         autoParams: {
             maxWeight: 128,
+            limit: 10,            // 返回上限：仅「所有路径」(all_sat) 模式生效
             strategy: 'linear',   // 权重搜索策略：'linear' 线性扫描 | 'binary' 二分搜索
             searchMode: 'best',
             analysisType: 'diff'

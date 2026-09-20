@@ -35,6 +35,10 @@ export interface AnalysisResult {
     correlation_power2?: string
     is_impossible?: boolean
     trail_count?: number
+    // 「所有路径」(all_sat) 模式的返回/截断信息
+    returned?: number
+    truncated?: boolean
+    search_mode?: string
   }
 }
 

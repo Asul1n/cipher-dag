@@ -23,6 +23,21 @@ frontend/src/views/analysis-modes/AutoModePanel.vue
               />
             </ParamCard>
 
+            <ParamCard
+              v-if="store.autoParams.searchMode === 'all'"
+              label="返回上限"
+              unit="条"
+              hint="最多返回的路径条数，达到上限后可能仍有更多路径"
+            >
+              <el-input-number
+                v-model="store.autoParams.limit"
+                :min="1"
+                :max="1000"
+                :step="10"
+                class="full-width"
+              />
+            </ParamCard>
+
             <div class="strategy-option">
               <label class="strategy-label">返回模式</label>
               <OptionCards
@@ -178,11 +193,15 @@ const analysisTypeDescription = computed(() =>
 
 const formatGap = (val: number) => `${(val * 100).toFixed(0)}%`
 
+// 返回上限仅对「所有路径」有意义，其他模式不展示，避免摘要里出现无效配置
 const summaryItems = computed(() => [
   { label: '分析类型', value: store.autoParams.analysisType === 'diff' ? '差分分析' : '线性分析' },
   { label: '返回模式', value: store.autoParams.searchMode === 'best' ? '最佳路径' : '所有路径' },
   { label: '求解引擎', value: store.solverConfig.engine.toUpperCase() },
-  { label: '权重阈值', value: store.autoParams.maxWeight }
+  { label: '权重阈值', value: store.autoParams.maxWeight },
+  ...(store.autoParams.searchMode === 'all'
+    ? [{ label: '返回上限', value: store.autoParams.limit }]
+    : [])
 ])
 
 function onConstraintConfig() {

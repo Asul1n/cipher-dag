@@ -134,6 +134,16 @@
             :execution-time="data.execution_time"
             :engine="data.data?.engine"
           />
+          <el-alert
+            v-if="data.data?.truncated"
+            class="truncated-alert"
+            title="已达返回上限"
+            type="warning"
+            :closable="false"
+            show-icon
+          >
+            已返回 {{ data.data?.returned }} 条路径，可能还有更多。回到「自动分析」提高「返回上限」后重新搜索即可枚举更多。
+          </el-alert>
           <TrailList
             v-if="branchCount <= 8"
             :solutions="solutions"
@@ -474,6 +484,10 @@ const statusText = computed(() => {
 
   .solutions-section {
     margin-top: 20px;
+
+    .truncated-alert {
+      margin-bottom: 12px;
+    }
 
     .hex-value {
       font-family: 'Courier New', monospace;
