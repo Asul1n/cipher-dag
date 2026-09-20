@@ -60,7 +60,7 @@
         引擎: {{ engine }}
       </el-tag>
       <el-tag type="info" size="small">
-        执行时间: {{ executionTime.toFixed(2) }}s
+        执行时间: {{ executionTime != null ? executionTime.toFixed(2) : '-' }}s
       </el-tag>
     </div>
   </div>

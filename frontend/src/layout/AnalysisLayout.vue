@@ -23,7 +23,7 @@
 
       <main class="mode-body">
         <router-view v-slot="{ Component }">
-          <transition name="page-fade" mode="out-in">
+          <transition name="page-fade">
             <keep-alive>
               <component :is="Component" />
             </keep-alive>

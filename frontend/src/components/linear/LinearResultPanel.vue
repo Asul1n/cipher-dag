@@ -34,7 +34,7 @@
           <el-col :span="compact ? 12 : 6">
             <div class="info-item">
               <span class="label">耗时:</span>
-              <span class="value">{{ data.execution_time.toFixed(2) }}s</span>
+              <span class="value">{{ data.execution_time != null ? data.execution_time.toFixed(2) : '-' }}s</span>
             </div>
           </el-col>
           <el-col :span="compact ? 12 : 6">

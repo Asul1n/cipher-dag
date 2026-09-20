@@ -86,7 +86,7 @@
 
       <el-table-column prop="execution_time" label="耗时" width="100">
         <template #default="{ row }">
-          {{ row.execution_time.toFixed(2) }}s
+          {{ row.execution_time != null ? row.execution_time.toFixed(2) : '-' }}s
         </template>
       </el-table-column>
 
@@ -172,7 +172,8 @@ const filteredResults = computed(() => {
 
 // Methods
 const formatDate = (date: Date | string) => {
-  return new Date(date).toLocaleString('zh-CN')
+  const d = new Date(date)
+  return isNaN(d.getTime()) ? '-' : d.toLocaleString('zh-CN')
 }
 
 const getStatusType = (status: string) => {

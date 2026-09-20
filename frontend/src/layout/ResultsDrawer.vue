@@ -45,16 +45,22 @@
 
 <script setup lang="ts">
 import { ref, watch, computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { FolderOpened } from '@element-plus/icons-vue'
 import { useResultsStore } from '@/stores/useResultsStore'
 import ResultsPanel from '@/components/differential/ResultsPanel.vue'
 import LinearResultPanel from '@/components/linear/LinearResultPanel.vue'
 
 const router = useRouter()
+const route = useRoute()
 const resultsStore = useResultsStore()
 
 const visible = ref(false)
+
+// 路由变化时关闭结果抽屉，避免抽屉的全屏遮罩盖住其他页面（表现为“切到结果页就卡住”）
+watch(() => route.fullPath, () => {
+  visible.value = false
+})
 
 // Dynamic drawer title based on analysis domain
 const drawerTitle = computed(() => {

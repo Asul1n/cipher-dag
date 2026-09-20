@@ -56,7 +56,7 @@
 
     <main class="main-content">
       <router-view v-slot="{ Component }">
-        <transition name="page-fade" mode="out-in">
+        <transition name="page-fade">
           <keep-alive :include="['FlowCanvas']">
             <component :is="Component" />
           </keep-alive>

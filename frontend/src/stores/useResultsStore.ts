@@ -125,7 +125,7 @@ export const useResultsStore = defineStore('results', () => {
       rounds,
       status: result.data?.solve_status || 'unknown',
       paths_count: result.data?.solutions?.length || 0,
-      execution_time: result.execution_time,
+      execution_time: result.execution_time ?? 0,  // 防止后端缺失时写入 undefined 导致渲染崩溃
       data: currentResult.value
     }
 
