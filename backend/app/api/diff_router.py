@@ -174,7 +174,11 @@ async def analyze_differential(payload: dict = Body(...)):
                     "cvc_code": cvc_code,
                     "file_path": base_result.get("file_path"),
                     "weight_count": len(base_result.get("weights", [])),
-                    "engine": "stp"
+                    "engine": "stp",
+                    # "所有路径"是否因撞上 limit 而提前停止（前端据此提示调大上限）
+                    "returned": len(solutions or []),
+                    "truncated": bool(getattr(solver, "last_all_sat_truncated", False)),
+                    "search_mode": mapped_mode,
                 }
             )
 

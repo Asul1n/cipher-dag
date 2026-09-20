@@ -65,8 +65,12 @@ def test_all_sat_no_duplicate_solutions():
 
 
 def test_all_sat_enumerates_internal_variants_of_same_input_diff():
-    """"所有路径"要包含同一输入差分的不同内部变体（旧实现每个输入差分只给一条）。"""
-    out = _enum(limit=100, max_weight=8)
+    """"所有路径"仍能拿到同一输入差分的不同内部变体——但需要 limit 超过"不同输入差分个数"。
+
+    2026-09-20 起枚举改为两趟：第一趟每个输入差分只给一条代表（保证默认结果有多样性），
+    第二趟才补齐内部变体。阈值 ≤8 时共有 134 个不同输入差分，故 limit 需 > 134。
+    """
+    out = _enum(limit=500, max_weight=8)
     by_input = {}
     for s in out:
         by_input.setdefault((s.get('input1_r1'), s.get('input2_r1')), []).append(s)

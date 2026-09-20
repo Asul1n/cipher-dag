@@ -37,6 +37,9 @@ class STPSolver:
         self.save_results = save_results
         self._deadline: Optional[float] = None
 
+        # "所有路径"模式是否因撞上 limit 而提前停止（供前端提示用户调大上限）
+        self.last_all_sat_truncated: bool = False
+
         # 结果保存目录
         self.results_dir = Path(__file__).parent.parent.parent / "generated_cvc"
         self.results_dir.mkdir(exist_ok=True, parents=True)
@@ -164,55 +167,104 @@ class STPSolver:
 
     def _run_all_sat(self, cvc: str, limit: int, max_w: int = 0) -> List[Dict[str, str]]:
         """
-        按权重升序枚举所有特征（"所有路径"模式）。
+        按权重升序枚举特征（"所有路径"模式），**两趟**：
 
-        逐权重 w = 0..max_w：注入 `total_weight = w`，对该权重下的所有完整特征做
-        **全变量阻断**枚举，直到该权重 UNSAT。这样：
+        - **第一趟（多样性优先）**：逐权重注入 `total_weight = w`，但**只阻断输入差分**
+          （`input{b}_r1`），阻断集跨权重档累积 → 每个输入差分只出一条代表。
+        - **第二趟（补齐内部变体）**：仅当第一趟没填满 limit 时执行，改用**全变量阻断**
+          枚举剩余特征，跳过第一趟已返回的赋值。
 
-        - 结果是真正的"所有路径"——同一输入差分的不同内部变体算作独立特征
-          （旧实现只阻断输入差分，每个输入差分仅返回任意一条）；
-        - **按权重升序**，故最优解一定在最前面，前端"最大概率"与权重直方图才准确。
-          实测不排序时阈值<=10 枚举 500 条会漏掉权重 5 的那条（最小只surface到 7）；
-        - 超时时已收集的部分结果即 best-so-far。
+        于是默认（小 limit）拿到的是"输入差分互不相同"的一批；提高 limit 后可拿到
+        全部特征。全程按权重升序，故最优解一定在最前；超时时已收集的即 best-so-far。
 
-        无 `total_weight` 声明的模型（如纯 S-box 密码）无法按权重排序，退化为
-        单趟全变量阻断枚举。
+        `last_all_sat_truncated` 标记是否因撞 limit 而提前停止（前端据此提示调大上限）。
+        无 `total_weight` 声明的模型无法按权重分层，退化为单趟（只跑第一趟）。
         """
         declared = "total_weight : BITVECTOR" in cvc
         if declared and max_w <= 0:
             computed = self._compute_max_weight(cvc)
             max_w = computed if computed > 0 else 128
 
+        self.last_all_sat_truncated = False
         results: List[Dict[str, str]] = []
-        levels = range(0, max_w + 1) if declared else [None]
+        levels = list(range(0, max_w + 1)) if declared else [None]
+        input_vars = self._extract_round1_input_vars(cvc)
 
+        def base_cvc(w: Optional[int]) -> str:
+            if w is None:
+                return cvc
+            return self._insert_before_query(cvc, f"ASSERT(total_weight = 0hex{w:04x});")
+
+        # ---- 第一趟：多样性优先（只阻断输入差分，阻断集跨档累积）----
+        diff_block = ""  # 累积的阻断语句文本，一次插入，避免 O(n²) 字符串拷贝
         for w in levels:
             if len(results) >= limit:
                 break
-
-            current = cvc
-            if w is not None:
-                current = self._insert_before_query(
-                    cvc, f"ASSERT(total_weight = 0hex{w:04x});")
-
             while len(results) < limit:
-                try:
-                    status, model = self._call_stp(current)
-                except STPTimeoutError as e:
-                    # 升序枚举 → 已收集的就是当前最优的那批
-                    e.partial_results = results
-                    logger.warning(
-                        f"All-SAT(升序) 权重 w={w} 超时，已收集 {len(results)} 条路径")
-                    raise
-
+                current = base_cvc(w)
+                if diff_block:
+                    current = self._insert_before_query(current, diff_block)
+                status, model = self._all_sat_call(current, w, results)
                 if status != "SAT":
                     break
-
                 results.append(model)
+                if input_vars:
+                    diff_block += self._build_diff_blocking(model, input_vars) + "\n"
+            if not input_vars:
+                break  # 无输入变量可去重，第一趟即全部
+
+        if len(results) >= limit:
+            self.last_all_sat_truncated = True
+            logger.info(f"All-SAT 第一趟即达上限 {limit}，标记 truncated")
+            return results
+
+        # ---- 第二趟：全变量阻断，补齐同一输入差分的内部变体 ----
+        seen = {self._assignment_key(m) for m in results}
+        for w in levels:
+            if len(results) >= limit:
+                break
+            current = base_cvc(w)
+            while len(results) < limit:
+                status, model = self._all_sat_call(current, w, results)
+                if status != "SAT":
+                    break
+                key = self._assignment_key(model)
+                if key not in seen:
+                    seen.add(key)
+                    results.append(model)
                 current = self._insert_before_query(
                     current, self._build_full_blocking(model))
 
+        self.last_all_sat_truncated = len(results) >= limit
         return results
+
+    def _all_sat_call(self, cvc: str, w: Optional[int], results: List[Dict[str, str]]):
+        """包一层超时语义：把已收集结果挂到异常上再抛，供上层返回 best-so-far。"""
+        try:
+            return self._call_stp(cvc)
+        except STPTimeoutError as e:
+            e.partial_results = results
+            logger.warning(
+                f"All-SAT(升序) 权重 w={w} 超时，已收集 {len(results)} 条路径")
+            raise
+
+    @staticmethod
+    def _extract_round1_input_vars(cvc: str) -> List[str]:
+        """第一轮输入变量（input{b}_r1）—— 即"输入差分"本身，用于去重阻断。"""
+        return sorted(set(re.findall(r"\b(input\d+_r1)\b", cvc)))
+
+    @staticmethod
+    def _build_diff_blocking(model: Dict[str, str], input_vars: List[str]) -> str:
+        """阻断某个输入差分组合（不阻断内部变量，故同差分的其它变体仍可枚举到）。"""
+        terms = [f"({v} = {model[v]})" for v in input_vars if v in model]
+        if not terms:
+            return ""
+        return f"ASSERT(NOT({' AND '.join(terms)}));"
+
+    @staticmethod
+    def _assignment_key(model: Dict[str, str]) -> tuple:
+        """完整赋值的可哈希键，用于第二趟跳过第一趟已返回的那条。"""
+        return tuple(sorted(model.items()))
 
     def _run_optimal_search(self, cvc: str, max_w: int, step: int) -> List[Dict[str, str]]:
         """
