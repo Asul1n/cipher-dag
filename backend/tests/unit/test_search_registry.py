@@ -6,7 +6,7 @@ def _solver_stub():
     class S:
         def _call_stp(self, cvc):
             return "SAT", {"input1_r1": "0hex0001"}
-        def _run_all_sat(self, cvc, limit):
+        def _run_all_sat(self, cvc, limit, max_w=0):
             return [{"n": 1}]
         def _compute_max_weight(self, cvc):
             return 100

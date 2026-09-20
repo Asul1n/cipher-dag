@@ -162,44 +162,55 @@ class STPSolver:
     #  策略层
     # ------------------------------------------------------------------ #
 
-    def _run_all_sat(self, cvc: str, limit: int) -> List[Dict[str, str]]:
+    def _run_all_sat(self, cvc: str, limit: int, max_w: int = 0) -> List[Dict[str, str]]:
         """
-        枚举多条差分路径。
-        
-        🔴 关键修复：只阻断输入变量（input.*_r1），而非所有含 _r 的变量。
-        密码分析中，我们只关心不同的输入差分，中间变量赋值随输入确定。
+        按权重升序枚举所有特征（"所有路径"模式）。
+
+        逐权重 w = 0..max_w：注入 `total_weight = w`，对该权重下的所有完整特征做
+        **全变量阻断**枚举，直到该权重 UNSAT。这样：
+
+        - 结果是真正的"所有路径"——同一输入差分的不同内部变体算作独立特征
+          （旧实现只阻断输入差分，每个输入差分仅返回任意一条）；
+        - **按权重升序**，故最优解一定在最前面，前端"最大概率"与权重直方图才准确。
+          实测不排序时阈值<=10 枚举 500 条会漏掉权重 5 的那条（最小只surface到 7）；
+        - 超时时已收集的部分结果即 best-so-far。
+
+        无 `total_weight` 声明的模型（如纯 S-box 密码）无法按权重排序，退化为
+        单趟全变量阻断枚举。
         """
-        results = []
-        current_cvc = cvc
-        
-        # 预提取输入变量名（用于阻断），避免每次正则
-        input_vars = self._extract_input_vars(cvc)
+        declared = "total_weight : BITVECTOR" in cvc
+        if declared and max_w <= 0:
+            computed = self._compute_max_weight(cvc)
+            max_w = computed if computed > 0 else 128
 
-        for i in range(limit):
-            try:
-                status, model = self._call_stp(current_cvc)
-            except STPTimeoutError as e:
-                # 保留已收集的部分路径，抛给上层返回明确的超时状态
-                e.partial_results = results
-                logger.warning(f"All-SAT 第 {i} 次超时，已收集 {len(results)} 条路径")
-                raise
+        results: List[Dict[str, str]] = []
+        levels = range(0, max_w + 1) if declared else [None]
 
-            if status != "SAT":
-                logger.info(f"All-SAT 结束于第 {i} 次: {status}")
+        for w in levels:
+            if len(results) >= limit:
                 break
 
-            results.append(model)
+            current = cvc
+            if w is not None:
+                current = self._insert_before_query(
+                    cvc, f"ASSERT(total_weight = 0hex{w:04x});")
 
-            # 构建阻断约束：排除当前输入差分组合
-            # 格式：ASSERT(NOT((input1_r1 = 0bin...) & (input2_r1 = 0bin...)));
-            if not input_vars:
-                # 没有识别到输入变量，阻断整个模型（降级方案）
-                blocking = self._build_full_blocking(model)
-            else:
-                blocking = self._build_input_blocking(model, input_vars)
+            while len(results) < limit:
+                try:
+                    status, model = self._call_stp(current)
+                except STPTimeoutError as e:
+                    # 升序枚举 → 已收集的就是当前最优的那批
+                    e.partial_results = results
+                    logger.warning(
+                        f"All-SAT(升序) 权重 w={w} 超时，已收集 {len(results)} 条路径")
+                    raise
 
-            # 🔴 关键修复：在 QUERY(FALSE); 之前插入阻断，而不是 str.replace
-            current_cvc = self._insert_before_query(current_cvc, blocking)
+                if status != "SAT":
+                    break
+
+                results.append(model)
+                current = self._insert_before_query(
+                    current, self._build_full_blocking(model))
 
         return results
 

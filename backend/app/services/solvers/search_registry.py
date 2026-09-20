@@ -120,25 +120,21 @@ def search_single(ctx: SearchContext):
     return [model] if model else []
 
 
-@SearchRegistry.register('all_sat', description='全路径枚举：找所有满足条件的解',
+@SearchRegistry.register('all_sat', description='全路径枚举：按权重升序枚举所有特征',
                          params_schema={'limit': 'int', 'max_weight': 'int'})
 def search_all_sat(ctx: SearchContext):
-    """枚举路径。用户权重阈值（max_weight）必须生效——
+    """按权重升序枚举所有特征（真正的"所有路径"）。
 
-    此前该模式只读 limit，max_weight 被完全忽略，权重上界仅剩 CVC 里硬编码的
-    search_limit(128)，于是返回任意路径（实测 Speck-32 4 轮返回权重 22~40），
-    前端"最大概率"因此显示 2^-22 而非真正的 2^-5。
+    - max_weight（用户权重阈值）生效：枚举只覆盖 0..max_weight 各权重层。
+      此前该模式只读 limit，max_weight 被完全忽略，权重上界仅剩 CVC 里硬编码的
+      search_limit(128)，于是返回任意路径（实测 Speck-32 4 轮返回权重 22~40），
+      前端"最大概率"因此显示 2^-22 而非真正的 2^-5。
+    - 升序枚举保证最优解在最前（不排序时会漏掉最优解）。
     """
     params = getattr(ctx.config, 'params', {}) or {}
     limit = int(params.get('limit', 10))
     max_w = int(params.get('max_weight', 0))
-    cvc = ctx.cvc
-    # 仅当 CVC 声明了 total_weight（有权重变量）时才注入，避免无权重模型
-    # （如纯 S-box 密码）引用未声明变量。
-    if max_w > 0 and "total_weight : BITVECTOR" in cvc:
-        cvc = ctx.solver._insert_before_query(
-            cvc, f"ASSERT(BVLE(total_weight, 0hex{max_w:04x}));")
-    return ctx.solver._run_all_sat(cvc, limit)
+    return ctx.solver._run_all_sat(ctx.cvc, limit, max_w)
 
 
 @SearchRegistry.register('optimal', description='最优权重搜索：寻找最小权重特征',
