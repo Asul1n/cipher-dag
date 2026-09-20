@@ -16,10 +16,12 @@
 
 **现有前端测试约定**：`*.test.ts` 与源码同目录；`vitest.config.ts` 提供 `@` → `src` 别名、`environment: 'happy-dom'`、`globals: true`。组件测试用 `mount(Comp, { props, global: { plugins: [createPinia()] } })`（见 `src/components/path/PathMarkToolbar.test.ts`）。运行：`cd frontend && npm run test:run`。
 
-**⚠️ `npm run type-check` 在仓库基线上本来就是红的**（约 90 个历史 TS 错误，涉及 `diffResults.ts`、`pathMapping.test.ts`、`libraryGraphConverter.ts` 等，多为严格模式下的索引可能为 undefined）。因此本计划的验收标准是**错误数不增加**，而不是"无错误"。判定方法：
+**⚠️ `npm run type-check` 在仓库基线上本来就是红的**（`vue-tsc --build`，Task 2 完成时为 **89** 个历史 TS 错误，涉及 `diffResults.ts`、`pathMapping.test.ts`、`libraryGraphConverter.ts` 及测试文件里严格模式下的"可能为 undefined"）。因此本计划的验收标准是**错误数不增加**，而不是"无错误"。
+
+**必须用项目脚本，不要用 `npx vue-tsc --noEmit`** —— 后者检查的文件集不同，会误报 0 个错误：
 
 ```bash
-cd frontend && npx vue-tsc --noEmit 2>&1 | grep -c "error TS"   # 与改动前对比
+cd frontend && npm run type-check 2>&1 | grep -c "error TS"   # 与改动前对比（当前基准 89）
 ```
 
 **解析正则**（`src/utils/diffResults.ts:14`）：`/^(input|output)(\d+)_r(\d+)$/`。
@@ -1390,8 +1392,8 @@ cd /home/asuka/CryptoPlatform && git rm frontend/src/components/differential/Sta
 
 - [ ] **Step 5: 类型检查 + 跑前端测试**
 
-Run: `cd frontend && npx vue-tsc --noEmit 2>&1 | grep -c "error TS" && npm run test:run`
-Expected: TS 错误数**不高于**改动前（基线已红，见"关键事实"）；测试全绿
+Run: `cd frontend && npm run type-check 2>&1 | grep -c "error TS" && npm run test:run`
+Expected: TS 错误数**不高于**改动前（基线已红，见"关键事实"，当前基准 89）；测试全绿
 
 - [ ] **Step 6: 提交**
 
@@ -1492,8 +1494,8 @@ Expected: 无输出（相关代码已删除）
 
 - [ ] **Step 5: 类型检查 + 测试**
 
-Run: `cd frontend && npx vue-tsc --noEmit 2>&1 | grep -c "error TS" && npm run test:run`
-Expected: TS 错误数**不高于**改动前；测试全绿
+Run: `cd frontend && npm run type-check 2>&1 | grep -c "error TS" && npm run test:run`
+Expected: TS 错误数**不高于**改动前（当前基准 89）；测试全绿
 
 - [ ] **Step 6: 提交**
 
