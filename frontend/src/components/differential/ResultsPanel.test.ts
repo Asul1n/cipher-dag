@@ -59,9 +59,10 @@ const RESULT = {
   },
 } as unknown as AnalysisResult
 
-function mountPanel() {
+function mountPanel(dataOverride: Partial<AnalysisResult['data']> = {}) {
+  const data = { ...RESULT, data: { ...RESULT.data, ...dataOverride } } as AnalysisResult
   return mount(ResultsPanel, {
-    props: { data: RESULT },
+    props: { data },
     global: { plugins: [createPinia(), ElementPlus] },
   })
 }
@@ -106,5 +107,17 @@ describe('ResultsPanel 状态块集成', () => {
       'w=2',
     ])
     expect(first?.findAll('.col-weight.is-zero')).toHaveLength(1)
+  })
+
+  it('后端标记 truncated 时显示"已达返回上限"提示，并带出已返回条数', () => {
+    const w = mountPanel({ truncated: true, returned: 10 })
+    expect(w.find('.truncated-alert').exists()).toBe(true)
+    expect(w.text()).toContain('已达返回上限')
+    expect(w.text()).toContain('已返回 10 条路径')
+  })
+
+  it('未截断（truncated=false/缺失）时不显示提示', () => {
+    expect(mountPanel().find('.truncated-alert').exists()).toBe(false)
+    expect(mountPanel({ truncated: false }).find('.truncated-alert').exists()).toBe(false)
   })
 })
