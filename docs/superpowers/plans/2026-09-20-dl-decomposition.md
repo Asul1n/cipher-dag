@@ -427,7 +427,7 @@ def dl_correlation(dx, dy, mx, my, rounds):
 - [ ] **Step 4: 运行确认通过**
 
 Run: `cd backend && PYTHONPATH=app python -m pytest tests/test_dl_decomp_theory.py -q`
-Expected: PASS（10 个用例，含硬指标 `0.4250835451` 与两条"不是错误版本"的回归保护）
+Expected: PASS（**12** 个用例 —— 9 个 test 函数，其中 `test_dl_correlation_is_bounded` 由 parametrize 展开成 4 个；含硬指标 `0.4250835451` 与两条"不是错误版本"的回归保护）
 
 > 若硬指标不过：核对两点 —— ① `eval_H` 是**单轮 16 位**链（不是 rounds×16）；
 > ② (p,q) 走的是引理 2 的逐位反推（不是 `adder_marg` 定理 6 递推，后者给 2^-1.2724）。
