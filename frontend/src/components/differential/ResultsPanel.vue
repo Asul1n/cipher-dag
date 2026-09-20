@@ -294,9 +294,5 @@ const statusText = computed(() => {
       margin-top: 12px;
     }
   }
-
-  .statistics {
-    margin-top: 20px;
-  }
 }
 </style>

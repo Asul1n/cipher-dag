@@ -169,6 +169,14 @@
                 <code class="hex-value">{{ formatHex(row.output) }}</code>
               </template>
             </el-table-column>
+            <!-- 回退表（分支数 > 8）保留权重列，与差分回退表 ResultsTable 对齐 -->
+            <el-table-column prop="weight" label="权重" width="90">
+              <template #default="{ row }">
+                <el-tag size="small" type="info">
+                  {{ parseInt(row.weight, 16) }}
+                </el-tag>
+              </template>
+            </el-table-column>
           </el-table>
         </div>
       </section>
