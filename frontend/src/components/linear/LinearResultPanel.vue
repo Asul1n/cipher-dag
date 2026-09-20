@@ -125,34 +125,24 @@
           </div>
         </div>
 
-        <!-- 轮次掩码传播 -->
-        <div v-if="roundMasks && roundMasks.length > 0" class="round-masks-section">
-          <h4 class="subsection-title">轮次掩码传播</h4>
-          <div class="round-masks-container">
-            <div
-              v-for="(roundMask, roundIdx) in roundMasks"
-              :key="`round-${roundIdx}`"
-              class="round-mask-card"
-            >
-              <div class="round-header">第 {{ roundIdx + 1 }} 轮</div>
-              <div class="round-content">
-                <div
-                  v-for="(value, key) in roundMask"
-                  :key="key"
-                  class="round-mask-item"
-                >
-                  <span class="round-mask-label">{{ key }}:</span>
-                  <span class="round-mask-value">{{ formatHex(value) }}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 线性路径表格（不再 JSON dump） -->
-        <div v-if="tableRows.length > 0" class="solutions-section">
-          <h4 class="subsection-title">找到的线性路径 ({{ solutions.length }} 条)</h4>
+        <!-- 线性路径列表：与差分共用状态块渲染 -->
+        <div class="solutions-section">
+          <TrailSummary
+            v-if="branchCount <= 8"
+            :trails="trails"
+            mode="linear"
+            :execution-time="data.execution_time"
+            :engine="data.data?.engine"
+          />
+          <TrailList
+            v-if="branchCount <= 8"
+            :solutions="solutions"
+            mode="linear"
+            empty-text="未找到满足条件的线性路径"
+            @compare="onCompare"
+          />
           <el-table
+            v-else
             :data="tableRows"
             size="small"
             :max-height="compact ? 300 : 500"
@@ -179,13 +169,6 @@
                 <code class="hex-value">{{ formatHex(row.output) }}</code>
               </template>
             </el-table-column>
-            <el-table-column v-if="!compact" prop="weight" label="权重" width="90">
-              <template #default="{ row }">
-                <el-tag size="small" type="info">
-                  {{ parseInt(row.weight, 16) }}
-                </el-tag>
-              </template>
-            </el-table-column>
           </el-table>
         </div>
       </section>
@@ -197,13 +180,22 @@
         :image-size="60"
       />
     </template>
+
+    <!-- 对比对话框 -->
+    <el-dialog v-model="showCompare" title="路径对比" width="80%" append-to-body>
+      <TrailCompare :trails="compareTrails" mode="linear" />
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { AnalysisResult } from '@/stores/useResultsStore'
 import RoundFunctionBadge from '@/components/roundfunc/RoundFunctionBadge.vue'
+import TrailList from '@/components/results/TrailList.vue'
+import TrailSummary from '@/components/results/TrailSummary.vue'
+import TrailCompare from '@/components/results/TrailCompare.vue'
+import { buildTrails, type Trail } from '@/utils/trailModel'
 import { extractVariables, flattenSolutions, formatHex } from '@/utils/diffResults'
 
 interface Props {
@@ -270,28 +262,21 @@ const totalBias = computed<string | null>(() => {
   return w === null ? null : `2^-${w}`
 })
 
-// 轮次掩码传播：后端字段优先，缺失则从 solution 推导
-const roundMasks = computed<Array<Record<string, string>>>(() => {
-  const fromBackend = props.data?.data?.round_masks
-  if (fromBackend && fromBackend.length) return fromBackend
-  const sol = firstSol.value
-  if (!sol) return []
-  const rounds = extractVariables(sol)
-  return Object.entries(rounds)
-    .sort((a, b) => Number(a[0]) - Number(b[0]))
-    .map(([roundStr, data]) => {
-      const r = Number(roundStr)
-      const dict: Record<string, string> = {}
-      for (const [branchStr, branchData] of Object.entries(data.branches)) {
-        if (branchData.input) dict[`input${branchStr}_r${r}`] = branchData.input
-        if (branchData.output) dict[`output${branchStr}_r${r}`] = branchData.output
-      }
-      return dict
-    })
-})
-
 // 表格行：linear solution 变量命名与 diff 一致，直接复用 flattenSolutions
 const tableRows = computed(() => flattenSolutions(solutions.value))
+
+// 状态块渲染所需的 trail 视图模型（与差分共用）
+const trails = computed(() => buildTrails(solutions.value))
+/** 分支数从 solution 自身推断，不依赖 store */
+const branchCount = computed(() => trails.value[0]?.branchValues.length ?? 0)
+
+const showCompare = ref(false)
+const compareTrails = ref<Trail[]>([])
+
+function onCompare(selected: Trail[]) {
+  compareTrails.value = selected
+  showCompare.value = true
+}
 
 // Computed
 const algorithmName = computed(() => {
@@ -475,51 +460,6 @@ const statusText = computed(() => {
         font-weight: 700;
         font-family: 'JetBrains Mono', monospace;
         color: var(--el-color-primary);
-      }
-    }
-  }
-
-  .round-masks-section {
-    margin-bottom: 20px;
-
-    .round-masks-container {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-      gap: 12px;
-
-      .round-mask-card {
-        background: var(--el-fill-color-light);
-        border-radius: 4px;
-        padding: 12px;
-        border: 1px solid var(--el-border-color-lighter);
-
-        .round-header {
-          font-weight: 600;
-          font-size: 13px;
-          margin-bottom: 8px;
-          color: var(--el-text-color-primary);
-          padding-bottom: 8px;
-          border-bottom: 1px solid var(--el-border-color-lighter);
-        }
-
-        .round-content {
-          .round-mask-item {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 4px 0;
-            font-size: 12px;
-
-            .round-mask-label {
-              color: var(--el-text-color-secondary);
-            }
-
-            .round-mask-value {
-              font-family: 'JetBrains Mono', monospace;
-              font-weight: 500;
-            }
-          }
-        }
       }
     }
   }
