@@ -1,0 +1,110 @@
+// frontend/src/components/differential/ResultsPanel.test.ts
+/**
+ * 集成验收：用真实 Speck-32 4 轮数据挂载差分面板，
+ * 验证 「面板 → TrailSummary/TrailList → TrailRow → TrailBlocks」 整条链路。
+ *
+ * 真实数据取自 docs/superpowers/specs/2026-09-20-results-display-redesign-design.md 附录。
+ */
+import { describe, it, expect, vi } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import ElementPlus from 'element-plus'
+
+vi.mock('echarts', () => ({
+  init: () => ({ setOption: vi.fn(), resize: vi.fn(), dispose: vi.fn() }),
+}))
+
+import ResultsPanel from './ResultsPanel.vue'
+import type { AnalysisResult } from '@/stores/useResultsStore'
+
+/** 4 条真实路径（权重 5,6,6,6），状态序列为 [初始, R1后, R2后, R3后, R4后] */
+function realSolution(w: number, b1: string[], b2: string[]) {
+  const s: Record<string, string> = { total_weight: `0x000${w}` }
+  const seqs = [b1, b2]
+  seqs.forEach((seq, i) => {
+    const b = i + 1
+    s[`input${b}_r1`] = `0hex${seq[0]}`
+    for (let r = 1; r < seq.length; r++) s[`output${b}_r${r}`] = `0hex${seq[r]}`
+  })
+  // 每轮权重（差分：w_val_<node>_r{r}）
+  const perRound = w === 5 ? [2, 0, 1, 2] : [2, 0, 1, 3]
+  perRound.forEach((x, i) => {
+    s[`w_val_node_X_r${i + 1}`] = `0x000${x}`
+  })
+  return s
+}
+
+const SOLUTIONS = [
+  realSolution(5, ['2800', '0040', '8000', '8100', '8000'], ['0010', '0000', '8000', '8102', '840A']),
+  realSolution(6, ['2800', '0040', '8000', '8100', '8200'], ['0010', '0000', '8000', '8102', '860A']),
+  realSolution(6, ['0A04', '0010', '0000', '8000', '8102'], ['0804', '2000', '8000', '8002', '8108']),
+  realSolution(6, ['2800', '0040', '8000', '8100', '8004'], ['0010', '0000', '8000', '8102', '840E']),
+]
+
+const RESULT = {
+  task_id: 't1',
+  status: 'success',
+  domain: 'differential',
+  task_type: 'diff_auto_search',
+  execution_time: 0.19,
+  data: {
+    solve_status: 'sat',
+    solutions: SOLUTIONS,
+    cvc_code: '',
+    engine: 'stp',
+    file_path: '',
+    weight_count: 4,
+    algorithm: 'Speck-32',
+    rounds: 4,
+  },
+} as unknown as AnalysisResult
+
+function mountPanel() {
+  return mount(ResultsPanel, {
+    props: { data: RESULT },
+    global: { plugins: [createPinia(), ElementPlus] },
+  })
+}
+
+describe('ResultsPanel 状态块集成', () => {
+  it('渲染统计摘要：路径总数 4 / 最优权重 5 / 最大概率 2^-5', () => {
+    const w = mountPanel()
+    const cards = w.findAll('.stat-value')
+    expect(cards.map(c => c.text())).toEqual(['4', '5', '2^-5'])
+  })
+
+  it('不再渲染旧的扁平表格，改为状态块链', () => {
+    const w = mountPanel()
+    expect(w.find('.results-table').exists()).toBe(false)
+    expect(w.findAll('.trail-blocks').length).toBeGreaterThan(0)
+  })
+
+  it('权重 ≤ w_min+1(=6) 的 4 条全部展开', () => {
+    const w = mountPanel()
+    expect(w.findAll('.trail-row')).toHaveLength(4)
+    expect(w.findAll('.trail-row.expanded')).toHaveLength(4)
+  })
+
+  it('每条状态块链有 5 列（初始 + R1..R4）', () => {
+    const first = mountPanel().findAll('.trail-blocks')[0]
+    expect(first?.findAll('.state-col')).toHaveLength(5)
+  })
+
+  it('全 0 的格子被灰化：最优路径里只有 B2 的 R1 为 0000', () => {
+    const first = mountPanel().findAll('.trail-blocks')[0]
+    // 该路径 5 列 × 2 分支 = 10 格，其中恰 1 格全 0
+    expect(first?.findAll('.state-block')).toHaveLength(10)
+    expect(first?.findAll('.state-block.is-zero')).toHaveLength(1)
+  })
+
+  it('每轮权重上块：最优路径为 2,0,1,2 且 0 权重列灰化', () => {
+    const first = mountPanel().findAll('.trail-blocks')[0]
+    expect(first?.findAll('.col-weight').map(n => n.text())).toEqual([
+      'w=2',
+      'w=0',
+      'w=1',
+      'w=2',
+    ])
+    expect(first?.findAll('.col-weight.is-zero')).toHaveLength(1)
+  })
+})
