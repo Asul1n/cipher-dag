@@ -11,7 +11,7 @@
           class="fold-toggle"
           :model-value="folded"
           active-text="只看差异"
-          @update:model-value="v => emit('update:folded', Boolean(v))"
+          @update:model-value="onFoldToggle"
         />
         <span class="weight-delta">{{ weightDelta }}</span>
       </div>
@@ -51,6 +51,11 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{ (e: 'update:folded', v: boolean): void }>()
+
+/** el-switch 的回调参数是联合类型，用具名函数避免模板内联参数隐式 any */
+function onFoldToggle(v: boolean | string | number) {
+  emit('update:folded', Boolean(v))
+}
 
 /** 与第一条对比得到的差异单元格（第一条自身不高亮） */
 const highlight = computed<Array<[number, number]>>(() => {

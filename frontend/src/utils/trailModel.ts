@@ -33,7 +33,8 @@ export function buildTrails(solutions: Array<Record<string, string>>): Trail[] {
     for (const [key, value] of Object.entries(sol)) {
       const m = key.match(BOUNDARY_RE)
       if (!m) continue
-      const [, type, bStr, rStr] = m
+      // 解构默认值兜住 noUncheckedIndexedAccess：匹配成功时二者必然有值
+      const [, type, bStr = '0', rStr = '0'] = m
       const b = parseInt(bStr)
       const r = parseInt(rStr)
       if (b > maxBranch) maxBranch = b
@@ -57,7 +58,7 @@ export function buildTrails(solutions: Array<Record<string, string>>): Trail[] {
     for (const [key, value] of Object.entries(sol)) {
       const m = key.match(WEIGHT_RE)
       if (!m) continue
-      const r = parseInt(m[1])
+      const r = parseInt(m[1] ?? '0')
       if (r >= 1 && r <= maxRound) perRoundWeight[r - 1] += toInt(value)
     }
 
@@ -85,7 +86,9 @@ export function diffCells(a: Trail, b: Trail): Array<[number, number]> {
   const out: Array<[number, number]> = []
   for (let c = 0; c < cols; c++) {
     for (let br = 0; br < branchCount; br++) {
-      if (a.branchValues[br][c] !== b.branchValues[br][c]) out.push([c, br])
+      const av = a.branchValues[br]?.[c]
+      const bv = b.branchValues[br]?.[c]
+      if (av !== bv) out.push([c, br])
     }
   }
   return out
