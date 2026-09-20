@@ -50,4 +50,10 @@ describe('TrailBlocks', () => {
     const firstCol = mountBlocks().findAll('.state-col')[0]
     expect(firstCol.find('.col-weight').exists()).toBe(false)
   })
+
+  it('columnFilter 只渲染指定的状态列', () => {
+    const w = mountBlocks({ columnFilter: [0, 4] })
+    expect(w.findAll('.state-col')).toHaveLength(2)
+    expect(w.findAll('.col-label').map(n => n.text())).toEqual(['初始', 'R4'])
+  })
 })

@@ -32,8 +32,10 @@ const props = withDefaults(
     trail: Trail
     highlight?: Array<[number, number]>
     mode?: 'diff' | 'linear'
+    /** B 形态只渲染这些「全量列下标」；undefined = 全部渲染 */
+    columnFilter?: number[]
   }>(),
-  { highlight: () => [], mode: 'diff' },
+  { highlight: () => [], mode: 'diff', columnFilter: undefined },
 )
 
 interface StateCol {
