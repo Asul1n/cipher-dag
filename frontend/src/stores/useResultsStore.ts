@@ -41,6 +41,10 @@ export interface AnalysisResult {
     output_fixed?: boolean
     /** 搜索策略：'enumerate' 枚举轨迹 | 'optimal' 只求最小权重 */
     strategy?: string
+    /** 返回的轨迹是否按权重升序。false 时「最优权重」不可信（只是样本里最小的） */
+    weights_sorted?: boolean
+    /** 本次使用的权重阈值（0 = 不限） */
+    weight_threshold?: number
     // 「所有路径」(all_sat) 模式的返回/截断信息
     returned?: number
     truncated?: boolean

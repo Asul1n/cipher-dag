@@ -58,6 +58,8 @@ export const useLinearAnalysisService = () => {
                     strategy: analysisStore.autoParams.strategy,
                     // 固定路径搜索策略（enumerate 枚举轨迹 / optimal 只求最小权重）
                     fixedStrategy: fixedPath?.fixedStrategy || analysisStore.fixedParams.fixedStrategy,
+                    // 权重阈值：0 = 不限（只给最好的 limit 条）
+                    weightThreshold: fixedPath?.weightThreshold ?? analysisStore.fixedParams.weightThreshold,
                 },
                 constraints
             }

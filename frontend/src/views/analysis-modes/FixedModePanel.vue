@@ -166,17 +166,30 @@
           </div>
 
           <div class="strategy-row">
-            <label class="group-label">搜索策略</label>
-            <el-radio-group v-model="store.fixedParams.fixedStrategy" class="strategy-group">
-              <el-radio value="enumerate" class="strategy-radio">
-                <span class="strategy-label">枚举所有轨迹</span>
-                <span class="strategy-hint">枚举从该输入出发的轨迹（不按权重排序）</span>
-              </el-radio>
-              <el-radio value="optimal" class="strategy-radio">
-                <span class="strategy-label">只求最优</span>
-                <span class="strategy-hint">直接给该输入下的最小权重（推荐，更快）</span>
-              </el-radio>
-            </el-radio-group>
+            <div class="strategy-col">
+              <label class="group-label">搜索策略</label>
+              <el-radio-group v-model="store.fixedParams.fixedStrategy" class="strategy-group">
+                <el-radio value="enumerate" class="strategy-radio">
+                  <span class="strategy-label">枚举所有轨迹</span>
+                  <span class="strategy-hint">枚举从该输入出发的轨迹（不按权重排序）</span>
+                </el-radio>
+                <el-radio value="optimal" class="strategy-radio">
+                  <span class="strategy-label">只求最优</span>
+                  <span class="strategy-hint">直接给该输入下的最小权重（推荐，更快）</span>
+                </el-radio>
+              </el-radio-group>
+            </div>
+
+            <ParamCard
+              label="权重阈值"
+              hint="只列 weight ≤ 该值的路径；0 = 不限（只给最好的 N 条）。仅“输出自由 + 枚举”时生效"
+            >
+              <el-input-number
+                v-model="store.fixedParams.weightThreshold"
+                :min="0" :max="64" :step="1"
+                class="full-width"
+              />
+            </ParamCard>
           </div>
         </ConfigCard>
 
@@ -327,8 +340,14 @@ const summaryItems = computed(() => [
   { label: store.fixedParams.analysisType === 'linear' ? '输入掩码' : '输入差分', value: currentInputDisplay() },
   { label: store.fixedParams.analysisType === 'linear' ? '输出掩码' : '输出差分', value: currentOutputDisplay() },
   { label: '搜索策略', value: store.fixedParams.fixedStrategy === 'optimal' ? '只求最优' : '枚举所有轨迹' },
+  { label: '权重阈值', value: weightThresholdDisplay() },
   { label: '轮数', value: `${projectStore.config.roundNum} 轮` }
 ])
+
+function weightThresholdDisplay(): string {
+  const t = store.fixedParams.weightThreshold
+  return t > 0 ? String(t) : '不限'
+}
 
 function currentInputDisplay(): string {
   if (inputMode.value === 'branch') {
@@ -503,6 +522,7 @@ function buildFixedPath(): FixedPathParams {
       maxActiveSBoxes: store.fixedParams.maxActiveSBoxes,
       threshold: store.fixedParams.threshold,
       fixedStrategy: store.fixedParams.fixedStrategy,
+      weightThreshold: store.fixedParams.weightThreshold,
     }
     // 不固定输出时整个省略 outputDiff：后端据此不注入输出约束（输出自由）
     if (fixOutput) params.outputDiff = outputBranches.value.map(toHex)
@@ -516,6 +536,7 @@ function buildFixedPath(): FixedPathParams {
     maxActiveSBoxes: store.fixedParams.maxActiveSBoxes,
     threshold: store.fixedParams.threshold,
     fixedStrategy: store.fixedParams.fixedStrategy,
+    weightThreshold: store.fixedParams.weightThreshold,
   }
   if (fixOutput) params.outputDiff = outputState.value || '0x1000'
   return params
@@ -667,6 +688,10 @@ async function submitAnalysis() {
   margin-top: $spacing-lg;
   padding-top: $spacing-lg;
   border-top: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: $spacing-lg;
+  align-items: start;
 }
 
 .strategy-group {
@@ -706,7 +731,8 @@ async function submitAnalysis() {
 
 @media (max-width: 767px) {
   .param-grid,
-  .branch-grid {
+  .branch-grid,
+  .strategy-row {
     grid-template-columns: 1fr;
   }
 

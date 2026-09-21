@@ -19,8 +19,12 @@ vi.mock('@/components/analysis/ConfigCard.vue', () => ({
 vi.mock('@/components/analysis/SummaryPanel.vue', () => ({
   default: { template: '<div><slot name="actions" /></div>' },
 }))
+// 保留 label/hint 文案渲染，便于断言控件说明
 vi.mock('@/components/analysis/ParamCard.vue', () => ({
-  default: { template: '<div><slot /></div>' },
+  default: {
+    props: ['label', 'hint', 'unit'],
+    template: '<div><span>{{ label }}</span><span v-if="hint">{{ hint }}</span><slot /></div>',
+  },
 }))
 vi.mock('@/components/constraints/ConstraintList.vue', () => ({
   default: { template: '<div class="constraint-list-stub" />' },
@@ -181,5 +185,46 @@ describe('FixedModePanel 固定输出差分与搜索策略', () => {
     expect(wrapper.text()).toContain('只求最优')
     expect(wrapper.text()).toContain('直接给该输入下的最小权重（推荐，更快）')
     expect(store.fixedParams.fixedStrategy).toBe('enumerate')
+  })
+})
+
+describe('FixedModePanel 权重阈值', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    startDiffSpy.mockReset().mockResolvedValue({})
+    startLinearSpy.mockReset().mockResolvedValue({})
+  })
+
+  function mountPanel() {
+    return mount(FixedModePanel, { global: { plugins: [ElementPlus] } })
+  }
+
+  it('提供「权重阈值」数字输入（默认 0 = 不限）并带生效范围提示', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    const store = useAnalysisStore()
+
+    expect(wrapper.text()).toContain('权重阈值')
+    expect(wrapper.text()).toContain('0 = 不限')
+    expect(wrapper.text()).toContain('仅“输出自由 + 枚举”时生效')
+    expect(store.fixedParams.weightThreshold).toBe(0)
+    // 控件与「搜索策略」同排
+    expect(wrapper.find('.strategy-row input[type="number"], .strategy-row .el-input-number').exists()).toBe(true)
+  })
+
+  it('buildFixedPath 携带 weightThreshold，并随提交传给服务', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    const store = useAnalysisStore()
+    store.fixedParams.weightThreshold = 12
+
+    const payload = (wrapper.vm as any).buildFixedPath()
+    expect(payload.weightThreshold).toBe(12)
+
+    await (wrapper.vm as any).submitAnalysis()
+    await flushPromises()
+    expect(startDiffSpy).toHaveBeenCalledTimes(1)
+    const sent = startDiffSpy.mock.calls[0]?.[1] as Record<string, any>
+    expect(sent.weightThreshold).toBe(12)
   })
 })

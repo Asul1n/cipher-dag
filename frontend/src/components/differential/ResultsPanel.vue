@@ -200,18 +200,10 @@ const probabilityLabel = computed(() =>
 )
 /**
  * 轨迹是否按权重有序 —— 决定「最优权重」那张卡是否可信。
- * - optimal：单条即最优 → 可信
- * - 固定路径枚举（strategy='enumerate'）：STP 返回任意满足解，不排序 → 不可信
- * - 自动搜索的 all_sat：按权重升序枚举 → 可信
+ * 以后端字段 weights_sorted 为准：固定输出（阻塞枚举）为 false，
+ * 按权重升序的枚举与 optimal 策略为 true；旧结果没有该字段 → 视为有序，保持原样。
  */
-const weightsOrdered = computed(() => {
-  const d = props.data?.data
-  if (!d) return true
-  if (d.strategy === 'optimal') return true
-  if (d.strategy === 'enumerate') return false
-  if (d.search_mode === 'all_sat') return true
-  return true
-})
+const weightsOrdered = computed(() => props.data?.data?.weights_sorted !== false)
 
 function onCompare(selected: Trail[]) {
   compareTrails.value = selected

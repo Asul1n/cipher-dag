@@ -252,15 +252,12 @@ const props = withDefaults(defineProps<Props>(), {
 const outputNotFixed = computed(() => props.data?.data?.output_fixed === false)
 /** 'optimal' 策略：该值是该输入下的最小权重，而非枚举出的轨迹集合 */
 const isOptimal = computed(() => props.data?.data?.strategy === 'optimal')
-/** 轨迹是否按权重有序（与差分面板同规则）：枚举不排序 → 「最优权重」不可信 */
-const weightsOrdered = computed(() => {
-  const d = props.data?.data
-  if (!d) return true
-  if (d.strategy === 'optimal') return true
-  if (d.strategy === 'enumerate') return false
-  if (d.search_mode === 'all_sat') return true
-  return true
-})
+/**
+ * 轨迹是否按权重有序 —— 决定「最优权重」那张卡是否可信。
+ * 以后端字段 weights_sorted 为准：固定输出（阻塞枚举）为 false，
+ * 按权重升序的枚举与 optimal 策略为 true；旧结果没有该字段 → 视为有序，保持原样。
+ */
+const weightsOrdered = computed(() => props.data?.data?.weights_sorted !== false)
 const correlationLabel = computed(() =>
   outputNotFixed.value ? '已枚举轨迹的相关和:' : '总相关:'
 )

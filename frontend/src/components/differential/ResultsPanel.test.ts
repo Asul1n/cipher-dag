@@ -170,35 +170,39 @@ describe('ResultsPanel 固定路径摘要：输出可选 / 最优策略', () => 
   })
 })
 
-describe('ResultsPanel 统计卡：轨迹未按权重排序时不得称「最优」', () => {
+describe('ResultsPanel 统计卡：以后端 weights_sorted 决定能否称「最优」', () => {
   // 注意：断言卡片标签而非整段文本——提示文案里本身就含「最优权重」四个字
   const labels = (w: ReturnType<typeof mountPanel>) =>
     w.findAll('.stat-label').map(n => n.text())
 
-  it('strategy=enumerate（固定路径枚举）→ 卡名改为「样本最小权重」并给提示', () => {
-    const w = mountPanel({ ...FIXED_SUMMARY, strategy: 'enumerate' })
+  it('weights_sorted=false（固定输出阻塞枚举，任意序）→ 卡名改为「样本最小权重」并给提示', () => {
+    const w = mountPanel({ ...FIXED_SUMMARY, weights_sorted: false })
     expect(labels(w)).toContain('样本最小权重')
     expect(labels(w)).toContain('样本最大概率')
     expect(labels(w)).not.toContain('最优权重')
     expect(w.text()).toContain('未按权重排序')
   })
 
-  it('strategy=optimal → 保持「最优权重」且无未排序提示', () => {
-    const w = mountPanel({ ...FIXED_SUMMARY, strategy: 'optimal' })
+  it('weights_sorted=true（按权重升序枚举 / optimal）→ 保持「最优权重」且无未排序提示', () => {
+    const w = mountPanel({ ...FIXED_SUMMARY, weights_sorted: true })
     expect(labels(w)).toContain('最优权重')
     expect(labels(w)).not.toContain('样本最小权重')
     expect(w.text()).not.toContain('未按权重排序')
   })
 
-  it('自动搜索的 all_sat（按权重升序）→ 保持「最优权重」', () => {
-    const w = mountPanel({ ...FIXED_SUMMARY, search_mode: 'all_sat' })
-    expect(labels(w)).toContain('最优权重')
-    expect(w.text()).not.toContain('未按权重排序')
+  it('标签只认 weights_sorted，不再看 strategy/search_mode', () => {
+    const byStrategy = mountPanel({ ...FIXED_SUMMARY, strategy: 'enumerate', weights_sorted: true })
+    expect(labels(byStrategy)).toContain('最优权重')
+    expect(byStrategy.text()).not.toContain('未按权重排序')
+
+    const bySearchMode = mountPanel({ ...FIXED_SUMMARY, search_mode: 'all_sat', weights_sorted: false })
+    expect(labels(bySearchMode)).toContain('样本最小权重')
   })
 
-  it('普通结果（无 strategy/search_mode）→ 保持原样', () => {
+  it('普通结果（无 weights_sorted）→ 保持原样', () => {
     const w = mountPanel()
     expect(labels(w)).toContain('最优权重')
     expect(labels(w)).toContain('最大概率')
+    expect(w.text()).not.toContain('未按权重排序')
   })
 })

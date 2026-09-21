@@ -17,6 +17,8 @@ export interface FixedPathParams {
   threshold?: string
   /** 搜索策略：'enumerate' 枚举轨迹 | 'optimal' 只求最小权重 */
   fixedStrategy?: 'enumerate' | 'optimal'
+  /** 权重阈值：只列 weight ≤ 该值的路径。0 = 不限（只给最好的 N 条） */
+  weightThreshold?: number
 }
 
 /** 输出是否真的被固定：undefined/null/空数组/空串都视为「输出自由」。 */
@@ -93,6 +95,8 @@ export const useDiffAnalysisService = () => {
                     strategy: analysisStore.autoParams.strategy,
                     // 固定路径搜索策略（enumerate 枚举轨迹 / optimal 只求最小权重）
                     fixedStrategy: fixedPath?.fixedStrategy || analysisStore.fixedParams.fixedStrategy,
+                    // 权重阈值：0 = 不限（只给最好的 limit 条）
+                    weightThreshold: fixedPath?.weightThreshold ?? analysisStore.fixedParams.weightThreshold,
                 },
                 constraints  // 新增：约束数据
             }
