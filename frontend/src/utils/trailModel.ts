@@ -40,7 +40,9 @@ export function buildTrails(solutions: Array<Record<string, string>>): Trail[] {
       if (b > maxBranch) maxBranch = b
       if (r > maxRound) maxRound = r
       if (type === 'input') {
-        inputs[b] = value
+        // 只认 r === 1：CVC 里还有轮间连接变量 input{b}_r2..rN（值等于前一轮输出），
+        // 若无条件赋值，会被它们按 dict 顺序覆盖 → 初始状态显示成中间某一轮的值。
+        if (r === 1) inputs[b] = value
       } else {
         ;(outputs[b] ||= {})[r] = value
       }
