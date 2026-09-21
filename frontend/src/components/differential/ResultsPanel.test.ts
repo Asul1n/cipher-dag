@@ -121,3 +121,51 @@ describe('ResultsPanel 状态块集成', () => {
     expect(mountPanel({ truncated: false }).find('.truncated-alert').exists()).toBe(false)
   })
 })
+
+/** 固定路径摘要所需的字段（接口未声明，用断言绕过） */
+const FIXED_SUMMARY = {
+  total_probability: 0.031,
+  probability_power2: '2^-5',
+  trail_count: 4,
+} as unknown as Partial<AnalysisResult['data']>
+
+describe('ResultsPanel 固定路径摘要：输出可选 / 最优策略', () => {
+  it('output_fixed 为 false 时标签读作「已枚举轨迹的概率和」', () => {
+    const w = mountPanel({ ...FIXED_SUMMARY, output_fixed: false })
+    expect(w.text()).toContain('已枚举轨迹的概率和')
+    expect(w.text()).not.toContain('总概率 Pr[ΔX→ΔY]')
+    expect(w.text()).toContain('未固定输出差分')
+  })
+
+  it('output_fixed 为 true 时保持「总概率 Pr[ΔX→ΔY]」', () => {
+    const w = mountPanel({ ...FIXED_SUMMARY, output_fixed: true })
+    expect(w.text()).toContain('总概率 Pr[ΔX→ΔY]')
+    expect(w.text()).not.toContain('已枚举轨迹的概率和')
+  })
+
+  it('output_fixed 缺失（旧结果）时按已固定处理', () => {
+    const w = mountPanel({ ...FIXED_SUMMARY })
+    expect(w.text()).toContain('总概率 Pr[ΔX→ΔY]')
+    expect(w.text()).not.toContain('已枚举轨迹的概率和')
+  })
+
+  it('strategy 为 optimal 时打「最优」标签并标注最小权重', () => {
+    const w = mountPanel({ ...FIXED_SUMMARY, output_fixed: true, strategy: 'optimal' })
+    const tag = w.find('.strategy-tag')
+    expect(tag.exists()).toBe(true)
+    expect(tag.text()).toBe('最优')
+    expect(w.text()).toContain('（最小权重）')
+  })
+
+  it('strategy 为 enumerate/缺失时不打「最优」标签', () => {
+    expect(mountPanel({ ...FIXED_SUMMARY, strategy: 'enumerate' }).find('.strategy-tag').exists()).toBe(false)
+    expect(mountPanel({ ...FIXED_SUMMARY }).find('.strategy-tag').exists()).toBe(false)
+    expect(mountPanel({ ...FIXED_SUMMARY }).text()).not.toContain('（最小权重）')
+  })
+
+  it('无固定路径摘要字段时整节不渲染', () => {
+    const w = mountPanel()
+    expect(w.find('.fixed-path-summary').exists()).toBe(false)
+    expect(w.find('.strategy-tag').exists()).toBe(false)
+  })
+})

@@ -46,13 +46,28 @@
               </div>
             </div>
 
+            <div class="output-fixed-toggle">
+              <label class="group-label">{{ outputFixedLabel }}</label>
+              <el-switch v-model="store.fixedParams.fixOutput" />
+              <span class="toggle-hint">
+                {{ store.fixedParams.fixOutput
+                  ? '固定输出：只枚举该输入→输出之间的轨迹'
+                  : '输出自由：不注入输出约束，统计值仅为已枚举轨迹之和' }}
+              </span>
+            </div>
+
             <div class="constraint-group">
               <label class="group-label">{{ outputLabel }}</label>
               <div class="branch-grid">
                 <div v-for="(branch, index) in outputBranches" :key="`output-${index}`" class="branch-item">
                   <label class="branch-label">分支 {{ index }}</label>
                   <div class="input-combo">
-                    <el-select v-model="branch.format" class="format-select" @change="updateBranchValue('output', index)">
+                    <el-select
+                      v-model="branch.format"
+                      class="format-select"
+                      :disabled="!store.fixedParams.fixOutput"
+                      @change="updateBranchValue('output', index)"
+                    >
                       <el-option label="HEX" value="hex" />
                       <el-option label="BIN" value="bin" />
                       <el-option label="DEC" value="dec" />
@@ -60,6 +75,7 @@
                     <el-input
                       v-model="branch.value"
                       :placeholder="getPlaceholder(branch.format)"
+                      :disabled="!store.fixedParams.fixOutput"
                       @input="updateBranchValue('output', index)"
                     >
                       <template #prefix>
@@ -94,10 +110,20 @@
               </div>
             </div>
 
+            <div class="output-fixed-toggle">
+              <label class="group-label">{{ outputFixedLabel }}</label>
+              <el-switch v-model="store.fixedParams.fixOutput" />
+              <span class="toggle-hint">
+                {{ store.fixedParams.fixOutput
+                  ? '固定输出：只枚举该输入→输出之间的轨迹'
+                  : '输出自由：不注入输出约束，统计值仅为已枚举轨迹之和' }}
+              </span>
+            </div>
+
             <div class="constraint-group">
               <label class="group-label">{{ outputLabel }}</label>
               <div class="input-combo">
-                <el-select v-model="outputFormat" class="format-select">
+                <el-select v-model="outputFormat" class="format-select" :disabled="!store.fixedParams.fixOutput">
                   <el-option label="HEX" value="hex" />
                   <el-option label="BIN" value="bin" />
                   <el-option label="DEC" value="dec" />
@@ -105,6 +131,7 @@
                 <el-input
                   v-model="outputState"
                   :placeholder="outputPlaceholder"
+                  :disabled="!store.fixedParams.fixOutput"
                   @input="handleOutputChange"
                 >
                   <template #prefix>
@@ -136,6 +163,20 @@
           <div class="threshold-row">
             <label class="group-label">概率阈值</label>
             <el-input v-model="store.fixedParams.threshold" placeholder="例如: 2^-32" />
+          </div>
+
+          <div class="strategy-row">
+            <label class="group-label">搜索策略</label>
+            <el-radio-group v-model="store.fixedParams.fixedStrategy" class="strategy-group">
+              <el-radio value="enumerate" class="strategy-radio">
+                <span class="strategy-label">枚举所有轨迹</span>
+                <span class="strategy-hint">枚举从该输入出发的轨迹（不按权重排序）</span>
+              </el-radio>
+              <el-radio value="optimal" class="strategy-radio">
+                <span class="strategy-label">只求最优</span>
+                <span class="strategy-hint">直接给该输入下的最小权重（推荐，更快）</span>
+              </el-radio>
+            </el-radio-group>
           </div>
         </ConfigCard>
 
@@ -248,6 +289,7 @@ const analysisTypeOptions = [
 
 const inputLabel = computed(() => store.fixedParams.analysisType === 'linear' ? '输入掩码' : '输入差分')
 const outputLabel = computed(() => store.fixedParams.analysisType === 'linear' ? '输出掩码' : '输出差分')
+const outputFixedLabel = computed(() => `固定${outputLabel.value}`)
 
 const inputPlaceholder = computed(() => {
   switch (inputFormat.value) {
@@ -284,6 +326,7 @@ const outputFormatPrefix = computed(() => {
 const summaryItems = computed(() => [
   { label: store.fixedParams.analysisType === 'linear' ? '输入掩码' : '输入差分', value: currentInputDisplay() },
   { label: store.fixedParams.analysisType === 'linear' ? '输出掩码' : '输出差分', value: currentOutputDisplay() },
+  { label: '搜索策略', value: store.fixedParams.fixedStrategy === 'optimal' ? '只求最优' : '枚举所有轨迹' },
   { label: '轮数', value: `${projectStore.config.roundNum} 轮` }
 ])
 
@@ -296,6 +339,7 @@ function currentInputDisplay(): string {
 }
 
 function currentOutputDisplay(): string {
+  if (!store.fixedParams.fixOutput) return '输出自由（未固定）'
   if (inputMode.value === 'branch') {
     const filled = outputBranches.value.filter(b => b.value.trim()).map(b => b.value)
     return filled.length ? filled.join(', ') : '-'
@@ -443,6 +487,7 @@ function onApplyTemplate(templateId: string) {
 
 // ---- 提交 ----
 function buildFixedPath(): FixedPathParams {
+  const fixOutput = store.fixedParams.fixOutput
   if (inputMode.value === 'branch') {
     const toHex = (b: { value: string; format: 'hex' | 'bin' | 'dec' }) => {
       if (!b.value.trim()) return '0x0'
@@ -450,25 +495,30 @@ function buildFixedPath(): FixedPathParams {
         ? (b.value.startsWith('0x') ? b.value : `0x${b.value}`)
         : `0x${convertToHex(b.value.trim(), b.format)}`
     }
-    return {
+    const params: FixedPathParams = {
       domain: store.fixedParams.analysisType === 'linear' ? 'linear' : 'differential',
       inputMode: 'branch',
       inputDiff: inputBranches.value.map(toHex),
-      outputDiff: outputBranches.value.map(toHex),
       searchDepth: store.fixedParams.searchDepth,
       maxActiveSBoxes: store.fixedParams.maxActiveSBoxes,
       threshold: store.fixedParams.threshold,
+      fixedStrategy: store.fixedParams.fixedStrategy,
     }
+    // 不固定输出时整个省略 outputDiff：后端据此不注入输出约束（输出自由）
+    if (fixOutput) params.outputDiff = outputBranches.value.map(toHex)
+    return params
   }
-  return {
+  const params: FixedPathParams = {
     domain: store.fixedParams.analysisType === 'linear' ? 'linear' : 'differential',
     inputMode: 'state',
     inputDiff: inputState.value || '0x0001',
-    outputDiff: outputState.value || '0x1000',
     searchDepth: store.fixedParams.searchDepth,
     maxActiveSBoxes: store.fixedParams.maxActiveSBoxes,
     threshold: store.fixedParams.threshold,
+    fixedStrategy: store.fixedParams.fixedStrategy,
   }
+  if (fixOutput) params.outputDiff = outputState.value || '0x1000'
+  return params
 }
 
 async function submitAnalysis() {
@@ -593,6 +643,60 @@ async function submitAnalysis() {
     display: flex;
     gap: $spacing-sm;
     margin-bottom: $spacing-lg;
+  }
+}
+
+.output-fixed-toggle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $spacing-sm;
+  margin-bottom: $spacing-lg;
+
+  .group-label {
+    margin-bottom: 0;
+  }
+
+  .toggle-hint {
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+  }
+}
+
+.strategy-row {
+  margin-top: $spacing-lg;
+  padding-top: $spacing-lg;
+  border-top: 1px solid var(--border);
+}
+
+.strategy-group {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-sm;
+  align-items: flex-start;
+}
+
+.strategy-radio {
+  height: auto;
+  margin-right: 0;
+  align-items: flex-start;
+  white-space: normal;
+
+  :deep(.el-radio__label) {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.4;
+  }
+
+  .strategy-label {
+    font-size: $font-size-sm;
+    font-weight: $font-weight-medium;
+  }
+
+  .strategy-hint {
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+    font-weight: $font-weight-normal;
   }
 }
 

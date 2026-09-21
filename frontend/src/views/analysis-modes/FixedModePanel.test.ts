@@ -1,6 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import ElementPlus from 'element-plus'
+
+// 采集提交给服务的固定路径参数
+const { startDiffSpy, startLinearSpy } = vi.hoisted(() => ({
+  startDiffSpy: vi.fn(),
+  startLinearSpy: vi.fn(),
+}))
 
 // 隔离重组件：仅渲染 OptionCards 与分支输入区
 vi.mock('@/components/analysis/ConfigPageLayout.vue', () => ({
@@ -25,19 +32,22 @@ vi.mock('@/components/constraints/ConstraintTemplates.vue', () => ({
   default: { template: '<div />' },
 }))
 vi.mock('@/api/analyze/diff', () => ({
-  useDiffAnalysisService: () => ({ startDifferentialAnalysis: vi.fn().mockResolvedValue({}) }),
+  useDiffAnalysisService: () => ({ startDifferentialAnalysis: startDiffSpy }),
   buildFixedPathExtras: (fp: unknown) => fp,
 }))
 vi.mock('@/api/analyze/linear', () => ({
-  useLinearAnalysisService: () => ({ startLinearAnalysis: vi.fn() }),
+  useLinearAnalysisService: () => ({ startLinearAnalysis: startLinearSpy }),
 }))
 
 import FixedModePanel from './FixedModePanel.vue'
 import { useProjectStore } from '@/stores/useProjectStore'
+import { useAnalysisStore } from '@/stores/useAnalysisStore'
 
 describe('FixedModePanel', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    startDiffSpy.mockReset().mockResolvedValue({})
+    startLinearSpy.mockReset().mockResolvedValue({})
   })
 
   it('按分支输入的分支数随 branchNum 动态变化', async () => {
@@ -65,5 +75,111 @@ describe('FixedModePanel', () => {
         expect(o.disabled).toBe(true)
       }
     }
+  })
+})
+
+describe('FixedModePanel 固定输出差分与搜索策略', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    startDiffSpy.mockReset().mockResolvedValue({})
+    startLinearSpy.mockReset().mockResolvedValue({})
+  })
+
+  function mountPanel() {
+    return mount(FixedModePanel, { global: { plugins: [ElementPlus] } })
+  }
+
+  it('默认固定输出差分（开关默认开，State 模式）', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const store = useAnalysisStore()
+    expect(store.fixedParams.fixOutput).toBe(true)
+    expect(wrapper.text()).toContain('固定输出差分')
+  })
+
+  it('fixOutput 为 true 时 payload 带 outputDiff（State 模式）', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    const store = useAnalysisStore()
+    store.fixedParams.fixOutput = true
+    ;(wrapper.vm as any).outputState = '0x80000000'
+
+    const payload = (wrapper.vm as any).buildFixedPath()
+    expect(payload.inputMode).toBe('state')
+    expect(payload.inputDiff).toBe('0x0001')
+    expect(payload.outputDiff).toBe('0x80000000')
+  })
+
+  it('fixOutput 为 false 时整体省略 outputDiff 键（State 模式）', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    const store = useAnalysisStore()
+    store.fixedParams.fixOutput = false
+
+    const payload = (wrapper.vm as any).buildFixedPath()
+    expect('outputDiff' in payload).toBe(false)
+    expect(payload.inputDiff).toBe('0x0001')
+  })
+
+  it('fixOutput 为 false 时整体省略 outputDiff 键（分支模式）', async () => {
+    const projectStore = useProjectStore()
+    projectStore.updateConfig({ branchNum: 2 })
+    const wrapper = mountPanel()
+    await flushPromises()
+    const store = useAnalysisStore()
+    store.fixedParams.fixOutput = false
+    ;(wrapper.vm as any).inputMode = 'branch'
+    await wrapper.vm.$nextTick()
+
+    const payload = (wrapper.vm as any).buildFixedPath()
+    expect(payload.inputMode).toBe('branch')
+    expect('outputDiff' in payload).toBe(false)
+    expect(payload.inputDiff).toEqual(['0x0', '0x0'])
+  })
+
+  it('fixOutput 为 true 时分支模式 payload 带 outputDiff 数组', async () => {
+    const projectStore = useProjectStore()
+    projectStore.updateConfig({ branchNum: 2 })
+    const wrapper = mountPanel()
+    await flushPromises()
+    const store = useAnalysisStore()
+    store.fixedParams.fixOutput = true
+    ;(wrapper.vm as any).inputMode = 'branch'
+    await wrapper.vm.$nextTick()
+
+    const payload = (wrapper.vm as any).buildFixedPath()
+    expect(Array.isArray(payload.outputDiff)).toBe(true)
+    expect(payload.outputDiff).toHaveLength(2)
+  })
+
+  it('buildFixedPath 携带 fixedStrategy，并随提交传给服务', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    const store = useAnalysisStore()
+    store.fixedParams.fixedStrategy = 'optimal'
+
+    const payload = (wrapper.vm as any).buildFixedPath()
+    expect(payload.fixedStrategy).toBe('optimal')
+
+    await (wrapper.vm as any).submitAnalysis()
+    await flushPromises()
+    expect(startDiffSpy).toHaveBeenCalledTimes(1)
+    const sent = startDiffSpy.mock.calls[0]?.[1] as Record<string, any>
+    expect(sent.fixedStrategy).toBe('optimal')
+    expect('outputDiff' in sent).toBe(true)
+  })
+
+  it('搜索策略单选：枚举所有轨迹 / 只求最优，各带一行提示', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    const store = useAnalysisStore()
+
+    expect(wrapper.text()).toContain('搜索策略')
+    expect(wrapper.text()).toContain('枚举所有轨迹')
+    expect(wrapper.text()).toContain('枚举从该输入出发的轨迹（不按权重排序）')
+    expect(wrapper.text()).toContain('只求最优')
+    expect(wrapper.text()).toContain('直接给该输入下的最小权重（推荐，更快）')
+    expect(store.fixedParams.fixedStrategy).toBe('enumerate')
   })
 })

@@ -56,6 +56,8 @@ export const useLinearAnalysisService = () => {
                     maxWeight: analysisStore.autoParams.maxWeight,
                     limit: analysisStore.autoParams.limit,
                     strategy: analysisStore.autoParams.strategy,
+                    // 固定路径搜索策略（enumerate 枚举轨迹 / optimal 只求最小权重）
+                    fixedStrategy: fixedPath?.fixedStrategy || analysisStore.fixedParams.fixedStrategy,
                 },
                 constraints
             }

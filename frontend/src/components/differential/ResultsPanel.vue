@@ -53,7 +53,18 @@
         v-if="data.data?.total_probability !== undefined"
         class="fixed-path-summary"
       >
-        <h3 class="section-title">差分概率摘要</h3>
+        <h3 class="section-title">
+          差分概率摘要
+          <el-tag
+            v-if="isOptimal"
+            class="strategy-tag"
+            type="success"
+            size="small"
+            effect="plain"
+          >
+            最优
+          </el-tag>
+        </h3>
         <el-alert
           v-if="data.data.is_impossible"
           title="该差分为不可能差分"
@@ -63,10 +74,19 @@
           show-icon
           class="impossible-banner"
         />
+        <el-alert
+          v-if="outputNotFixed"
+          class="output-free-alert"
+          title="未固定输出差分"
+          description="输出未固定，下面的概率只是「已枚举轨迹的概率和」，不是真实的 Pr[ΔX→ΔY]。"
+          type="info"
+          :closable="false"
+          show-icon
+        />
         <el-row :gutter="16">
           <el-col :span="8">
             <div class="info-item">
-              <span class="label">总概率 Pr[ΔX→ΔY]:</span>
+              <span class="label">{{ probabilityLabel }}</span>
               <span class="value">{{ data.data.total_probability }}</span>
               <span v-if="data.data.probability_power2" class="approx">
                 ≈ {{ data.data.probability_power2 }}
@@ -77,6 +97,7 @@
             <div class="info-item">
               <span class="label">轨迹数:</span>
               <span class="value">{{ data.data.trail_count }}</span>
+              <span v-if="isOptimal" class="approx">（最小权重）</span>
             </div>
           </el-col>
         </el-row>
@@ -168,6 +189,14 @@ const branchCount = computed(() => trails.value[0]?.branchValues.length ?? 0)
 
 const showCompare = ref(false)
 const compareTrails = ref<Trail[]>([])
+
+/** 后端未固定输出差分时的标记（旧结果没有该字段 → 视为已固定，保持原样） */
+const outputNotFixed = computed(() => props.data?.data?.output_fixed === false)
+/** 'optimal' 策略：该值是该输入下的最小权重，而非枚举出的轨迹集合 */
+const isOptimal = computed(() => props.data?.data?.strategy === 'optimal')
+const probabilityLabel = computed(() =>
+  outputNotFixed.value ? '已枚举轨迹的概率和:' : '总概率 Pr[ΔX→ΔY]:'
+)
 
 function onCompare(selected: Trail[]) {
   compareTrails.value = selected
@@ -283,6 +312,15 @@ const statusText = computed(() => {
 
     .impossible-banner {
       margin-bottom: 12px;
+    }
+
+    .output-free-alert {
+      margin-bottom: 12px;
+    }
+
+    .strategy-tag {
+      margin-left: 8px;
+      vertical-align: middle;
     }
 
     .info-item {

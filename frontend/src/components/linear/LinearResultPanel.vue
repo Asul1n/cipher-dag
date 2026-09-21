@@ -53,7 +53,18 @@
         v-if="data.data?.total_correlation !== undefined"
         class="fixed-path-summary"
       >
-        <h3 class="section-title">线性特征摘要</h3>
+        <h3 class="section-title">
+          线性特征摘要
+          <el-tag
+            v-if="isOptimal"
+            class="strategy-tag"
+            type="success"
+            size="small"
+            effect="plain"
+          >
+            最优
+          </el-tag>
+        </h3>
         <el-alert
           v-if="data.data.is_impossible"
           title="该掩码组合下无线性特征"
@@ -63,10 +74,19 @@
           show-icon
           class="impossible-banner"
         />
+        <el-alert
+          v-if="outputNotFixed"
+          class="output-free-alert"
+          title="未固定输出掩码"
+          description="输出未固定，下面的相关只是「已枚举轨迹的相关和」，不是真实的相关值。"
+          type="info"
+          :closable="false"
+          show-icon
+        />
         <el-row :gutter="16">
           <el-col :span="8">
             <div class="info-item">
-              <span class="label">总相关:</span>
+              <span class="label">{{ correlationLabel }}</span>
               <span class="value">{{ data.data.correlation_power2 || data.data.total_correlation }}</span>
             </div>
           </el-col>
@@ -74,6 +94,7 @@
             <div class="info-item">
               <span class="label">轨迹数:</span>
               <span class="value">{{ data.data.trail_count }}</span>
+              <span v-if="isOptimal" class="approx">（最小权重）</span>
             </div>
           </el-col>
         </el-row>
@@ -225,6 +246,14 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {
   compact: false
 })
+
+/** 后端未固定输出掩码时的标记（旧结果没有该字段 → 视为已固定，保持原样） */
+const outputNotFixed = computed(() => props.data?.data?.output_fixed === false)
+/** 'optimal' 策略：该值是该输入下的最小权重，而非枚举出的轨迹集合 */
+const isOptimal = computed(() => props.data?.data?.strategy === 'optimal')
+const correlationLabel = computed(() =>
+  outputNotFixed.value ? '已枚举轨迹的相关和:' : '总相关:'
+)
 
 // 原始 solutions 与首条解（STP 反例赋值字典）
 const solutions = computed<Array<Record<string, string>>>(() => props.data?.data?.solutions || [])
@@ -386,6 +415,15 @@ const statusText = computed(() => {
 
     .impossible-banner {
       margin-bottom: 12px;
+    }
+
+    .output-free-alert {
+      margin-bottom: 12px;
+    }
+
+    .strategy-tag {
+      margin-left: 8px;
+      vertical-align: middle;
     }
 
     .info-item {

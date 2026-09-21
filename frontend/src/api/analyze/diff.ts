@@ -10,23 +10,35 @@ export interface FixedPathParams {
   domain?: 'differential' | 'linear'
   inputMode: 'state' | 'branch'
   inputDiff: string | string[]
-  outputDiff: string | string[]
+  /** 输出差分/掩码：省略（undefined/null/空数组）表示不固定输出，后端不注入输出约束 */
+  outputDiff?: string | string[]
   searchDepth?: number
   maxActiveSBoxes?: number
   threshold?: string
+  /** 搜索策略：'enumerate' 枚举轨迹 | 'optimal' 只求最小权重 */
+  fixedStrategy?: 'enumerate' | 'optimal'
+}
+
+/** 输出是否真的被固定：undefined/null/空数组/空串都视为「输出自由」。 */
+function hasOutputDiff(outputDiff: FixedPathParams['outputDiff']): boolean {
+  if (outputDiff === undefined || outputDiff === null) return false
+  if (Array.isArray(outputDiff)) return outputDiff.length > 0
+  return String(outputDiff).trim() !== ''
 }
 
 /** 将固定路径参数转换为发送给后端的固定路径字段（纯函数，便于测试）。 */
 export function buildFixedPathExtras(fp: FixedPathParams): Record<string, any> {
-  return {
+  const extras: Record<string, any> = {
     domain: fp.domain || 'differential',
     inputMode: fp.inputMode,
     inputDiff: fp.inputDiff,
-    outputDiff: fp.outputDiff,
     searchDepth: fp.searchDepth,
     maxActiveSBoxes: fp.maxActiveSBoxes,
     threshold: fp.threshold,
   }
+  // 不固定输出时整个省略 outputDiff 键：后端据此不注入输出约束（输出自由）
+  if (hasOutputDiff(fp.outputDiff)) extras.outputDiff = fp.outputDiff
+  return extras
 }
 
 const apiClient = axios.create({
@@ -79,6 +91,8 @@ export const useDiffAnalysisService = () => {
                     maxWeight: analysisStore.autoParams.maxWeight,
                     limit: analysisStore.autoParams.limit,
                     strategy: analysisStore.autoParams.strategy,
+                    // 固定路径搜索策略（enumerate 枚举轨迹 / optimal 只求最小权重）
+                    fixedStrategy: fixedPath?.fixedStrategy || analysisStore.fixedParams.fixedStrategy,
                 },
                 constraints  // 新增：约束数据
             }

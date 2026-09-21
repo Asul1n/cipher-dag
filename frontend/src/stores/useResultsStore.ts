@@ -36,6 +36,11 @@ export interface AnalysisResult {
     correlation_power2?: string
     is_impossible?: boolean
     trail_count?: number
+    // Fixed-path (diff/linear) 固定路径元信息
+    /** 输出是否被固定。false 时 total_probability 只是「已枚举轨迹的概率和」，不是真实 Pr[ΔX→ΔY] */
+    output_fixed?: boolean
+    /** 搜索策略：'enumerate' 枚举轨迹 | 'optimal' 只求最小权重 */
+    strategy?: string
     // 「所有路径」(all_sat) 模式的返回/截断信息
     returned?: number
     truncated?: boolean
