@@ -26,7 +26,10 @@
           </div>
         </ParamCard>
 
-        <ParamCard label="δ 族切点 k" hint="留空取 r/2；族分解在该轮后的中间差分上分组">
+        <ParamCard
+          label="δ 族切点 k"
+          hint="留空取 1（早切，δ 族完整可读）；k 越大中间差分空间越大，族表会退化为截断样本、长尾占比升高"
+        >
           <el-input-number v-model="form.splitRound" :min="1" :max="form.rounds" />
         </ParamCard>
 
@@ -139,8 +142,8 @@ import {
 
 const HEX4 = /^[0-9a-fA-F]{1,4}$/
 const POLL_MS = 2000
-/** 实测：8 线程下每轮穷举约 0.68 分钟（4 轮 ≈ 2.7 分钟） */
-const MIN_PER_ROUND = 0.68
+/** 实测（4 线程、完整 2^32）：每轮约 1.6 分钟（4 轮 ≈ 6.4 分钟） */
+const MIN_PER_ROUND = 1.6
 
 const form = reactive({
   dx: '8100',

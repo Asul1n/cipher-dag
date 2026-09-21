@@ -119,7 +119,10 @@ async def start_dl_decomposition(payload: dict = Body(...)):
 
     split_round = payload.get("splitRound")
     if split_round is None:
-        split_round = max(1, rounds // 2)
+        # 默认 k=1（早切）：实测切点越大 δ 空间越爆炸，k=2 时 top-200 候选只覆盖
+        # 相关度的 ~7.6%、长尾占 57%，族表看不出结构；k=1 时整个 δ 空间仅约 126 个，
+        # 族是完整的。这也与复现报告"集中度要早切"的结论一致。
+        split_round = 1
     if not isinstance(split_round, int):
         raise HTTPException(status_code=400, detail="splitRound 必须是整数")
     split_round = max(1, min(rounds, split_round))
