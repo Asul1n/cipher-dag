@@ -64,9 +64,10 @@
         </template>
       </el-table-column>
 
-      <el-table-column prop="domain" label="类型" width="100">
+      <el-table-column prop="domain" label="类型" width="120">
         <template #default="{ row }">
-          <el-tag :type="row.data?.domain === 'linear' ? 'success' : 'primary'" size="small">
+          <el-tag v-if="row.dl" type="warning" size="small">差分线性分解</el-tag>
+          <el-tag v-else :type="row.data?.domain === 'linear' ? 'success' : 'primary'" size="small">
             {{ row.data?.domain === 'linear' ? '线性' : '差分' }}
           </el-tag>
         </template>
@@ -82,7 +83,10 @@
         </template>
       </el-table-column>
 
-      <el-table-column prop="paths_count" label="路径数" width="100" />
+      <!-- DL 分解没有"路径"概念，显示 '-'；其 δ 族行数在详情里看 -->
+      <el-table-column prop="paths_count" label="路径数" width="100">
+        <template #default="{ row }">{{ row.dl ? '-' : row.paths_count }}</template>
+      </el-table-column>
 
       <el-table-column prop="execution_time" label="耗时" width="100">
         <template #default="{ row }">
@@ -122,13 +126,15 @@
       width="60%"
       append-to-body
     >
+      <!-- 差分线性分解结果 -->
+      <DlDecompResult v-if="detailDl" :result="detailDl" />
       <!-- Linear Analysis Results -->
       <LinearResultPanel
-        v-if="detailData?.domain === 'linear'"
+        v-else-if="detailData?.domain === 'linear'"
         :data="detailData"
       />
       <!-- Differential Analysis Results -->
-      <ResultsPanel v-else :data="detailData" />
+      <ResultsPanel v-else-if="detailData" :data="detailData" />
     </el-dialog>
   </div>
 </template>
@@ -142,6 +148,8 @@ import RoundFunctionBadge from '@/components/roundfunc/RoundFunctionBadge.vue'
 import ResultsPanel from '@/components/differential/ResultsPanel.vue'
 import LinearResultPanel from '@/components/linear/LinearResultPanel.vue'
 import ResultsCompare from '@/components/differential/ResultsCompare.vue'
+import DlDecompResult from '@/components/results/DlDecompResult.vue'
+import type { DlDecompResult as DlDecompResultData } from '@/api/analyze/dlDecomp'
 
 const resultsStore = useResultsStore()
 
@@ -152,6 +160,8 @@ const selectedResults = ref<ResultsHistory[]>([])
 const showCompareDialog = ref(false)
 const showDetailDialog = ref(false)
 const detailData = ref<any>(null)
+/** 差分线性分解结果（与 detailData 互斥：DL 条目只有 dl，没有 data） */
+const detailDl = ref<DlDecompResultData | null>(null)
 
 // Computed
 const filteredResults = computed(() => {
@@ -189,6 +199,7 @@ const handleSelectionChange = (selection: ResultsHistory[]) => {
 
 const viewDetail = (row: ResultsHistory) => {
   detailData.value = row.data
+  detailDl.value = row.dl ?? null
   showDetailDialog.value = true
 }
 

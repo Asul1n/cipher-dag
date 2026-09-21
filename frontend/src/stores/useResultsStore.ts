@@ -6,6 +6,7 @@ import { useRoundFunctionGraph } from '@/composables/useRoundFunctionGraph'
 import { useProjectStore } from './useProjectStore'
 import { buildResultContext } from '@/utils/roundfuncGraph'
 import type { RoundFunctionResultContext } from '@/types/roundfunc'
+import type { DlDecompResult } from '@/api/analyze/dlDecomp'
 
 export interface AnalysisResult {
   task_id: string
@@ -50,7 +51,10 @@ export interface ResultsHistory {
   status: 'sat' | 'unsat' | 'timeout'
   paths_count: number
   execution_time: number
-  data: AnalysisResult
+  /** 差分/线性分析结果。DL 分解条目没有该字段（见 dl） */
+  data?: AnalysisResult
+  /** 差分线性分解结果。有该字段的条目在历史里显示为「差分线性分解」 */
+  dl?: DlDecompResult
 }
 
 const STORAGE_KEY = 'crypto_analysis_results'
@@ -143,6 +147,32 @@ export const useResultsStore = defineStore('results', () => {
     saveToStorage()
   }
 
+  /** 记录一次差分线性分解结果到历史（与 setCurrentResult 共用持久化与上限截断）。 */
+  const addDlDecomposition = (payload: {
+    algorithm: string
+    rounds: number
+    executionTime: number
+    dl: DlDecompResult
+  }) => {
+    const historyItem: ResultsHistory = {
+      id: generateId(),
+      timestamp: new Date(),
+      algorithm: payload.algorithm,
+      rounds: payload.rounds,
+      // DL 分解成功即记一条；失败不落历史
+      status: 'sat',
+      // DL 没有"路径"概念，用 δ 族行数占位（历史表对 DL 条目显示 '-'）
+      paths_count: payload.dl.families.rows.length,
+      execution_time: payload.executionTime ?? 0,
+      dl: payload.dl,
+    }
+    historyResults.value.unshift(historyItem)
+    if (historyResults.value.length > MAX_HISTORY) {
+      historyResults.value = historyResults.value.slice(0, MAX_HISTORY)
+    }
+    saveToStorage()
+  }
+
   const deleteResult = (id: string) => {
     historyResults.value = historyResults.value.filter(r => r.id !== id)
     selectedResults.value = selectedResults.value.filter(r => r.id !== id)
@@ -175,6 +205,7 @@ export const useResultsStore = defineStore('results', () => {
 
     // Actions
     setCurrentResult,
+    addDlDecomposition,
     deleteResult,
     clearHistory,
     toggleSelection
