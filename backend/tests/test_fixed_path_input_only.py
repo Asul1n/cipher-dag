@@ -115,6 +115,50 @@ def test_optimal_strategy_returns_min_weight_for_that_input():
     assert res["solutions"][0]["output2_r4"] == "0x840A"
 
 
+def test_input_only_enumerate_respects_weight_threshold():
+    """只固定输入 + 枚举 + 权重阈值 8 → 返回的路径全部 weight ≤ 8 且按升序。
+
+    用论文输入 (0211,0a04)：该输入 4 轮的最小权重是 7（论文的 2^-7），
+    故阈值 8 下应恰好返回那一条（而不是任意枚举出的 2^-47 级路径）。
+    """
+    res = run_fixed_path(_speck32_payload(
+        inputDiff=["0x0211", "0x0a04"],
+        solverConfig={"engine": "stp", "timeout": 300, "pathLimit": 100,
+                      "fixedStrategy": "enumerate", "weightThreshold": 8},
+    ))
+    assert res["output_fixed"] is False
+    assert res["weights_sorted"] is True
+    weights = [int(m["total_weight"], 16) for m in res["solutions"]]
+    assert weights, "阈值 8 下应至少返回那条 2^-7"
+    assert max(weights) <= 8, f"超出阈值的路径: {weights}"
+    assert weights == sorted(weights), f"应按权重升序: {weights}"
+    assert weights[0] == 7
+
+
+def test_input_only_enumerate_without_threshold_gives_best_limit():
+    """不给阈值（0）→ 只给最好的 limit 条，仍按升序。"""
+    res = run_fixed_path(_speck32_payload(
+        inputDiff=["0x2800", "0x0010"],
+        solverConfig={"engine": "stp", "timeout": 300, "pathLimit": 3,
+                      "fixedStrategy": "enumerate"},
+    ))
+    weights = [int(m["total_weight"], 16) for m in res["solutions"]]
+    assert len(weights) <= 3
+    assert weights == sorted(weights)
+    assert weights[0] == 5, f"该输入最优为 5，实际 {weights}"
+
+
+def test_output_fixed_still_arbitrary_order():
+    """输入输出都固定时保持原语义（阻塞枚举，不排序）→ weights_sorted=False。"""
+    res = run_fixed_path(_speck32_payload(
+        inputDiff=["0x2800", "0x0010"],
+        outputDiff=["0x8000", "0x840A"],
+        solverConfig={"engine": "stp", "timeout": 300, "pathLimit": 10},
+    ))
+    assert res["output_fixed"] is True
+    assert res["weights_sorted"] is False
+
+
 def test_linear_input_only_optimal():
     """线性侧同样支持：只固定输入掩码 + optimal → 1 轮最小权重 1。
 
