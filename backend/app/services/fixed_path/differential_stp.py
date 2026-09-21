@@ -87,7 +87,7 @@ class FixedDifferentialStpHandler:
             "engine": "stp",
             "domain": "differential",
             "solve_status": solve_status,
-            "total_probability": round(total_prob, 12),
+            "total_probability": round(total_prob, 18),
             "probability_power2": f"2^-{-math.log2(total_prob):.2f}" if total_prob > 0 else "0",
             "trail_count": len(trails),
             "is_impossible": (not trails and not timeout),

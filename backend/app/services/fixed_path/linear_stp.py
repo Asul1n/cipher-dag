@@ -100,7 +100,7 @@ class FixedLinearStpHandler:
             "engine": "stp",
             "domain": "linear",
             "solve_status": solve_status,
-            "total_correlation": total_corr,
+            "total_correlation": round(total_corr, 18),
             "correlation_power2": correlation_power2,
             "total_bias": correlation_power2,
             "trail_count": len(trails),
