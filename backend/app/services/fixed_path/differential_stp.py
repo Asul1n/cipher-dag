@@ -32,10 +32,12 @@ class FixedDifferentialStpHandler:
         solver_config = self.payload.get('solverConfig', {}) or {}
         solver_timeout = int(solver_config.get('timeout', 120))
         limit = int(solver_config.get('pathLimit', 100))
-        # enumerate：枚举轨迹（原行为）；optimal：直接求该输入下的最小权重
+        # enumerate：枚举轨迹；optimal：直接求该输入下的最小权重
         strategy = str(solver_config.get('fixedStrategy', 'enumerate'))
         if strategy not in ('enumerate', 'optimal'):
             raise ValueError(f"未知的 fixedStrategy: {strategy}（可选 enumerate/optimal）")
+        # 权重上限（0 = 不限）。仅"只固定输入 + 枚举"时生效。
+        weight_threshold = int(solver_config.get('weightThreshold', 0) or 0)
 
         cipher_request = CipherRequest(**self.payload)
         analyzer = StpDiffAnalyzer(cipher_request)
@@ -52,27 +54,40 @@ class FixedDifferentialStpHandler:
         round_num = int(self.basic_params.get('roundNum', 1))
 
         solver = STPSolver(timeout=solver_timeout)
+        truncated = False
         try:
             if strategy == 'optimal':
                 # 求该输入下的最小权重：不做枚举，扫描 0..上界，第一个 SAT 即最优
                 max_w = solver._compute_max_weight(cvc_code) or 128
                 trails = solver._run_optimal_search(cvc_code, max_w, 1)
+                weights_sorted = True
+            elif not output_diff:
+                # 只固定输入：按权重升序枚举 weight <= 阈值 的轨迹（好路径在前，最多 limit 条）
+                trails = solver._run_all_sat(cvc_code, limit, weight_threshold)
+                weights_sorted = True
+                truncated = bool(getattr(solver, 'last_all_sat_truncated', False))
             else:
+                # 输入输出都固定：阻塞枚举 + 精确总概率（原行为；顺序任意）
                 trails = solver.run_fixed_path(cvc_code, limit=limit)
+                weights_sorted = False
         except STPTimeoutError as e:
             trails = e.partial_results
             timeout = True
+            weights_sorted = False
         else:
             timeout = False
 
         return self._build_result(trails, round(time.time() - start, 2), timeout,
                                   io_map=io_map, round_num=round_num,
-                                  output_fixed=bool(output_diff), strategy=strategy)
+                                  output_fixed=bool(output_diff), strategy=strategy,
+                                  weights_sorted=weights_sorted,
+                                  weight_threshold=weight_threshold, truncated=truncated)
 
     def _build_result(self, trails: List[Dict[str, str]], execution_time: float,
                       timeout: bool, io_map: Dict[str, List[str]],
                       round_num: int, output_fixed: bool = True,
-                      strategy: str = 'enumerate') -> Dict[str, Any]:
+                      strategy: str = 'enumerate', weights_sorted: bool = False,
+                      weight_threshold: int = 0, truncated: bool = False) -> Dict[str, Any]:
         total_prob = 0.0
         for model in trails:
             weight = self._trail_weight(model)
@@ -98,6 +113,11 @@ class FixedDifferentialStpHandler:
             # 输出差分是否被固定；为 False 时 total_probability 只是"已枚举轨迹的概率和"
             "output_fixed": output_fixed,
             "strategy": strategy,
+            # 返回的轨迹是否按权重升序（决定前端「最优权重」卡是否可信）
+            "weights_sorted": weights_sorted,
+            "weight_threshold": weight_threshold,
+            "truncated": truncated,
+            "returned": len(trails),
         }
 
     @staticmethod

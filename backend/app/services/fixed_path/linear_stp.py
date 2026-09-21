@@ -35,6 +35,8 @@ class FixedLinearStpHandler:
         strategy = str(solver_config.get('fixedStrategy', 'enumerate'))
         if strategy not in ('enumerate', 'optimal'):
             raise ValueError(f"未知的 fixedStrategy: {strategy}（可选 enumerate/optimal）")
+        # 权重上限（0 = 不限）。仅"只固定输入 + 枚举"时生效。
+        weight_threshold = int(solver_config.get('weightThreshold', 0) or 0)
 
         analyzer = StpLinearAnalyzer(self.payload)
         analyzer.set_user_constraints(self.payload.get('constraints', []) or [])
@@ -59,27 +61,41 @@ class FixedLinearStpHandler:
         )
 
         solver = STPSolver(timeout=solver_timeout)
+        truncated = False
         try:
             if strategy == 'optimal':
                 max_w = solver._compute_max_weight(cvc_code) or 128
                 trails = solver._run_optimal_search(cvc_code, max_w, 1)
+                weights_sorted = True
+            elif not output_mask:
+                # 只固定输入：按权重升序枚举 weight <= 阈值 的轨迹
+                trails = solver._run_all_sat(cvc_code, limit, weight_threshold)
+                weights_sorted = True
+                truncated = bool(getattr(solver, 'last_all_sat_truncated', False))
             else:
+                # 输入输出都固定：阻塞枚举 + 精确总相关（原行为；顺序任意）
                 trails = solver.run_fixed_path(cvc_code, limit=limit)
+                weights_sorted = False
         except STPTimeoutError as e:
             trails = e.partial_results
             timeout = True
+            weights_sorted = False
         else:
             timeout = False
 
         return self._build_result(trails, round(time.time() - start, 2), timeout,
                                   io_map=io_map, round_num=round_num, branch_num=branch_num,
                                   input_masks=input_masks, output_masks=output_masks,
-                                  output_fixed=bool(output_mask), strategy=strategy)
+                                  output_fixed=bool(output_mask), strategy=strategy,
+                                  weights_sorted=weights_sorted,
+                                  weight_threshold=weight_threshold, truncated=truncated)
 
     def _build_result(self, trails: List[Dict[str, str]], execution_time: float,
                       timeout: bool, io_map: Dict[str, List[str]], round_num: int,
                       branch_num: int, input_masks: List[str], output_masks: List[str],
-                      output_fixed: bool = True, strategy: str = 'enumerate') -> Dict[str, Any]:
+                      output_fixed: bool = True, strategy: str = 'enumerate',
+                      weights_sorted: bool = False, weight_threshold: int = 0,
+                      truncated: bool = False) -> Dict[str, Any]:
         total_corr = 0.0
         for model in trails:
             weight = self._trail_weight(model)
@@ -115,6 +131,10 @@ class FixedLinearStpHandler:
             # 输出掩码是否被固定；false 时 total_correlation 只是"已枚举轨迹的相关和"
             "output_fixed": output_fixed,
             "strategy": strategy,
+            "weights_sorted": weights_sorted,
+            "weight_threshold": weight_threshold,
+            "truncated": truncated,
+            "returned": len(trails),
         }
 
     @staticmethod
