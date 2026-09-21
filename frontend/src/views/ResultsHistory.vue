@@ -244,6 +244,11 @@ const handleClearHistory = async () => {
 
 <style scoped lang="scss">
 .results-history-page {
+  // App.vue 有 overflow:hidden，每个页面必须自己管滚动（同 ConfigPageLayout 的约定）；
+  // 本页此前漏了这三条，条目一多就被裁剪、页面滚不动。
+  height: 100%;
+  box-sizing: border-box;
+  overflow-y: auto;
   padding: 20px;
 
   .toolbar {
