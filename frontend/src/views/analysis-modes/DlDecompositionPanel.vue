@@ -76,30 +76,27 @@
           </div>
 
           <h4 class="subsection-title">δ 族分解（切点 k={{ result.split_round }}）</h4>
-          <!-- 普通表格而非 el-table：el-table 的列在挂载时注册，行会晚一拍渲染，
-               结果区刚出现时读不到行内容（模式页的测试按同步文本断言） -->
-          <table class="family-table">
-            <thead>
-              <tr>
-                <th>δ (x / y)</th>
-                <th>Pr[δ]</th>
-                <th>C_δ</th>
-                <th>对总相关的贡献</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="(row, i) in familyRows" :key="i">
-                <td>{{ row.delta.x }} / {{ row.delta.y }}</td>
-                <td>{{ row.pr.toExponential(3) }}</td>
-                <td>{{ row.c_delta === null ? '—' : row.c_delta.toFixed(6) }}</td>
-                <td>
-                  <span :class="{ negative: row.contribution < 0 }">
-                    {{ row.contribution.toExponential(3) }}
-                  </span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+          <!-- el-table 的列在挂载时注册、行会晚一拍渲染；测试在断言前 await nextTick() -->
+          <el-table :data="familyRows" size="small" border>
+            <el-table-column label="δ (x / y)" min-width="130">
+              <template #default="{ row }">{{ row.delta.x }} / {{ row.delta.y }}</template>
+            </el-table-column>
+            <el-table-column label="Pr[δ]" min-width="120">
+              <template #default="{ row }">{{ row.pr.toExponential(3) }}</template>
+            </el-table-column>
+            <el-table-column label="C_δ" min-width="120">
+              <template #default="{ row }">
+                {{ row.c_delta === null ? '—' : row.c_delta.toFixed(6) }}
+              </template>
+            </el-table-column>
+            <el-table-column label="对总相关的贡献" min-width="150">
+              <template #default="{ row }">
+                <span :class="{ negative: row.contribution < 0 }">
+                  {{ row.contribution.toExponential(3) }}
+                </span>
+              </template>
+            </el-table-column>
+          </el-table>
           <div class="tail-note">
             长尾（未单独列出的 δ 合计）：{{ result.families.tail.contribution.toExponential(3) }}
             ｜ 共 {{ result.families.tail.cnt.toLocaleString() }} 个状态

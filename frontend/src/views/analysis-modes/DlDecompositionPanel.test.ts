@@ -1,5 +1,6 @@
 // frontend/src/views/analysis-modes/DlDecompositionPanel.test.ts
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import ElementPlus from 'element-plus'
@@ -74,6 +75,7 @@ describe('DlDecompositionPanel', () => {
     const w = mountPanel()
     await w.find('[data-testid="dl-start"]').trigger('click')
     await vi.waitFor(() => expect(w.text()).toContain('2^-1.2342'))
+    await nextTick()   // el-table 的行晚一拍渲染
     const text = w.text()
     expect(text).toContain('2^-0.341')          // 真值
     expect(text).toContain('2^0.8932')          // 倍数差
