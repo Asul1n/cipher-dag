@@ -35,9 +35,14 @@ def pick_candidates(dx: int, dy: int, mx: int, my: int, rounds: int,
 
 
 def sweep(dx: int, dy: int, mx: int, my: int, rounds: int, split_round: int,
-          blocks: int = TOTAL_BLOCKS, workers: int = 8, top_k: int = 200,
+          blocks: int = TOTAL_BLOCKS, workers: int = 4, top_k: int = 200,
           progress_cb: Optional[Callable[[int, int], None]] = None) -> dict:
-    """穷举 blocks 块，返回相关度分子与 δ 族。"""
+    """穷举 blocks 块，返回相关度分子与 δ 族。
+
+    `workers` 默认 **4**（不是 8）：单次 scan_block 峰值约 1.17 GB，峰值内存 ≈ workers × 1.2 GB。
+    实测 8 并发会到约 11 GB、在 15 GB 机器上被 OOM 杀掉（表现为无 traceback 的静默退出）。
+    4 并发约 4.7 GB，速度约 0.64 s/块（256 块 ≈ 2.7 分钟），是内存与速度的折中。
+    """
     t0 = time.time()
     watched = pick_candidates(dx, dy, mx, my, rounds, split_round, top_k)
     k = len(watched)
@@ -50,22 +55,28 @@ def sweep(dx: int, dy: int, mx: int, my: int, rounds: int, split_round: int,
     def scan(c: int):
         return scan_block(c, dx, dy, mx, my, rounds, split_round)
 
+    # 分块提交：一次最多 workers 个在飞，避免 ex.map(全部 256 块) 的保序缓冲。
+    # 实测单次 scan_block 峰值约 1.17 GB（2^24 长的多个 int32/int64 数组 + 轮内临时量），
+    # 若一次提交全部块，完成结果会按序缓冲 → 峰值可达 11 GB 而被 OOM 杀掉（无 traceback）。
+    batch = max(1, workers)
     with ThreadPoolExecutor(max_workers=workers) as ex:
-        for D, sign in ex.map(scan, range(blocks)):
-            corr_sum += int(sign.sum())
-            if k:
-                pos = np.searchsorted(watched, D)
-                np.clip(pos, 0, k - 1, out=pos)
-                hit = watched[pos] == D
-                if hit.any():
-                    idx = pos[hit]
-                    # bincount 需要 float 权重；这里所有整数都 < 2^53，float64 精确
-                    cnt += np.bincount(idx, minlength=k).astype(np.int64)
-                    acc += np.bincount(idx, weights=sign[hit].astype(np.float64),
-                                       minlength=k).astype(np.int64)
-            done += 1
-            if progress_cb:
-                progress_cb(done, blocks)
+        for start in range(0, blocks, batch):
+            chunk = range(start, min(start + batch, blocks))
+            for D, sign in ex.map(scan, chunk):
+                corr_sum += int(sign.sum())
+                if k:
+                    pos = np.searchsorted(watched, D)
+                    np.clip(pos, 0, k - 1, out=pos)
+                    hit = watched[pos] == D
+                    if hit.any():
+                        idx = pos[hit]
+                        # bincount 需要 float 权重；这里所有整数都 < 2^53，float64 精确
+                        cnt += np.bincount(idx, minlength=k).astype(np.int64)
+                        acc += np.bincount(idx, weights=sign[hit].astype(np.float64),
+                                           minlength=k).astype(np.int64)
+                done += 1
+                if progress_cb:
+                    progress_cb(done, blocks)
 
     watched_cnt = int(cnt.sum())
     watched_acc = int(acc.sum())
