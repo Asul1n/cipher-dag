@@ -23,13 +23,19 @@ class FixedDifferentialStpHandler:
         start = time.time()
         input_mode = self.payload.get('inputMode', 'state')
         input_diff = self.payload.get('inputDiff')
+        # 输出差分可选：留空 → 不注入输出约束，输出自由。
         output_diff = self.payload.get('outputDiff')
-        if not input_diff or not output_diff:
-            raise ValueError("固定路径差分需要提供 inputDiff 和 outputDiff")
+        if not input_diff:
+            raise ValueError(
+                "固定路径差分需要提供 inputDiff（outputDiff 可选：留空则输出自由）")
 
         solver_config = self.payload.get('solverConfig', {}) or {}
         solver_timeout = int(solver_config.get('timeout', 120))
         limit = int(solver_config.get('pathLimit', 100))
+        # enumerate：枚举轨迹（原行为）；optimal：直接求该输入下的最小权重
+        strategy = str(solver_config.get('fixedStrategy', 'enumerate'))
+        if strategy not in ('enumerate', 'optimal'):
+            raise ValueError(f"未知的 fixedStrategy: {strategy}（可选 enumerate/optimal）")
 
         cipher_request = CipherRequest(**self.payload)
         analyzer = StpDiffAnalyzer(cipher_request)
@@ -47,7 +53,12 @@ class FixedDifferentialStpHandler:
 
         solver = STPSolver(timeout=solver_timeout)
         try:
-            trails = solver.run_fixed_path(cvc_code, limit=limit)
+            if strategy == 'optimal':
+                # 求该输入下的最小权重：不做枚举，扫描 0..上界，第一个 SAT 即最优
+                max_w = solver._compute_max_weight(cvc_code) or 128
+                trails = solver._run_optimal_search(cvc_code, max_w, 1)
+            else:
+                trails = solver.run_fixed_path(cvc_code, limit=limit)
         except STPTimeoutError as e:
             trails = e.partial_results
             timeout = True
@@ -55,11 +66,13 @@ class FixedDifferentialStpHandler:
             timeout = False
 
         return self._build_result(trails, round(time.time() - start, 2), timeout,
-                                  io_map=io_map, round_num=round_num)
+                                  io_map=io_map, round_num=round_num,
+                                  output_fixed=bool(output_diff), strategy=strategy)
 
     def _build_result(self, trails: List[Dict[str, str]], execution_time: float,
                       timeout: bool, io_map: Dict[str, List[str]],
-                      round_num: int) -> Dict[str, Any]:
+                      round_num: int, output_fixed: bool = True,
+                      strategy: str = 'enumerate') -> Dict[str, Any]:
         total_prob = 0.0
         for model in trails:
             weight = self._trail_weight(model)
@@ -82,6 +95,9 @@ class FixedDifferentialStpHandler:
             "round_num": round_num,
             "io_map": io_map,
             "timeout": timeout,
+            # 输出差分是否被固定；为 False 时 total_probability 只是"已枚举轨迹的概率和"
+            "output_fixed": output_fixed,
+            "strategy": strategy,
         }
 
     @staticmethod

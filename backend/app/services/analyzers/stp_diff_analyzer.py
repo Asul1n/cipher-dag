@@ -138,12 +138,16 @@ class StpDiffAnalyzer(BaseGraphParser):
 
         width_hex = self.default_width // 4
         input_values = self._normalize_branch_diff(fp['input_diff'], width_hex)
-        output_values = self._normalize_branch_diff(fp['output_diff'], width_hex)
+        # 输出差分可选：留空（None/空串/空列表）则不注入输出约束，输出自由。
+        output_diff = fp.get('output_diff')
+        output_values = (
+            self._normalize_branch_diff(output_diff, width_hex) if output_diff else None
+        )
 
         if len(input_values) != len(input_map):
             raise ValueError(
                 f"输入差分分支数 {len(input_values)} 与实际输入节点数 {len(input_map)} 不符")
-        if len(output_values) != len(output_map):
+        if output_values is not None and len(output_values) != len(output_map):
             raise ValueError(
                 f"输出差分分支数 {len(output_values)} 与实际输出节点数 {len(output_map)} 不符")
 
@@ -155,7 +159,10 @@ class StpDiffAnalyzer(BaseGraphParser):
             self.backend.constraints.append(f"ASSERT({var} = 0hex{input_values[b - 1]});")
             logger.info(f"固定输入差分: {var} = 0hex{input_values[b - 1]}")
 
-        # 固定输出差分（最后一轮输出，按第 N 轮图的分支顺序）
+        # 固定输出差分（最后一轮输出，按第 N 轮图的分支顺序）；输出留空则跳过
+        if output_values is None:
+            logger.info("未提供输出差分 → 输出自由，不注入输出约束")
+            return
         for b in range(1, len(output_map) + 1):
             nid = output_map[b]
             var = f"output{b}_r{self.round_num}"

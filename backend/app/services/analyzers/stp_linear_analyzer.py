@@ -112,12 +112,16 @@ class StpLinearAnalyzer(BaseGraphParser):
 
         width_hex = self.default_width // 4
         input_values = self._normalize_branch_mask(fp['input_mask'], width_hex)
-        output_values = self._normalize_branch_mask(fp['output_mask'], width_hex)
+        # 输出掩码可选：留空则不注入输出约束（输出自由），与差分侧一致
+        output_mask = fp.get('output_mask')
+        output_values = (
+            self._normalize_branch_mask(output_mask, width_hex) if output_mask else None
+        )
 
         if len(input_values) != len(input_map):
             raise ValueError(
                 f"输入掩码分支数 {len(input_values)} 与实际输入节点数 {len(input_map)} 不符")
-        if len(output_values) != len(output_map):
+        if output_values is not None and len(output_values) != len(output_map):
             raise ValueError(
                 f"输出掩码分支数 {len(output_values)} 与实际输出节点数 {len(output_map)} 不符")
 
@@ -129,7 +133,10 @@ class StpLinearAnalyzer(BaseGraphParser):
             self.backend.constraints.append(f"ASSERT({var} = 0hex{input_values[b - 1]});")
             logger.info(f"固定输入掩码: {var} = 0hex{input_values[b - 1]}")
 
-        # 固定输出掩码（最后一轮输出，按第 N 轮图的分支顺序）
+        # 固定输出掩码（最后一轮输出，按第 N 轮图的分支顺序）；输出留空则跳过
+        if output_values is None:
+            logger.info("未提供输出掩码 → 输出自由，不注入输出约束")
+            return
         for b in range(1, len(output_map) + 1):
             nid = output_map[b]
             var = f"output{b}_r{self.round_num}"
