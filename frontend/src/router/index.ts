@@ -47,6 +47,12 @@ const router = createRouter({
               meta: { title: 'DLCT 分析' }
             },
             {
+              path: 'dl-decomposition',
+              name: 'analysis-dl-decomposition',
+              component: () => import('@/views/analysis-modes/DlDecompositionPanel.vue'),
+              meta: { title: '差分线性分解' }
+            },
+            {
               path: '',
               redirect: '/analysis/auto'
             }
