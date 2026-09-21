@@ -22,13 +22,19 @@ class FixedLinearStpHandler:
         start = time.time()
         input_mode = self.payload.get('inputMode', 'state')
         input_mask = self.payload.get('inputDiff')
+        # 输出掩码可选：留空 → 不注入输出约束，输出自由（与差分侧一致）
         output_mask = self.payload.get('outputDiff')
-        if not input_mask or not output_mask:
-            raise ValueError("固定路径线性分析需要提供 inputDiff 和 outputDiff")
+        if not input_mask:
+            raise ValueError(
+                "固定路径线性分析需要提供 inputDiff（outputDiff 可选：留空则输出自由）")
 
         solver_config = self.payload.get('solverConfig', {}) or {}
         solver_timeout = int(solver_config.get('timeout', 120))
         limit = int(solver_config.get('pathLimit', 100))
+        # enumerate：枚举轨迹（原行为）；optimal：直接求该输入下的最小权重
+        strategy = str(solver_config.get('fixedStrategy', 'enumerate'))
+        if strategy not in ('enumerate', 'optimal'):
+            raise ValueError(f"未知的 fixedStrategy: {strategy}（可选 enumerate/optimal）")
 
         analyzer = StpLinearAnalyzer(self.payload)
         analyzer.set_user_constraints(self.payload.get('constraints', []) or [])
@@ -47,11 +53,18 @@ class FixedLinearStpHandler:
         # 规范化固定掩码供前端展示（复用 analyzer 的归一化逻辑，0x 前缀）
         width_hex = analyzer.default_width // 4
         input_masks = [f"0x{v}" for v in analyzer._normalize_branch_mask(input_mask, width_hex)]
-        output_masks = [f"0x{v}" for v in analyzer._normalize_branch_mask(output_mask, width_hex)]
+        output_masks = (
+            [f"0x{v}" for v in analyzer._normalize_branch_mask(output_mask, width_hex)]
+            if output_mask else []
+        )
 
         solver = STPSolver(timeout=solver_timeout)
         try:
-            trails = solver.run_fixed_path(cvc_code, limit=limit)
+            if strategy == 'optimal':
+                max_w = solver._compute_max_weight(cvc_code) or 128
+                trails = solver._run_optimal_search(cvc_code, max_w, 1)
+            else:
+                trails = solver.run_fixed_path(cvc_code, limit=limit)
         except STPTimeoutError as e:
             trails = e.partial_results
             timeout = True
@@ -60,11 +73,13 @@ class FixedLinearStpHandler:
 
         return self._build_result(trails, round(time.time() - start, 2), timeout,
                                   io_map=io_map, round_num=round_num, branch_num=branch_num,
-                                  input_masks=input_masks, output_masks=output_masks)
+                                  input_masks=input_masks, output_masks=output_masks,
+                                  output_fixed=bool(output_mask), strategy=strategy)
 
     def _build_result(self, trails: List[Dict[str, str]], execution_time: float,
                       timeout: bool, io_map: Dict[str, List[str]], round_num: int,
-                      branch_num: int, input_masks: List[str], output_masks: List[str]) -> Dict[str, Any]:
+                      branch_num: int, input_masks: List[str], output_masks: List[str],
+                      output_fixed: bool = True, strategy: str = 'enumerate') -> Dict[str, Any]:
         total_corr = 0.0
         for model in trails:
             weight = self._trail_weight(model)
@@ -97,6 +112,9 @@ class FixedLinearStpHandler:
             "output_masks": output_masks,
             "round_masks": round_masks,
             "timeout": timeout,
+            # 输出掩码是否被固定；false 时 total_correlation 只是"已枚举轨迹的相关和"
+            "output_fixed": output_fixed,
+            "strategy": strategy,
         }
 
     @staticmethod

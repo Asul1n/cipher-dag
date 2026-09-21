@@ -115,6 +115,25 @@ def test_optimal_strategy_returns_min_weight_for_that_input():
     assert res["solutions"][0]["output2_r4"] == "0x840A"
 
 
+def test_linear_input_only_optimal():
+    """线性侧同样支持：只固定输入掩码 + optimal → 1 轮最小权重 1。
+
+    依据：论文那条 1 轮线性路径 (0008,0008) → (5820,4020) 权重 1（相关 2^-1），
+    故固定输入掩码 (0008,0008)、1 轮、求最优 → 应得最小权重 1。
+    """
+    payload = _speck32_payload(
+        domain="linear",
+        inputDiff=["0x0008", "0x0008"],
+        solverConfig={"engine": "stp", "timeout": 300, "fixedStrategy": "optimal"},
+    )
+    payload["basicParams"]["roundNum"] = 1
+    res = run_fixed_path(payload)
+    assert res["output_fixed"] is False
+    assert res["strategy"] == "optimal"
+    assert res["solve_status"] == "sat"
+    assert int(res["solutions"][0]["total_weight"], 16) == 1
+
+
 def test_optimal_strategy_is_cheaper_than_enumerating():
     """求最优只需几次 STP 调用，不该走枚举路径。"""
     res = run_fixed_path(_speck32_payload(
