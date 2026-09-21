@@ -11,7 +11,7 @@
       <el-col :span="8">
         <el-card shadow="hover" class="stat-card">
           <div class="stat-value">{{ optimalWeight }}</div>
-          <div class="stat-label">最优权重</div>
+          <div class="stat-label">{{ weightLabel }}</div>
         </el-card>
       </el-col>
       <el-col :span="8">
@@ -21,6 +21,12 @@
         </el-card>
       </el-col>
     </el-row>
+
+    <div v-if="weightsNotOrdered" class="sample-warning">
+      返回的轨迹<strong>未按权重排序</strong>（枚举返回的是任意满足解），
+      上面的「样本最小权重」只是这 {{ trails.length }} 条里最小的，
+      <strong>不是这条路径的最优权重</strong>。想求最优请把「搜索策略」设为「只求最优」。
+    </div>
 
     <el-card shadow="never" class="chart-card">
       <template #header>
@@ -57,8 +63,14 @@ const props = withDefaults(
     engine?: string
     /** 后端标记：枚举因撞上返回上限而提前停止 → 分布只是样本 */
     truncated?: boolean
+    /**
+     * 返回的轨迹是否按权重有序。为 false 时「最优权重」只是**样本里最小的那条**，
+     * 不能称作最优（固定路径的枚举不排序：STP 返回任意满足解）。
+     * 默认 true（所有路径按权重升序枚举、或 optimal 单条即最优）。
+     */
+    weightsOrdered?: boolean
   }>(),
-  { mode: 'diff', executionTime: undefined, engine: 'stp', truncated: false },
+  { mode: 'diff', executionTime: undefined, engine: 'stp', truncated: false, weightsOrdered: true },
 )
 
 const optimalWeight = computed(() =>
@@ -66,7 +78,14 @@ const optimalWeight = computed(() =>
 )
 
 /** 差分看概率 2^-w；线性看相关 2^-w（同一数值，语义不同） */
-const thirdLabel = computed(() => (props.mode === 'linear' ? '总相关' : '最大概率'))
+const thirdLabel = computed(() => {
+  if (!props.weightsOrdered) return '样本最大概率'
+  return props.mode === 'linear' ? '总相关' : '最大概率'
+})
+/** 轨迹未按权重排序时，min(weight) 只是样本里最小的，不能叫「最优」 */
+const weightLabel = computed(() =>
+  props.weightsOrdered ? '最优权重' : '样本最小权重')
+const weightsNotOrdered = computed(() => !props.weightsOrdered)
 const thirdValue = computed(() =>
   props.trails.length ? `2^-${optimalWeight.value}` : '-',
 )

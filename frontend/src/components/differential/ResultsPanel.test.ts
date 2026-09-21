@@ -169,3 +169,36 @@ describe('ResultsPanel 固定路径摘要：输出可选 / 最优策略', () => 
     expect(w.find('.strategy-tag').exists()).toBe(false)
   })
 })
+
+describe('ResultsPanel 统计卡：轨迹未按权重排序时不得称「最优」', () => {
+  // 注意：断言卡片标签而非整段文本——提示文案里本身就含「最优权重」四个字
+  const labels = (w: ReturnType<typeof mountPanel>) =>
+    w.findAll('.stat-label').map(n => n.text())
+
+  it('strategy=enumerate（固定路径枚举）→ 卡名改为「样本最小权重」并给提示', () => {
+    const w = mountPanel({ ...FIXED_SUMMARY, strategy: 'enumerate' })
+    expect(labels(w)).toContain('样本最小权重')
+    expect(labels(w)).toContain('样本最大概率')
+    expect(labels(w)).not.toContain('最优权重')
+    expect(w.text()).toContain('未按权重排序')
+  })
+
+  it('strategy=optimal → 保持「最优权重」且无未排序提示', () => {
+    const w = mountPanel({ ...FIXED_SUMMARY, strategy: 'optimal' })
+    expect(labels(w)).toContain('最优权重')
+    expect(labels(w)).not.toContain('样本最小权重')
+    expect(w.text()).not.toContain('未按权重排序')
+  })
+
+  it('自动搜索的 all_sat（按权重升序）→ 保持「最优权重」', () => {
+    const w = mountPanel({ ...FIXED_SUMMARY, search_mode: 'all_sat' })
+    expect(labels(w)).toContain('最优权重')
+    expect(w.text()).not.toContain('未按权重排序')
+  })
+
+  it('普通结果（无 strategy/search_mode）→ 保持原样', () => {
+    const w = mountPanel()
+    expect(labels(w)).toContain('最优权重')
+    expect(labels(w)).toContain('最大概率')
+  })
+})

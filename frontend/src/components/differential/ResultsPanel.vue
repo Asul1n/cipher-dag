@@ -124,6 +124,7 @@
             :execution-time="data.execution_time"
             :engine="data.data?.engine"
             :truncated="data.data?.truncated"
+            :weights-ordered="weightsOrdered"
           />
           <el-alert
             v-if="data.data?.truncated"
@@ -197,6 +198,20 @@ const isOptimal = computed(() => props.data?.data?.strategy === 'optimal')
 const probabilityLabel = computed(() =>
   outputNotFixed.value ? '已枚举轨迹的概率和:' : '总概率 Pr[ΔX→ΔY]:'
 )
+/**
+ * 轨迹是否按权重有序 —— 决定「最优权重」那张卡是否可信。
+ * - optimal：单条即最优 → 可信
+ * - 固定路径枚举（strategy='enumerate'）：STP 返回任意满足解，不排序 → 不可信
+ * - 自动搜索的 all_sat：按权重升序枚举 → 可信
+ */
+const weightsOrdered = computed(() => {
+  const d = props.data?.data
+  if (!d) return true
+  if (d.strategy === 'optimal') return true
+  if (d.strategy === 'enumerate') return false
+  if (d.search_mode === 'all_sat') return true
+  return true
+})
 
 function onCompare(selected: Trail[]) {
   compareTrails.value = selected

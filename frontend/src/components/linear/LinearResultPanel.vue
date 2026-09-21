@@ -155,6 +155,7 @@
             :execution-time="data.execution_time"
             :engine="data.data?.engine"
             :truncated="data.data?.truncated"
+            :weights-ordered="weightsOrdered"
           />
           <el-alert
             v-if="data.data?.truncated"
@@ -251,6 +252,15 @@ const props = withDefaults(defineProps<Props>(), {
 const outputNotFixed = computed(() => props.data?.data?.output_fixed === false)
 /** 'optimal' 策略：该值是该输入下的最小权重，而非枚举出的轨迹集合 */
 const isOptimal = computed(() => props.data?.data?.strategy === 'optimal')
+/** 轨迹是否按权重有序（与差分面板同规则）：枚举不排序 → 「最优权重」不可信 */
+const weightsOrdered = computed(() => {
+  const d = props.data?.data
+  if (!d) return true
+  if (d.strategy === 'optimal') return true
+  if (d.strategy === 'enumerate') return false
+  if (d.search_mode === 'all_sat') return true
+  return true
+})
 const correlationLabel = computed(() =>
   outputNotFixed.value ? '已枚举轨迹的相关和:' : '总相关:'
 )
