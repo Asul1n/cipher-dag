@@ -2,25 +2,48 @@
 <template>
   <div class="trail-summary">
     <el-row :gutter="16" class="stats-cards">
-      <el-col :span="8">
+      <el-col :span="6">
         <el-card shadow="hover" class="stat-card">
           <div class="stat-value">{{ trails.length }}</div>
           <div class="stat-label">路径总数</div>
         </el-card>
       </el-col>
-      <el-col :span="8">
+      <el-col :span="6">
         <el-card shadow="hover" class="stat-card">
           <div class="stat-value">{{ optimalWeight }}</div>
-          <div class="stat-label">{{ weightLabel }}</div>
+          <div class="stat-label">
+            {{ weightLabel }}
+            <el-tag size="small" type="info" effect="plain" class="kind-tag">单条</el-tag>
+          </div>
         </el-card>
       </el-col>
-      <el-col :span="8">
+      <el-col :span="6">
         <el-card shadow="hover" class="stat-card">
           <div class="stat-value">{{ thirdValue }}</div>
-          <div class="stat-label">{{ thirdLabel }}</div>
+          <div class="stat-label">
+            {{ thirdLabel }}
+            <el-tag size="small" type="info" effect="plain" class="kind-tag">单条</el-tag>
+          </div>
+        </el-card>
+      </el-col>
+      <el-col :span="6">
+        <el-card shadow="hover" class="stat-card">
+          <div class="stat-value">{{ aggregateValue }}</div>
+          <div class="stat-label">
+            {{ aggregateLabel }}
+            <el-tag size="small" type="warning" effect="plain" class="kind-tag">聚合</el-tag>
+          </div>
         </el-card>
       </el-col>
     </el-row>
+
+    <!-- 「单条」与「聚合」是两个不同的量，这里写明后者的口径 -->
+    <div class="aggregate-note">
+      <strong>聚合</strong> = 当前返回的 {{ trails.length }} 条 trail 的概率之和
+      <template v-if="truncated || !weightsOrdered">
+        —— <em>有截断/阈值，故它只是本结果集的部分和，不是完整的 Pr[ΔX→ΔY]</em>
+      </template>
+    </div>
 
     <div v-if="weightsNotOrdered" class="sample-warning">
       返回的轨迹<strong>未按权重排序</strong>（枚举返回的是任意满足解），
@@ -84,8 +107,21 @@ const thirdLabel = computed(() => {
 })
 /** 轨迹未按权重排序时，min(weight) 只是样本里最小的，不能叫「最优」 */
 const weightLabel = computed(() =>
-  props.weightsOrdered ? '最优权重' : '样本最小权重')
+  props.weightsOrdered ? '最优单条权重' : '样本最小单条权重')
 const weightsNotOrdered = computed(() => !props.weightsOrdered)
+
+/**
+ * 聚合量 = 当前返回轨迹的概率（相关）之和，即 Σ 2^-w。
+ * 与上面两张「单条」卡不同口径：单条是一个特性的概率，聚合是多条之和。
+ * 注意：被阈值/条数上限截断时它只是部分和，不能当作完整的 Pr[ΔX→ΔY]。
+ */
+const aggregateValue = computed(() => {
+  const total = props.trails.reduce((acc, t) => acc + 2 ** -t.weight, 0)
+  if (total <= 0) return '0'
+  return `2^-${(-Math.log2(total)).toFixed(2)}`
+})
+const aggregateLabel = computed(() =>
+  props.mode === 'linear' ? '本结果集聚合相关' : '本结果集聚合概率')
 const thirdValue = computed(() =>
   props.trails.length ? `2^-${optimalWeight.value}` : '-',
 )
@@ -150,6 +186,23 @@ watch(weightDistribution, () => initChart(), { deep: true })
 
   .chart-card {
     margin-bottom: 12px;
+  }
+
+  .kind-tag {
+    margin-left: 4px;
+    transform: scale(0.85);
+  }
+
+  .aggregate-note {
+    margin: -4px 0 12px;
+    font-size: 12px;
+    line-height: 1.7;
+    color: var(--el-text-color-secondary);
+
+    em {
+      font-style: normal;
+      color: var(--el-color-warning-dark-2);
+    }
   }
 
   .sample-note {

@@ -71,7 +71,9 @@ describe('ResultsPanel 状态块集成', () => {
   it('渲染统计摘要：路径总数 4 / 最优权重 5 / 最大概率 2^-5', () => {
     const w = mountPanel()
     const cards = w.findAll('.stat-value')
-    expect(cards.map(c => c.text())).toEqual(['4', '5', '2^-5'])
+    // 4 张卡：路径总数 / 最优单条权重 / 最大概率 / 聚合概率
+    expect(cards.map(c => c.text()).slice(0, 3)).toEqual(['4', '5', '2^-5'])
+    expect(cards).toHaveLength(4)
   })
 
   it('不再渲染旧的扁平表格，改为状态块链', () => {
@@ -174,35 +176,47 @@ describe('ResultsPanel 统计卡：以后端 weights_sorted 决定能否称「�
   // 注意：断言卡片标签而非整段文本——提示文案里本身就含「最优权重」四个字
   const labels = (w: ReturnType<typeof mountPanel>) =>
     w.findAll('.stat-label').map(n => n.text())
+  /** 标签里还含「单条」/「聚合」标签文字，故用包含匹配 */
+  const hasLabel = (w: ReturnType<typeof mountPanel>, t: string) =>
+    labels(w).some(l => l.includes(t))
 
   it('weights_sorted=false（固定输出阻塞枚举，任意序）→ 卡名改为「样本最小权重」并给提示', () => {
     const w = mountPanel({ ...FIXED_SUMMARY, weights_sorted: false })
-    expect(labels(w)).toContain('样本最小权重')
-    expect(labels(w)).toContain('样本最大概率')
-    expect(labels(w)).not.toContain('最优权重')
+    expect(hasLabel(w, '样本最小单条权重')).toBe(true)
+    expect(hasLabel(w, '样本最大概率')).toBe(true)
+    expect(hasLabel(w, '最优单条权重')).toBe(false)
     expect(w.text()).toContain('未按权重排序')
   })
 
   it('weights_sorted=true（按权重升序枚举 / optimal）→ 保持「最优权重」且无未排序提示', () => {
     const w = mountPanel({ ...FIXED_SUMMARY, weights_sorted: true })
-    expect(labels(w)).toContain('最优权重')
-    expect(labels(w)).not.toContain('样本最小权重')
+    expect(hasLabel(w, '最优单条权重')).toBe(true)
+    expect(hasLabel(w, '样本最小单条权重')).toBe(false)
     expect(w.text()).not.toContain('未按权重排序')
   })
 
   it('标签只认 weights_sorted，不再看 strategy/search_mode', () => {
     const byStrategy = mountPanel({ ...FIXED_SUMMARY, strategy: 'enumerate', weights_sorted: true })
-    expect(labels(byStrategy)).toContain('最优权重')
+    expect(hasLabel(byStrategy, '最优单条权重')).toBe(true)
     expect(byStrategy.text()).not.toContain('未按权重排序')
 
     const bySearchMode = mountPanel({ ...FIXED_SUMMARY, search_mode: 'all_sat', weights_sorted: false })
-    expect(labels(bySearchMode)).toContain('样本最小权重')
+    expect(hasLabel(bySearchMode, '样本最小单条权重')).toBe(true)
+  })
+
+  it('新增「聚合」卡：当前返回轨迹的 Σ2^-w，与两张「单条」卡并列', () => {
+    const w = mountPanel()
+    expect(hasLabel(w, '本结果集聚合概率')).toBe(true)
+    // 4 条（权重 5,6,6,6）→ 2^-5 + 3·2^-6 = 0.078125 → 2^-3.68
+    const values = w.findAll('.stat-value').map(n => n.text())
+    expect(values).toEqual(['4', '5', '2^-5', '2^-3.68'])
+    expect(w.text()).toContain('聚合')
   })
 
   it('普通结果（无 weights_sorted）→ 保持原样', () => {
     const w = mountPanel()
-    expect(labels(w)).toContain('最优权重')
-    expect(labels(w)).toContain('最大概率')
+    expect(hasLabel(w, '最优单条权重')).toBe(true)
+    expect(hasLabel(w, '最大概率')).toBe(true)
     expect(w.text()).not.toContain('未按权重排序')
   })
 })

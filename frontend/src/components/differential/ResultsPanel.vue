@@ -55,6 +55,7 @@
       >
         <h3 class="section-title">
           差分概率摘要
+          <el-tag size="small" type="warning" effect="plain" class="kind-tag">聚合</el-tag>
           <el-tag
             v-if="isOptimal"
             class="strategy-tag"
@@ -252,6 +253,11 @@ const statusText = computed(() => {
 </script>
 
 <style scoped lang="scss">
+.kind-tag {
+  margin-left: 6px;
+  transform: scale(0.85);
+}
+
 .rf-badge { margin-bottom: 12px; }
 
 .results-panel {

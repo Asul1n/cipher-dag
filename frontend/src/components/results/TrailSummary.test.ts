@@ -35,7 +35,7 @@ describe('TrailSummary', () => {
   it('差分模式：路径总数 / 最优权重 / 最大概率 2^-w_min', () => {
     const text = mountSummary('diff').text()
     expect(text).toContain('路径总数')
-    expect(text).toContain('最优权重')
+    expect(text).toContain('最优单条权重')
     expect(text).toContain('最大概率')
     expect(text).toContain('2^-5')
   })
