@@ -84,11 +84,27 @@
           :closable="false"
           show-icon
         />
+        <el-alert
+          v-if="showsCancellation"
+          class="cancellation-alert"
+          type="info"
+          :closable="false"
+          show-icon
+          title="多条轨迹正负相消，相关度必须带符号相加"
+          :description="cancellationText"
+        />
         <el-row :gutter="16">
           <el-col :span="8">
             <div class="info-item">
               <span class="label">{{ correlationLabel }}</span>
               <span class="value">{{ data.data.correlation_power2 || data.data.total_correlation }}</span>
+            </div>
+          </el-col>
+          <el-col v-if="absCorrelation" :span="8">
+            <div class="info-item">
+              <span class="label">相关度上界 Σ|c|:</span>
+              <span class="value muted">{{ absCorrelation }}</span>
+              <span class="approx">（旧口径，会高估）</span>
             </div>
           </el-col>
           <el-col :span="8">
@@ -263,6 +279,37 @@ const correlationLabel = computed(() =>
   outputNotFixed.value ? '已枚举轨迹的相关和:' : '总相关:'
 )
 
+/** Σ|c_trail|（旧口径，仅作上界）。旧结果没有该字段 → 不展示，保持原样 */
+const absCorrelation = computed<string | null>(() => {
+  const d = props.data?.data
+  if (!d) return null
+  if (d.abs_correlation_power2) return d.abs_correlation_power2
+  if (d.abs_total_correlation != null) return String(d.abs_total_correlation)
+  return null
+})
+
+/** |Σ|c|| / |Σc|：带符号和与绝对值和的差距（≥1）。无法比较时为 null */
+const cancellationRatio = computed<number | null>(() => {
+  const d = props.data?.data
+  if (!d?.total_correlation) return null
+  const ratio = Math.abs((d.abs_total_correlation ?? 0) / d.total_correlation)
+  return Number.isFinite(ratio) && ratio > 1 ? ratio : null
+})
+
+/** 差距 ≥1.5 倍才提示——舍入级别的差不必打扰用户 */
+const showsCancellation = computed(() => (cancellationRatio.value ?? 1) >= 1.5)
+
+const cancellationText = computed(() => {
+  const d = props.data?.data
+  const ratio = cancellationRatio.value
+  if (!d || ratio === null) return ''
+  return (
+    `按绝对值相加 Σ|c| = ${absCorrelation.value ?? '-'}，是带符号和`
+    + `（${d.correlation_power2 || d.total_correlation}）的 ${ratio.toFixed(1)} 倍。`
+    + '线性相关度有正有负，多条轨迹会相消，Σ|c| 只是上界，会高估真实相关度。'
+  )
+})
+
 // 原始 solutions 与首条解（STP 反例赋值字典）
 const solutions = computed<Array<Record<string, string>>>(() => props.data?.data?.solutions || [])
 const firstSol = computed<Record<string, string> | null>(() => solutions.value[0] || null)
@@ -434,6 +481,10 @@ const statusText = computed(() => {
       margin-bottom: 12px;
     }
 
+    .cancellation-alert {
+      margin-bottom: 12px;
+    }
+
     .strategy-tag {
       margin-left: 8px;
       vertical-align: middle;
@@ -451,6 +502,11 @@ const statusText = computed(() => {
 
       .value {
         font-weight: 500;
+
+        &.muted {
+          color: var(--el-text-color-secondary);
+          font-weight: 400;
+        }
       }
 
       .approx {

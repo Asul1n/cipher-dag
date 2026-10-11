@@ -9,6 +9,7 @@ from loguru import logger
 from services.analyzers.stp_linear_analyzer import StpLinearAnalyzer
 from services.solvers.stp_solver import STPSolver, STPTimeoutError
 from services.exporters.extractor import parse_weight_value
+from services.linear_correlation import aggregate_correlation
 
 
 class FixedLinearStpHandler:
@@ -88,18 +89,18 @@ class FixedLinearStpHandler:
                                   input_masks=input_masks, output_masks=output_masks,
                                   output_fixed=bool(output_mask), strategy=strategy,
                                   weights_sorted=weights_sorted,
-                                  weight_threshold=weight_threshold, truncated=truncated)
+                                  weight_threshold=weight_threshold, truncated=truncated,
+                                  width=analyzer.default_width)
 
     def _build_result(self, trails: List[Dict[str, str]], execution_time: float,
                       timeout: bool, io_map: Dict[str, List[str]], round_num: int,
                       branch_num: int, input_masks: List[str], output_masks: List[str],
                       output_fixed: bool = True, strategy: str = 'enumerate',
                       weights_sorted: bool = False, weight_threshold: int = 0,
-                      truncated: bool = False) -> Dict[str, Any]:
-        total_corr = 0.0
-        for model in trails:
-            weight = self._trail_weight(model)
-            total_corr += 2.0 ** (-weight)
+                      truncated: bool = False, width: int = 16) -> Dict[str, Any]:
+        # 线性相关度**带符号**：必须 Σ c_trail（trail 之间会相消）。
+        # Σ|c_trail| 只是上界——实测 Speck-32 4 轮某组掩码两者差 9.1 倍，故分开报告。
+        signed_corr, abs_corr, _per_trail = aggregate_correlation(trails, width)
 
         if not trails:
             solve_status = "timeout" if timeout else "unsat"
@@ -110,13 +111,17 @@ class FixedLinearStpHandler:
         if trails:
             round_masks = self._build_round_masks(trails[0], round_num, branch_num)
 
-        correlation_power2 = f"2^-{-math.log2(total_corr):.2f}" if total_corr > 0 else "0"
+        correlation_power2 = self._signed_power2(signed_corr)
+        abs_power2 = self._signed_power2(abs_corr, force_positive=True)
 
         return {
             "engine": "stp",
             "domain": "linear",
             "solve_status": solve_status,
-            "total_correlation": round(total_corr, 18),
+            "total_correlation": round(signed_corr, 18),
+            # Σ|c_trail|：旧口径（只是上界，会高估真实相关度），保留供对照
+            "abs_total_correlation": round(abs_corr, 18),
+            "abs_correlation_power2": abs_power2,
             "correlation_power2": correlation_power2,
             "total_bias": correlation_power2,
             "trail_count": len(trails),
@@ -136,6 +141,15 @@ class FixedLinearStpHandler:
             "truncated": truncated,
             "returned": len(trails),
         }
+
+    @staticmethod
+    def _signed_power2(value: float, force_positive: bool = False) -> str:
+        """把相关度写成 2^· 形式，带符号（线性相关度有正负，不能只报绝对值）。"""
+        if value == 0 or not math.isfinite(value):
+            return "0"
+        if force_positive:
+            return f"2^-{-math.log2(abs(value)):.2f}"
+        return f"{'-' if value < 0 else '+'}2^-{-math.log2(abs(value)):.2f}"
 
     @staticmethod
     def _extract_io_map(analyzer: Any) -> Dict[str, List[str]]:

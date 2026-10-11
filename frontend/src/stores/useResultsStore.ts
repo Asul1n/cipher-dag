@@ -32,8 +32,12 @@ export interface AnalysisResult {
     total_bias?: string
     round_masks?: Array<Record<string, string>>
     // Fixed-path linear analysis specific fields
+    /** 真实相关度 Σc_trail（带符号：多条轨迹会相消）。输出未固定时只是「已枚举轨迹的和」 */
     total_correlation?: number
     correlation_power2?: string
+    /** Σ|c_trail|：旧口径，仅是上界（会高估真实相关度），保留供对照 */
+    abs_total_correlation?: number
+    abs_correlation_power2?: string
     is_impossible?: boolean
     trail_count?: number
     // Fixed-path (diff/linear) 固定路径元信息

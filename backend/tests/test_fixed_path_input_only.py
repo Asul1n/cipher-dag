@@ -7,11 +7,13 @@
   （即"这个输入差分最好能走出多少概率、输出差分是什么"）
 """
 import json
+import math
 from pathlib import Path
 
 import pytest
 
 from app.services.fixed_path import run_fixed_path
+from app.services.linear_correlation import trail_correlation
 
 
 def _speck32_payload(**over):
@@ -186,3 +188,53 @@ def test_optimal_strategy_is_cheaper_than_enumerating():
                       "pathLimit": 100},
     ))
     assert res["trail_count"] == 1
+
+
+# ---------- 线性相关度的符号：Σc 与旧口径 Σ|c| ----------
+
+@pytest.fixture(scope="module")
+def speck32_linear_fixed_4r():
+    """Speck-32 4 轮、输入输出掩码都固定的一次真实枚举（模块内复用，省一次 STP）。
+
+    掩码 (0008,0008) → (5820,4020) 取自论文那条 1 轮线性路径的 4 轮延伸。
+    """
+    return run_fixed_path(_speck32_payload(
+        domain="linear",
+        inputDiff=["0x0008", "0x0008"],
+        outputDiff=["0x5820", "0x4020"],
+        solverConfig={"engine": "stp", "timeout": 300, "pathLimit": 60},
+    ))
+
+
+def test_linear_reports_signed_sum_and_abs_bound_separately(speck32_linear_fixed_4r):
+    """线性相关度是**带符号**和：Σc 与旧的 Σ|c| 必须分开报，且会相差数倍。
+
+    实测该组掩码 60 条轨迹：Σc = +2^-23.80，Σ|c| = 2^-20.61 —— 旧口径高估 9.1 倍。
+    """
+    res = speck32_linear_fixed_4r
+    assert res["solve_status"] == "sat"
+    signed, abs_sum = res["total_correlation"], res["abs_total_correlation"]
+
+    assert abs_sum > abs(signed)                      # Σ|c| 严格大于 |Σc|（确有相消）
+    assert abs(abs_sum / signed) == pytest.approx(9.1, abs=0.2)
+    # 两个口径各有一个 2^· 文本形式，且上界那个不带符号前缀
+    assert res["correlation_power2"].startswith(("+", "-"))
+    assert res["abs_correlation_power2"].startswith("2^-")
+    assert res["total_bias"] == res["correlation_power2"]
+
+
+def test_each_trail_correlation_matches_its_weight(speck32_linear_fixed_4r):
+    """交叉校验：新模块算的 |c_trail| 必须等于求解器自己记的 2^-weight。
+
+    这是 modadd_corr 与求解器权重模型「同一套记账」的证据；符号由新模块另定。
+    """
+    sols = speck32_linear_fixed_4r["solutions"]
+    assert sols
+    signs = set()
+    for sol in sols:
+        c = trail_correlation(sol, width=16)
+        assert c is not None, "modadd 三元组应从解里完整取到"
+        weight = int(sol["total_weight"], 16)
+        assert abs(c) == pytest.approx(2.0 ** -weight, rel=1e-9)
+        signs.add(c > 0)
+    assert signs == {True, False}, "相消的前提是两种符号都出现"
