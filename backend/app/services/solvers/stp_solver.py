@@ -337,7 +337,8 @@ class STPSolver:
 
     def run_fixed_path(self, cvc: str, limit: int = 100) -> List[Dict[str, str]]:
         """
-        固定路径差分：枚举连接固定 ΔX→ΔY 的所有中间轨迹。
+        固定路径差分：枚举连接固定 ΔX→ΔY 的所有中间轨迹（**两端都被固定**时才走这条
+        路径；只固定一端时由 handler 改用 `_run_all_sat` 按自由端去重枚举）。
 
         与 _run_all_sat 不同：输入/输出差分已被固定约束锁定，阻断仅针对
         中间状态变量（v_*_r*）。若把输入/输出变量也阻断，会与固定约束

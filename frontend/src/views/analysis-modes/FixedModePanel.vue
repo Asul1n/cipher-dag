@@ -582,6 +582,27 @@ async function submitAnalysis() {
   }
 }
 
+.fixed-side-selection {
+  margin-bottom: $spacing-xl;
+  padding-bottom: $spacing-lg;
+  border-bottom: 1px solid var(--border);
+
+  .group-label {
+    margin-bottom: 0;
+  }
+
+  .mode-radio-group {
+    margin-top: $spacing-sm;
+  }
+
+  .toggle-hint {
+    display: block;
+    margin-top: $spacing-sm;
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+  }
+}
+
 .branch-input-section {
   margin-top: $spacing-md;
 }
@@ -671,23 +692,6 @@ async function submitAnalysis() {
     display: flex;
     gap: $spacing-sm;
     margin-bottom: $spacing-lg;
-  }
-}
-
-.output-fixed-toggle {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: $spacing-sm;
-  margin-bottom: $spacing-lg;
-
-  .group-label {
-    margin-bottom: 0;
-  }
-
-  .toggle-hint {
-    font-size: $font-size-xs;
-    color: $color-text-muted;
   }
 }
 

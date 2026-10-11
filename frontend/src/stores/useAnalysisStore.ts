@@ -21,7 +21,7 @@ export const useAnalysisStore = defineStore('analysisStore', {
             //          'optimal'   只求该输入下的最小权重（更快，仅返回 1 条）
             fixedStrategy: 'enumerate' as 'enumerate' | 'optimal',
             // 权重阈值：只列 weight ≤ 该值的路径。0 = 不限（只给最好的 N 条）
-            // 仅「输出自由 + 枚举」时生效
+            // 仅「只固定一端 + 枚举」时生效
             weightThreshold: 0,
             maxActiveSBoxes: 40,
             sparsityConstraint: 'all',
