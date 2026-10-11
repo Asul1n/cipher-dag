@@ -220,4 +220,23 @@ describe('LinearResultPanel 相关度展示', () => {
     } as unknown as AnalysisResult
     expect(mountPanel(same).find('.cancellation-alert').exists()).toBe(false)
   })
+
+  it('只固定输出（input_fixed=false）时提示统计值只是已枚举轨迹之和', () => {
+    const onlyOutput = {
+      ...RESULT,
+      data: { ...RESULT.data, input_fixed: false, output_fixed: true },
+    } as unknown as AnalysisResult
+    const w = mountPanel(onlyOutput)
+    const alert = w.find('.output-free-alert')
+    expect(alert.exists()).toBe(true)
+    expect(alert.text()).toContain('输入')
+  })
+
+  it('两端都固定时不出现该提示（统计值是真实相关）', () => {
+    const both = {
+      ...RESULT,
+      data: { ...RESULT.data, input_fixed: true, output_fixed: true },
+    } as unknown as AnalysisResult
+    expect(mountPanel(both).find('.output-free-alert').exists()).toBe(false)
+  })
 })

@@ -76,10 +76,10 @@
           class="impossible-banner"
         />
         <el-alert
-          v-if="outputNotFixed"
+          v-if="sideNotFullyFixed"
           class="output-free-alert"
-          title="未固定输出掩码"
-          description="输出未固定，下面的相关只是「已枚举轨迹的相关和」，不是真实的相关值。"
+          :title="`未固定${freeSidesText}掩码`"
+          :description="`${freeSidesText}未固定，下面的相关只是「已枚举轨迹的相关和」，不是真实的相关值。`"
           type="info"
           :closable="false"
           show-icon
@@ -265,8 +265,24 @@ const props = withDefaults(defineProps<Props>(), {
   compact: false
 })
 
-/** 后端未固定输出掩码时的标记（旧结果没有该字段 → 视为已固定，保持原样） */
-const outputNotFixed = computed(() => props.data?.data?.output_fixed === false)
+/**
+ * 是否"只有一端被固定"——此时统计值只是已枚举轨迹之和，不是真实相关。
+ * 旧结果没有 input_fixed 字段 → 视为已固定，保持原样（不误报）。
+ */
+const sideNotFullyFixed = computed(() => {
+  const d = props.data?.data
+  if (!d) return false
+  return d.input_fixed === false || d.output_fixed === false
+})
+/** 自由的是哪一端，用于提示文案 */
+const freeSidesText = computed(() => {
+  const d = props.data?.data
+  if (!d) return ''
+  const free: string[] = []
+  if (d.input_fixed === false) free.push('输入')
+  if (d.output_fixed === false) free.push('输出')
+  return free.join('与')
+})
 /** 'optimal' 策略：该值是该输入下的最小权重，而非枚举出的轨迹集合 */
 const isOptimal = computed(() => props.data?.data?.strategy === 'optimal')
 /**
@@ -276,7 +292,7 @@ const isOptimal = computed(() => props.data?.data?.strategy === 'optimal')
  */
 const weightsOrdered = computed(() => props.data?.data?.weights_sorted !== false)
 const correlationLabel = computed(() =>
-  outputNotFixed.value ? '已枚举轨迹的相关和:' : '总相关:'
+  sideNotFullyFixed.value ? '已枚举轨迹的相关和:' : '总相关:'
 )
 
 /** Σ|c_trail|（旧口径，仅作上界）。旧结果没有该字段 → 不展示，保持原样 */

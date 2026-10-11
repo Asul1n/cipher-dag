@@ -41,6 +41,8 @@ export interface AnalysisResult {
     is_impossible?: boolean
     trail_count?: number
     // Fixed-path (diff/linear) 固定路径元信息
+    /** 输入是否被固定。与 output_fixed 一起决定统计值是否可信（两端都固定才是真实值） */
+    input_fixed?: boolean
     /** 输出是否被固定。false 时 total_probability 只是「已枚举轨迹的概率和」，不是真实 Pr[ΔX→ΔY] */
     output_fixed?: boolean
     /** 搜索策略：'enumerate' 枚举轨迹 | 'optimal' 只求最小权重 */
