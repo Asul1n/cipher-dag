@@ -165,16 +165,20 @@ class STPSolver:
     #  策略层
     # ------------------------------------------------------------------ #
 
-    def _run_all_sat(self, cvc: str, limit: int, max_w: int = 0) -> List[Dict[str, str]]:
+    def _run_all_sat(self, cvc: str, limit: int, max_w: int = 0,
+                     dedupe: str = 'input') -> List[Dict[str, str]]:
         """
         按权重升序枚举特征（"所有路径"模式），**两趟**：
 
-        - **第一趟（多样性优先）**：逐权重注入 `total_weight = w`，但**只阻断输入差分**
-          （`input{b}_r1`），阻断集跨权重档累积 → 每个输入差分只出一条代表。
+        - **第一趟（多样性优先）**：逐权重注入 `total_weight = w`，但只阻断 `dedupe`
+          指定的那一端的变量，阻断集跨权重档累积 → 该端每个取值只出一条代表。
+          `dedupe='input'` 阻断 `input{b}_r1`（自动搜索、只固定输出都用它）；
+          `dedupe='output'` 阻断最后一轮的 `output{b}_rN`（只固定输入时用它——
+          此时输入被固定，阻断输出才是"探索输出差分分布"）。
         - **第二趟（补齐内部变体）**：仅当第一趟没填满 limit 时执行，改用**全变量阻断**
           枚举剩余特征，跳过第一趟已返回的赋值。
 
-        于是默认（小 limit）拿到的是"输入差分互不相同"的一批；提高 limit 后可拿到
+        于是默认（小 limit）拿到的是"去重端互不相同"的一批；提高 limit 后可拿到
         全部特征。全程按权重升序，故最优解一定在最前；超时时已收集的即 best-so-far。
 
         `last_all_sat_truncated` 标记是否因撞 limit 而提前停止（前端据此提示调大上限）。
@@ -188,37 +192,38 @@ class STPSolver:
         self.last_all_sat_truncated = False
         results: List[Dict[str, str]] = []
         levels = list(range(0, max_w + 1)) if declared else [None]
-        input_vars = self._extract_round1_input_vars(cvc)
+        dedupe_vars = (self._extract_final_output_vars(cvc) if dedupe == 'output'
+                       else self._extract_round1_input_vars(cvc))
 
         def base_cvc(w: Optional[int]) -> str:
             if w is None:
                 return cvc
             return self._insert_before_query(cvc, f"ASSERT(total_weight = 0hex{w:04x});")
 
-        # ---- 第一趟：多样性优先（只阻断输入差分，阻断集跨档累积）----
-        diff_block = ""  # 累积的阻断语句文本，一次插入，避免 O(n²) 字符串拷贝
+        # ---- 第一趟：多样性优先（只阻断去重端的变量，阻断集跨档累积）----
+        dedupe_block = ""  # 累积的阻断语句文本，一次插入，避免 O(n²) 字符串拷贝
         for w in levels:
             if len(results) >= limit:
                 break
             while len(results) < limit:
                 current = base_cvc(w)
-                if diff_block:
-                    current = self._insert_before_query(current, diff_block)
+                if dedupe_block:
+                    current = self._insert_before_query(current, dedupe_block)
                 status, model = self._all_sat_call(current, w, results)
                 if status != "SAT":
                     break
                 results.append(model)
-                if input_vars:
-                    diff_block += self._build_diff_blocking(model, input_vars) + "\n"
-            if not input_vars:
-                break  # 无输入变量可去重，第一趟即全部
+                if dedupe_vars:
+                    dedupe_block += self._build_dedupe_blocking(model, dedupe_vars) + "\n"
+            if not dedupe_vars:
+                break  # 无去重变量，第一趟即全部
 
         if len(results) >= limit:
             self.last_all_sat_truncated = True
             logger.info(f"All-SAT 第一趟即达上限 {limit}，标记 truncated")
             return results
 
-        # ---- 第二趟：全变量阻断，补齐同一输入差分的内部变体 ----
+        # ---- 第二趟：全变量阻断，补齐同一去重端的内部变体 ----
         seen = {self._assignment_key(m) for m in results}
         for w in levels:
             if len(results) >= limit:
@@ -254,9 +259,22 @@ class STPSolver:
         return sorted(set(re.findall(r"\b(input\d+_r1)\b", cvc)))
 
     @staticmethod
-    def _build_diff_blocking(model: Dict[str, str], input_vars: List[str]) -> str:
-        """阻断某个输入差分组合（不阻断内部变量，故同差分的其它变体仍可枚举到）。"""
-        terms = [f"({v} = {model[v]})" for v in input_vars if v in model]
+    def _extract_final_output_vars(cvc: str) -> List[str]:
+        """最后一轮输出变量（output{b}_rN）—— 即"输出差分/掩码"本身，用于自由端去重阻断。
+
+        轮次按**数值**取最大（避免 r10 被字符串比较当成最小）。实测差分与线性的 CVC
+        都声明了 output{b}_r{k}，故不需要回退分支。
+        """
+        found = re.findall(r"\b(output\d+_r(\d+))\b", cvc)
+        if not found:
+            return []
+        last_round = max(int(r) for _, r in found)
+        return sorted({var for var, r in found if int(r) == last_round})
+
+    @staticmethod
+    def _build_dedupe_blocking(model: Dict[str, str], dedupe_vars: List[str]) -> str:
+        """阻断某个"去重端"取值组合（不阻断其它变量，故其它变体仍可枚举到）。"""
+        terms = [f"({v} = {model[v]})" for v in dedupe_vars if v in model]
         if not terms:
             return ""
         return f"ASSERT(NOT({' AND '.join(terms)}));"
