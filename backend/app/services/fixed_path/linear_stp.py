@@ -6,6 +6,7 @@ import math
 import time
 from typing import Any, Dict, List
 from loguru import logger
+from services.analyzers.fixed_sides import normalize_branch_values
 from services.analyzers.stp_linear_analyzer import StpLinearAnalyzer
 from services.solvers.stp_solver import STPSolver, STPTimeoutError
 from services.exporters.extractor import parse_weight_value
@@ -55,9 +56,12 @@ class FixedLinearStpHandler:
 
         # 规范化固定掩码供前端展示（复用 analyzer 的归一化逻辑，0x 前缀）
         width_hex = analyzer.default_width // 4
-        input_masks = [f"0x{v}" for v in analyzer._normalize_branch_mask(input_mask, width_hex)]
+        input_masks = (
+            [f"0x{v}" for v in normalize_branch_values(input_mask, width_hex, analyzer.block_size)]
+            if input_mask else []
+        )
         output_masks = (
-            [f"0x{v}" for v in analyzer._normalize_branch_mask(output_mask, width_hex)]
+            [f"0x{v}" for v in normalize_branch_values(output_mask, width_hex, analyzer.block_size)]
             if output_mask else []
         )
 

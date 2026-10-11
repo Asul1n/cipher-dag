@@ -1,5 +1,6 @@
 # backend/app/services/analyzers/stp_linear_analyzer.py
 from .GraphParser import BaseGraphParser
+from services.analyzers.fixed_sides import FixedSidesMixin
 from schemas.cipher_config import CipherConfig
 from services.operators import OperatorRegistry
 from services.operators.stp.shared.op_common import canonical_linear_op
@@ -12,8 +13,10 @@ import os
 import re
 
 
-class StpLinearAnalyzer(BaseGraphParser):
-    """STP 线性密码分析器（图驱动，镜像 StpDiffAnalyzer）。"""
+class StpLinearAnalyzer(FixedSidesMixin, BaseGraphParser):
+    """线性 STP 分析器。（固定端注入与差分侧共用 FixedSidesMixin。）"""
+
+    _fixed_noun = '掩码'
 
     def __init__(self, payload):
         super().__init__(payload)
@@ -60,89 +63,6 @@ class StpLinearAnalyzer(BaseGraphParser):
     # ------------------------------------------------------------------ #
     #  用户约束
     # ------------------------------------------------------------------ #
-
-    def set_fixed_path(self, input_mode: str, input_mask: Any, output_mask: Any) -> None:
-        """设置固定路径掩码配置（固定 ΓX→ΓY）。"""
-        self._fixed_path = {
-            'input_mode': input_mode,
-            'input_mask': input_mask,
-            'output_mask': output_mask,
-        }
-        logger.info(f"设置固定路径: mode={input_mode}, input={input_mask}, output={output_mask}")
-
-    def _normalize_branch_mask(self, mask: Any, width_hex: int) -> List[str]:
-        """将输入/输出掩码规范化为逐分支十六进制字符串列表（不含前缀，长度=width_hex）。
-
-        - 列表（branch 模式）→ 逐项规范化
-        - 字符串（state 模式）→ 按分支位宽切分完整状态值
-        """
-        if isinstance(mask, list):
-            values = mask
-        else:
-            hex_str = str(mask).lower()
-            for prefix in ('0x', '0hex'):
-                if hex_str.startswith(prefix):
-                    hex_str = hex_str[len(prefix):]
-            total_hex = self.block_size // 4
-            hex_str = hex_str.zfill(total_hex)
-            values = [hex_str[i:i + width_hex] for i in range(0, total_hex, width_hex)]
-
-        result = []
-        for v in values:
-            hs = str(v).lower()
-            for prefix in ('0x', '0hex'):
-                if hs.startswith(prefix):
-                    hs = hs[len(prefix):]
-            result.append(hs.zfill(width_hex))
-        return result
-
-    def _apply_fixed_path_constraints(self) -> None:
-        """注入固定输入输出掩码约束：逐分支固定 input{i}_r1 与 output{i}_rN。"""
-        fp = self._fixed_path
-        if not fp:
-            return
-
-        round1_ctx = self.graph_ctx[self.schedule[0]]
-        last_ctx = self.graph_ctx[self.schedule[self.round_num - 1]]
-
-        # 分支映射：优先用第 1/末轮图 ctx 的分支顺序；空图（合成/旧单测直接注入
-        # _input_idx/_output_idx 的场景）回退到旧索引映射，保证语义等价。
-        input_map = round1_ctx['input_nodes'] or {idx: nid for nid, idx in self._input_idx.items()}
-        output_map = last_ctx['output_nodes'] or {idx: nid for nid, idx in self._output_idx.items()}
-
-        width_hex = self.default_width // 4
-        input_values = self._normalize_branch_mask(fp['input_mask'], width_hex)
-        # 输出掩码可选：留空则不注入输出约束（输出自由），与差分侧一致
-        output_mask = fp.get('output_mask')
-        output_values = (
-            self._normalize_branch_mask(output_mask, width_hex) if output_mask else None
-        )
-
-        if len(input_values) != len(input_map):
-            raise ValueError(
-                f"输入掩码分支数 {len(input_values)} 与实际输入节点数 {len(input_map)} 不符")
-        if output_values is not None and len(output_values) != len(output_map):
-            raise ValueError(
-                f"输出掩码分支数 {len(output_values)} 与实际输出节点数 {len(output_map)} 不符")
-
-        # 固定输入掩码（第一轮输入，按第 1 轮图的分支顺序）
-        for b in range(1, len(input_map) + 1):
-            nid = input_map[b]
-            var = f"input{b}_r1"
-            self.ensure_declaration(var, self.default_width)
-            self.backend.constraints.append(f"ASSERT({var} = 0hex{input_values[b - 1]});")
-            logger.info(f"固定输入掩码: {var} = 0hex{input_values[b - 1]}")
-
-        # 固定输出掩码（最后一轮输出，按第 N 轮图的分支顺序）；输出留空则跳过
-        if output_values is None:
-            logger.info("未提供输出掩码 → 输出自由，不注入输出约束")
-            return
-        for b in range(1, len(output_map) + 1):
-            nid = output_map[b]
-            var = f"output{b}_r{self.round_num}"
-            self.ensure_declaration(var, self.default_width)
-            self.backend.constraints.append(f"ASSERT({var} = 0hex{output_values[b - 1]});")
-            logger.info(f"固定输出掩码: {var} = 0hex{output_values[b - 1]}")
 
     def set_user_constraints(self, constraints: List[Dict]) -> None:
         self.user_constraints = constraints

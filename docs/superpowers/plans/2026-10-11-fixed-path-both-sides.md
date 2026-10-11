@@ -439,7 +439,7 @@ class StpDiffAnalyzer(FixedSidesMixin, BaseGraphParser):
 - [ ] **Step 5: 跑新测试 + 既有回归**
 
 Run: `cd /home/asuka/CryptoPlatform/backend && python -m pytest tests/unit/test_fixed_sides_injection.py tests/unit/test_fixed_sides.py tests/unit/test_fixed_path_analyzer.py -q`
-Expected: PASS — 全绿。`test_fixed_path_analyzer.py` 的 5 个用例**未改动**且必须通过（它的报错文案断言 `输入差分分支数` 由 `_fixed_noun` 保住）。
+Expected: **23 passed, 2 failed** —— `test_fixed_path_analyzer.py` 的 5 个用例**未改动**且必须通过（它的报错文案断言 `输入差分分支数` 由 `_fixed_noun` 保住）。剩下的 2 条失败是 `test_fixed_sides_injection.py` 的 `[StpLinearAnalyzer]` 参数化：该文件对整个 `[StpDiffAnalyzer, StpLinearAnalyzer]` 参数化，而线性分析器要到 **Task 3** 才接入 mixin，**这 2 条在 Task 3 完成后转绿**（Task 3 Step 3 把本文件列为回归文件即为此意）。因此 Task 2 与 Task 3 应合并为一个提交点。
 
 - [ ] **Step 6: 提交**
 
@@ -1002,7 +1002,7 @@ def test_neither_side_raises():
 - [ ] **Step 5: 跑测试**
 
 Run: `cd /home/asuka/CryptoPlatform/backend && python -m pytest tests/test_fixed_path_sides.py tests/test_fixed_path_input_only.py -q`
-Expected: PASS — 全绿
+Expected: **差分用例全绿 + `test_fixed_path_input_only.py` 全绿，另有 2 条线性用例失败**——本任务新建的 `test_fixed_path_sides.py` 同时含线性用例（`test_linear_output_only_enumerates_reachable_masks`、`test_linear_neither_side_raises_with_mask_wording`），而线性 handler 要到 **Task 6** 才迁移，**这 2 条在 Task 6 完成后转绿**（Task 6 Step 2 把本文件列为验收命令即为此意）。因此 Task 5 与 Task 6 应合并为一个提交点。
 
 - [ ] **Step 6: 提交**
 

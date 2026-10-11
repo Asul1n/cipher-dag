@@ -1,5 +1,6 @@
 from .GraphParser import BaseGraphParser
 from schemas.cipher_config import CipherConfig
+from services.analyzers.fixed_sides import FixedSidesMixin
 from services.operators import OperatorRegistry
 from services.vm.stp_diff_vm import StpVariableManager
 from typing import List, Dict, Any, Set, Optional
@@ -8,7 +9,11 @@ from core.backend_context import StpBackendContext
 from datetime import datetime
 import os
 
-class StpDiffAnalyzer(BaseGraphParser):
+class StpDiffAnalyzer(FixedSidesMixin, BaseGraphParser):
+    """差分 STP 分析器。（固定端注入与线性侧共用 FixedSidesMixin。）"""
+
+    _fixed_noun = '差分'
+
     def __init__(self, payload):
         super().__init__(payload)
 
@@ -79,96 +84,6 @@ class StpDiffAnalyzer(BaseGraphParser):
         """
         self.user_constraints = constraints
         logger.info(f"接收到 {len(constraints)} 条用户约束")
-
-    def set_fixed_path(self, input_mode: str, input_diff: Any, output_diff: Any) -> None:
-        """
-        设置固定路径差分配置（固定 ΔX→ΔY）。
-
-        Args:
-            input_mode: 'branch' 或 'state'
-            input_diff: branch 模式为每分支值列表；state 模式为完整状态字符串
-            output_diff: 同上
-        """
-        self._fixed_path = {
-            'input_mode': input_mode,
-            'input_diff': input_diff,
-            'output_diff': output_diff,
-        }
-        logger.info(f"设置固定路径: mode={input_mode}, input={input_diff}, output={output_diff}")
-
-    def _normalize_branch_diff(self, diff: Any, width_hex: int) -> List[str]:
-        """将输入/输出差分规范化为逐分支十六进制字符串列表（不含前缀，长度=width_hex）。
-
-        - 列表（branch 模式）→ 逐项规范化
-        - 字符串（state 模式）→ 按分支位宽切分完整状态值
-        """
-        if isinstance(diff, list):
-            values = diff
-        else:
-            hex_str = str(diff).lower()
-            for prefix in ('0x', '0hex'):
-                if hex_str.startswith(prefix):
-                    hex_str = hex_str[len(prefix):]
-            total_hex = self.block_size // 4
-            hex_str = hex_str.zfill(total_hex)
-            values = [hex_str[i:i + width_hex] for i in range(0, total_hex, width_hex)]
-
-        result = []
-        for v in values:
-            hs = str(v).lower()
-            for prefix in ('0x', '0hex'):
-                if hs.startswith(prefix):
-                    hs = hs[len(prefix):]
-            result.append(hs.zfill(width_hex))
-        return result
-
-    def _apply_fixed_path_constraints(self) -> None:
-        """注入固定输入输出差分约束：逐分支固定 input{i}_r1 与 output{i}_rN。"""
-        fp = self._fixed_path
-        if not fp:
-            return
-
-        round1_ctx = self.graph_ctx[self.schedule[0]]
-        last_ctx = self.graph_ctx[self.schedule[self.round_num - 1]]
-
-        # 分支映射：优先用第 1/末轮图 ctx 的分支顺序；空图（合成/旧单测直接注入
-        # _input_idx/_output_idx 的场景）回退到旧索引映射，保证语义等价。
-        input_map = round1_ctx['input_nodes'] or {idx: nid for nid, idx in self._input_idx.items()}
-        output_map = last_ctx['output_nodes'] or {idx: nid for nid, idx in self._output_idx.items()}
-
-        width_hex = self.default_width // 4
-        input_values = self._normalize_branch_diff(fp['input_diff'], width_hex)
-        # 输出差分可选：留空（None/空串/空列表）则不注入输出约束，输出自由。
-        output_diff = fp.get('output_diff')
-        output_values = (
-            self._normalize_branch_diff(output_diff, width_hex) if output_diff else None
-        )
-
-        if len(input_values) != len(input_map):
-            raise ValueError(
-                f"输入差分分支数 {len(input_values)} 与实际输入节点数 {len(input_map)} 不符")
-        if output_values is not None and len(output_values) != len(output_map):
-            raise ValueError(
-                f"输出差分分支数 {len(output_values)} 与实际输出节点数 {len(output_map)} 不符")
-
-        # 固定输入差分（第一轮输入，按第 1 轮图的分支顺序）
-        for b in range(1, len(input_map) + 1):
-            nid = input_map[b]
-            var = f"input{b}_r1"
-            self.ensure_declaration(var, self.default_width)
-            self.backend.constraints.append(f"ASSERT({var} = 0hex{input_values[b - 1]});")
-            logger.info(f"固定输入差分: {var} = 0hex{input_values[b - 1]}")
-
-        # 固定输出差分（最后一轮输出，按第 N 轮图的分支顺序）；输出留空则跳过
-        if output_values is None:
-            logger.info("未提供输出差分 → 输出自由，不注入输出约束")
-            return
-        for b in range(1, len(output_map) + 1):
-            nid = output_map[b]
-            var = f"output{b}_r{self.round_num}"
-            self.ensure_declaration(var, self.default_width)
-            self.backend.constraints.append(f"ASSERT({var} = 0hex{output_values[b - 1]});")
-            logger.info(f"固定输出差分: {var} = 0hex{output_values[b - 1]}")
 
     def apply_constraints(self) -> None:
         """
