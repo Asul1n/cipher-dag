@@ -9,8 +9,9 @@ import { useConstraintStore } from '@/stores/useConstraintStore'
 export interface FixedPathParams {
   domain?: 'differential' | 'linear'
   inputMode: 'state' | 'branch'
-  inputDiff: string | string[]
-  /** 输出差分/掩码：省略（undefined/null/空数组）表示不固定输出，后端不注入输出约束 */
+  /** 输入差分/掩码：只固定输出时省略，后端据此不注入输入约束 */
+  inputDiff?: string | string[]
+  /** 输出差分/掩码：只固定输入时省略，后端据此不注入输出约束 */
   outputDiff?: string | string[]
   searchDepth?: number
   maxActiveSBoxes?: number
@@ -21,11 +22,11 @@ export interface FixedPathParams {
   weightThreshold?: number
 }
 
-/** 输出是否真的被固定：undefined/null/空数组/空串都视为「输出自由」。 */
-function hasOutputDiff(outputDiff: FixedPathParams['outputDiff']): boolean {
-  if (outputDiff === undefined || outputDiff === null) return false
-  if (Array.isArray(outputDiff)) return outputDiff.length > 0
-  return String(outputDiff).trim() !== ''
+/** 该端是否真的被固定：undefined/null/空数组/空串都视为「未固定」。 */
+function hasSideValue(value: string | string[] | undefined | null): boolean {
+  if (value === undefined || value === null) return false
+  if (Array.isArray(value)) return value.length > 0
+  return String(value).trim() !== ''
 }
 
 /** 将固定路径参数转换为发送给后端的固定路径字段（纯函数，便于测试）。 */
@@ -33,13 +34,13 @@ export function buildFixedPathExtras(fp: FixedPathParams): Record<string, any> {
   const extras: Record<string, any> = {
     domain: fp.domain || 'differential',
     inputMode: fp.inputMode,
-    inputDiff: fp.inputDiff,
     searchDepth: fp.searchDepth,
     maxActiveSBoxes: fp.maxActiveSBoxes,
     threshold: fp.threshold,
   }
-  // 不固定输出时整个省略 outputDiff 键：后端据此不注入输出约束（输出自由）
-  if (hasOutputDiff(fp.outputDiff)) extras.outputDiff = fp.outputDiff
+  // 只把被固定的一端放进 payload：后端按"哪端有值"决定固定哪端
+  if (hasSideValue(fp.inputDiff)) extras.inputDiff = fp.inputDiff
+  if (hasSideValue(fp.outputDiff)) extras.outputDiff = fp.outputDiff
   return extras
 }
 

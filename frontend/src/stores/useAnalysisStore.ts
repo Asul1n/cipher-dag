@@ -15,8 +15,8 @@ export const useAnalysisStore = defineStore('analysisStore', {
             threshold: '2^-32',
             inputDiff: '0x0001',
             outputDiff: '0x1000',
-            // 是否固定输出差分：关闭时后端不注入输出约束（输出自由）
-            fixOutput: true,
+            // 固定哪端：'input' 只固定输入 | 'output' 只固定输出 | 'both' 两端都固定
+            fixedSide: 'both' as 'input' | 'output' | 'both',
             // 搜索策略：'enumerate' 枚举从该输入出发的所有轨迹（不按权重排序）
             //          'optimal'   只求该输入下的最小权重（更快，仅返回 1 条）
             fixedStrategy: 'enumerate' as 'enumerate' | 'optimal',

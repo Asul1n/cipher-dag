@@ -84,4 +84,23 @@ describe('buildFixedPathExtras', () => {
     expect('outputDiff' in extras).toBe(true)
     expect(extras.outputDiff).toEqual(['0x0', '0x0'])
   })
+
+  it('省略 inputDiff 时整个省略该键（只固定输出）', () => {
+    const extras = buildFixedPathExtras({
+      inputMode: 'state',
+      outputDiff: '0x80000000',
+    })
+    expect('inputDiff' in extras).toBe(false)
+    expect(extras.outputDiff).toBe('0x80000000')
+  })
+
+  it('两端都给时两个键都在', () => {
+    const extras = buildFixedPathExtras({
+      inputMode: 'state',
+      inputDiff: '0x00000001',
+      outputDiff: '0x80000000',
+    })
+    expect(extras.inputDiff).toBe('0x00000001')
+    expect(extras.outputDiff).toBe('0x80000000')
+  })
 })

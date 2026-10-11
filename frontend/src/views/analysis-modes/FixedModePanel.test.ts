@@ -93,68 +93,65 @@ describe('FixedModePanel 固定输出差分与搜索策略', () => {
     return mount(FixedModePanel, { global: { plugins: [ElementPlus] } })
   }
 
-  it('默认固定输出差分（开关默认开，State 模式）', async () => {
-    const wrapper = mountPanel()
-    await flushPromises()
-
-    const store = useAnalysisStore()
-    expect(store.fixedParams.fixOutput).toBe(true)
-    expect(wrapper.text()).toContain('固定输出差分')
-  })
-
-  it('fixOutput 为 true 时 payload 带 outputDiff（State 模式）', async () => {
+  it('默认两端都固定（fixedSide 默认 both，State 模式）', async () => {
     const wrapper = mountPanel()
     await flushPromises()
     const store = useAnalysisStore()
-    store.fixedParams.fixOutput = true
+    expect(store.fixedParams.fixedSide).toBe('both')
     ;(wrapper.vm as any).outputState = '0x80000000'
-
     const payload = (wrapper.vm as any).buildFixedPath()
-    expect(payload.inputMode).toBe('state')
     expect(payload.inputDiff).toBe('0x0001')
     expect(payload.outputDiff).toBe('0x80000000')
   })
 
-  it('fixOutput 为 false 时整体省略 outputDiff 键（State 模式）', async () => {
+  it('只固定输入时整体省略 outputDiff 键（State 模式）', async () => {
     const wrapper = mountPanel()
     await flushPromises()
     const store = useAnalysisStore()
-    store.fixedParams.fixOutput = false
-
+    store.fixedParams.fixedSide = 'input'
     const payload = (wrapper.vm as any).buildFixedPath()
     expect('outputDiff' in payload).toBe(false)
     expect(payload.inputDiff).toBe('0x0001')
   })
 
-  it('fixOutput 为 false 时整体省略 outputDiff 键（分支模式）', async () => {
-    const projectStore = useProjectStore()
-    projectStore.updateConfig({ branchNum: 2 })
+  it('只固定输出时整体省略 inputDiff 键（State 模式）', async () => {
     const wrapper = mountPanel()
     await flushPromises()
     const store = useAnalysisStore()
-    store.fixedParams.fixOutput = false
-    ;(wrapper.vm as any).inputMode = 'branch'
-    await wrapper.vm.$nextTick()
-
+    store.fixedParams.fixedSide = 'output'
+    ;(wrapper.vm as any).outputState = '0x80000000'
     const payload = (wrapper.vm as any).buildFixedPath()
-    expect(payload.inputMode).toBe('branch')
-    expect('outputDiff' in payload).toBe(false)
-    expect(payload.inputDiff).toEqual(['0x0', '0x0'])
+    expect('inputDiff' in payload).toBe(false)
+    expect(payload.outputDiff).toBe('0x80000000')
   })
 
-  it('fixOutput 为 true 时分支模式 payload 带 outputDiff 数组', async () => {
+  it('只固定输出时分支模式只带 outputDiff 数组', async () => {
     const projectStore = useProjectStore()
     projectStore.updateConfig({ branchNum: 2 })
     const wrapper = mountPanel()
     await flushPromises()
     const store = useAnalysisStore()
-    store.fixedParams.fixOutput = true
+    store.fixedParams.fixedSide = 'output'
     ;(wrapper.vm as any).inputMode = 'branch'
     await wrapper.vm.$nextTick()
-
     const payload = (wrapper.vm as any).buildFixedPath()
+    expect('inputDiff' in payload).toBe(false)
     expect(Array.isArray(payload.outputDiff)).toBe(true)
     expect(payload.outputDiff).toHaveLength(2)
+  })
+
+  it('只固定输入时分支模式只带 inputDiff 数组', async () => {
+    const projectStore = useProjectStore()
+    projectStore.updateConfig({ branchNum: 2 })
+    const wrapper = mountPanel()
+    await flushPromises()
+    const store = useAnalysisStore()
+    store.fixedParams.fixedSide = 'input'
+    ;(wrapper.vm as any).inputMode = 'branch'
+    await wrapper.vm.$nextTick()
+    const payload = (wrapper.vm as any).buildFixedPath()
+    expect('outputDiff' in payload).toBe(false)
+    expect(payload.inputDiff).toEqual(['0x0', '0x0'])
   })
 
   it('buildFixedPath 携带 fixedStrategy，并随提交传给服务', async () => {

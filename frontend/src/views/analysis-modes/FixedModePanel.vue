@@ -19,6 +19,16 @@
             </el-radio-group>
           </div>
 
+          <div class="fixed-side-selection">
+            <label class="group-label">固定哪端</label>
+            <el-radio-group v-model="store.fixedParams.fixedSide" class="mode-radio-group">
+              <el-radio-button value="input">只固定输入</el-radio-button>
+              <el-radio-button value="output">只固定输出</el-radio-button>
+              <el-radio-button value="both">两端都固定</el-radio-button>
+            </el-radio-group>
+            <span class="toggle-hint">{{ fixedSideHint }}</span>
+          </div>
+
           <!-- Branch Input Mode -->
           <div v-if="inputMode === 'branch'" class="branch-input-section">
             <div class="constraint-group">
@@ -27,7 +37,7 @@
                 <div v-for="(branch, index) in inputBranches" :key="`input-${index}`" class="branch-item">
                   <label class="branch-label">分支 {{ index }}</label>
                   <div class="input-combo">
-                    <el-select v-model="branch.format" class="format-select" @change="updateBranchValue('input', index)">
+                    <el-select v-model="branch.format" class="format-select" :disabled="!fixInput" @change="updateBranchValue('input', index)">
                       <el-option label="HEX" value="hex" />
                       <el-option label="BIN" value="bin" />
                       <el-option label="DEC" value="dec" />
@@ -35,6 +45,7 @@
                     <el-input
                       v-model="branch.value"
                       :placeholder="getPlaceholder(branch.format)"
+                      :disabled="!fixInput"
                       @input="updateBranchValue('input', index)"
                     >
                       <template #prefix>
@@ -46,16 +57,6 @@
               </div>
             </div>
 
-            <div class="output-fixed-toggle">
-              <label class="group-label">{{ outputFixedLabel }}</label>
-              <el-switch v-model="store.fixedParams.fixOutput" />
-              <span class="toggle-hint">
-                {{ store.fixedParams.fixOutput
-                  ? '固定输出：只枚举该输入→输出之间的轨迹'
-                  : '输出自由：不注入输出约束，统计值仅为已枚举轨迹之和' }}
-              </span>
-            </div>
-
             <div class="constraint-group">
               <label class="group-label">{{ outputLabel }}</label>
               <div class="branch-grid">
@@ -65,7 +66,7 @@
                     <el-select
                       v-model="branch.format"
                       class="format-select"
-                      :disabled="!store.fixedParams.fixOutput"
+                      :disabled="!fixOutput"
                       @change="updateBranchValue('output', index)"
                     >
                       <el-option label="HEX" value="hex" />
@@ -75,7 +76,7 @@
                     <el-input
                       v-model="branch.value"
                       :placeholder="getPlaceholder(branch.format)"
-                      :disabled="!store.fixedParams.fixOutput"
+                      :disabled="!fixOutput"
                       @input="updateBranchValue('output', index)"
                     >
                       <template #prefix>
@@ -93,7 +94,7 @@
             <div class="constraint-group">
               <label class="group-label">{{ inputLabel }}</label>
               <div class="input-combo">
-                <el-select v-model="inputFormat" class="format-select">
+                <el-select v-model="inputFormat" class="format-select" :disabled="!fixInput">
                   <el-option label="HEX" value="hex" />
                   <el-option label="BIN" value="bin" />
                   <el-option label="DEC" value="dec" />
@@ -101,6 +102,7 @@
                 <el-input
                   v-model="inputState"
                   :placeholder="inputPlaceholder"
+                  :disabled="!fixInput"
                   @input="handleInputChange"
                 >
                   <template #prefix>
@@ -110,20 +112,10 @@
               </div>
             </div>
 
-            <div class="output-fixed-toggle">
-              <label class="group-label">{{ outputFixedLabel }}</label>
-              <el-switch v-model="store.fixedParams.fixOutput" />
-              <span class="toggle-hint">
-                {{ store.fixedParams.fixOutput
-                  ? '固定输出：只枚举该输入→输出之间的轨迹'
-                  : '输出自由：不注入输出约束，统计值仅为已枚举轨迹之和' }}
-              </span>
-            </div>
-
             <div class="constraint-group">
               <label class="group-label">{{ outputLabel }}</label>
               <div class="input-combo">
-                <el-select v-model="outputFormat" class="format-select" :disabled="!store.fixedParams.fixOutput">
+                <el-select v-model="outputFormat" class="format-select" :disabled="!fixOutput">
                   <el-option label="HEX" value="hex" />
                   <el-option label="BIN" value="bin" />
                   <el-option label="DEC" value="dec" />
@@ -131,7 +123,7 @@
                 <el-input
                   v-model="outputState"
                   :placeholder="outputPlaceholder"
-                  :disabled="!store.fixedParams.fixOutput"
+                  :disabled="!fixOutput"
                   @input="handleOutputChange"
                 >
                   <template #prefix>
@@ -302,7 +294,20 @@ const analysisTypeOptions = [
 
 const inputLabel = computed(() => store.fixedParams.analysisType === 'linear' ? '输入掩码' : '输入差分')
 const outputLabel = computed(() => store.fixedParams.analysisType === 'linear' ? '输出掩码' : '输出差分')
-const outputFixedLabel = computed(() => `固定${outputLabel.value}`)
+/** 该端是否本次被固定（另一侧整块灰显） */
+const fixInput = computed(() => store.fixedParams.fixedSide !== 'output')
+const fixOutput = computed(() => store.fixedParams.fixedSide !== 'input')
+
+const fixedSideHint = computed(() => {
+  switch (store.fixedParams.fixedSide) {
+    case 'input':
+      return '输出自由：枚举从该输入出发的轨迹，统计值仅为已枚举轨迹之和'
+    case 'output':
+      return '输入自由：枚举能到达该输出的轨迹，每个输入（差分/掩码）出一条代表'
+    default:
+      return '两端固定：只枚举该输入→输出之间的轨迹，统计值为真实值'
+  }
+})
 
 const inputPlaceholder = computed(() => {
   switch (inputFormat.value) {
@@ -350,6 +355,7 @@ function weightThresholdDisplay(): string {
 }
 
 function currentInputDisplay(): string {
+  if (!fixInput.value) return '输入自由（未固定）'
   if (inputMode.value === 'branch') {
     const filled = inputBranches.value.filter(b => b.value.trim()).map(b => b.value)
     return filled.length ? filled.join(', ') : '-'
@@ -358,7 +364,7 @@ function currentInputDisplay(): string {
 }
 
 function currentOutputDisplay(): string {
-  if (!store.fixedParams.fixOutput) return '输出自由（未固定）'
+  if (!fixOutput.value) return '输出自由（未固定）'
   if (inputMode.value === 'branch') {
     const filled = outputBranches.value.filter(b => b.value.trim()).map(b => b.value)
     return filled.length ? filled.join(', ') : '-'
@@ -506,7 +512,8 @@ function onApplyTemplate(templateId: string) {
 
 // ---- 提交 ----
 function buildFixedPath(): FixedPathParams {
-  const fixOutput = store.fixedParams.fixOutput
+  const includeInput = fixInput.value
+  const includeOutput = fixOutput.value
   if (inputMode.value === 'branch') {
     const toHex = (b: { value: string; format: 'hex' | 'bin' | 'dec' }) => {
       if (!b.value.trim()) return '0x0'
@@ -517,28 +524,28 @@ function buildFixedPath(): FixedPathParams {
     const params: FixedPathParams = {
       domain: store.fixedParams.analysisType === 'linear' ? 'linear' : 'differential',
       inputMode: 'branch',
-      inputDiff: inputBranches.value.map(toHex),
       searchDepth: store.fixedParams.searchDepth,
       maxActiveSBoxes: store.fixedParams.maxActiveSBoxes,
       threshold: store.fixedParams.threshold,
       fixedStrategy: store.fixedParams.fixedStrategy,
       weightThreshold: store.fixedParams.weightThreshold,
     }
-    // 不固定输出时整个省略 outputDiff：后端据此不注入输出约束（输出自由）
-    if (fixOutput) params.outputDiff = outputBranches.value.map(toHex)
+    // 只把被固定的一端放进 payload：后端按"哪端有值"决定固定哪端
+    if (includeInput) params.inputDiff = inputBranches.value.map(toHex)
+    if (includeOutput) params.outputDiff = outputBranches.value.map(toHex)
     return params
   }
   const params: FixedPathParams = {
     domain: store.fixedParams.analysisType === 'linear' ? 'linear' : 'differential',
     inputMode: 'state',
-    inputDiff: inputState.value || '0x0001',
     searchDepth: store.fixedParams.searchDepth,
     maxActiveSBoxes: store.fixedParams.maxActiveSBoxes,
     threshold: store.fixedParams.threshold,
     fixedStrategy: store.fixedParams.fixedStrategy,
     weightThreshold: store.fixedParams.weightThreshold,
   }
-  if (fixOutput) params.outputDiff = outputState.value || '0x1000'
+  if (includeInput) params.inputDiff = inputState.value || '0x0001'
+  if (includeOutput) params.outputDiff = outputState.value || '0x1000'
   return params
 }
 
