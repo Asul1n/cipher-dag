@@ -702,6 +702,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 **Files:**
 - Modify: `backend/app/services/fixed_path/differential_stp.py`
 - Modify: `backend/tests/test_fixed_path_input_only.py`（过时断言与注释）
+- Modify: `backend/tests/unit/test_fixed_path_handler.py`（`test_missing_diff_raises` 断言的旧文案 `inputDiff` → `至少需要固定一端`）
 - Test: `backend/tests/test_fixed_path_sides.py`（新建）
 
 - [ ] **Step 1: 先写失败测试**

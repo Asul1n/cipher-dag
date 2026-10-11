@@ -45,9 +45,9 @@ def _speck32_payload(**over):
 
 # ---------- 参数校验 ----------
 
-def test_missing_input_diff_still_raises():
-    """输入差分仍然必填。"""
-    with pytest.raises(ValueError, match="inputDiff"):
+def test_neither_side_raises():
+    """两端都留空才报错（原先只校验输入；现在只固定输出也合法）。"""
+    with pytest.raises(ValueError, match="至少需要固定一端"):
         run_fixed_path({
             "domain": "differential",
             "solverConfig": {"engine": "stp"},
@@ -68,8 +68,9 @@ def test_missing_output_diff_is_now_allowed():
 def test_input_only_enumerates_trails_from_that_input():
     """固定输入 (2800,0010)、输出自由 → 能枚举出轨迹，且它们确实都从该输入出发。
 
-    注意：枚举**不按权重排序**（STP 返回任意满足解），返回的可能是很差的轨迹
-    （实测权重 ~44 起）。要"这个输入下最好能走多少"请用 optimal 策略
+    枚举按权重升序（见 test_input_only_enumerate_respects_weight_threshold），
+    去重键是自由端（输出差分），故返回的是一批"输出差分互不相同"的代表。
+    要"这个输入下最好能走多少"用 optimal 策略
     （见 test_optimal_strategy_returns_min_weight_for_that_input）。
     """
     res = run_fixed_path(_speck32_payload(

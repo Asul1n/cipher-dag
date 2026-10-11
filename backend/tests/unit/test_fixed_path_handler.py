@@ -15,8 +15,8 @@ class TestDispatch:
             })
 
     def test_missing_diff_raises(self):
-        """缺少 inputDiff/outputDiff 抛 ValueError。"""
-        with pytest.raises(ValueError, match='inputDiff'):
+        """两端都留空才报错（原先只校验输入；现在只固定输出也合法）。"""
+        with pytest.raises(ValueError, match='至少需要固定一端'):
             run_fixed_path({
                 'domain': 'differential',
                 'solverConfig': {'engine': 'stp'},

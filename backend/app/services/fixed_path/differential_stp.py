@@ -4,9 +4,10 @@
 """
 import math
 import time
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 from loguru import logger
 from schemas.algrithm_model import CipherRequest
+from services.analyzers.fixed_sides import Side, dedupe_side, resolve_fixed_sides
 from services.analyzers.stp_diff_analyzer import StpDiffAnalyzer
 from services.solvers.stp_solver import STPSolver, STPTimeoutError
 from services.exporters.extractor import parse_weight_value
@@ -23,11 +24,9 @@ class FixedDifferentialStpHandler:
         start = time.time()
         input_mode = self.payload.get('inputMode', 'state')
         input_diff = self.payload.get('inputDiff')
-        # 输出差分可选：留空 → 不注入输出约束，输出自由。
+        # 固定哪端由前端决定：只固定输入 / 只固定输出 / 两端都固定
         output_diff = self.payload.get('outputDiff')
-        if not input_diff:
-            raise ValueError(
-                "固定路径差分需要提供 inputDiff（outputDiff 可选：留空则输出自由）")
+        sides = resolve_fixed_sides(input_diff, output_diff, kind='差分')
 
         solver_config = self.payload.get('solverConfig', {}) or {}
         solver_timeout = int(solver_config.get('timeout', 120))
@@ -61,15 +60,16 @@ class FixedDifferentialStpHandler:
                 max_w = solver._compute_max_weight(cvc_code) or 128
                 trails = solver._run_optimal_search(cvc_code, max_w, 1)
                 weights_sorted = True
-            elif not output_diff:
-                # 只固定输入：按权重升序枚举 weight <= 阈值 的轨迹（好路径在前，最多 limit 条）
-                trails = solver._run_all_sat(cvc_code, limit, weight_threshold)
-                weights_sorted = True
-                truncated = bool(getattr(solver, 'last_all_sat_truncated', False))
-            else:
-                # 输入输出都固定：阻塞枚举 + 精确总概率（原行为；顺序任意）
+            elif len(sides) == 2:
+                # 两端都固定：阻塞枚举 + 精确总概率（顺序任意）
                 trails = solver.run_fixed_path(cvc_code, limit=limit)
                 weights_sorted = False
+            else:
+                # 只固定一端：按权重升序枚举 ≤ 阈值的轨迹，去重键 = 自由端
+                trails = solver._run_all_sat(cvc_code, limit, weight_threshold,
+                                            dedupe=dedupe_side(sides))
+                weights_sorted = True
+                truncated = bool(getattr(solver, 'last_all_sat_truncated', False))
         except STPTimeoutError as e:
             trails = e.partial_results
             timeout = True
@@ -79,13 +79,13 @@ class FixedDifferentialStpHandler:
 
         return self._build_result(trails, round(time.time() - start, 2), timeout,
                                   io_map=io_map, round_num=round_num,
-                                  output_fixed=bool(output_diff), strategy=strategy,
+                                  sides=sides, strategy=strategy,
                                   weights_sorted=weights_sorted,
                                   weight_threshold=weight_threshold, truncated=truncated)
 
     def _build_result(self, trails: List[Dict[str, str]], execution_time: float,
                       timeout: bool, io_map: Dict[str, List[str]],
-                      round_num: int, output_fixed: bool = True,
+                      round_num: int, sides: Tuple[Side, ...],
                       strategy: str = 'enumerate', weights_sorted: bool = False,
                       weight_threshold: int = 0, truncated: bool = False) -> Dict[str, Any]:
         total_prob = 0.0
@@ -110,8 +110,9 @@ class FixedDifferentialStpHandler:
             "round_num": round_num,
             "io_map": io_map,
             "timeout": timeout,
-            # 输出差分是否被固定；为 False 时 total_probability 只是"已枚举轨迹的概率和"
-            "output_fixed": output_fixed,
+            # 两端是否都被固定；只有一端固定时统计值仅是"已枚举轨迹之和"
+            "input_fixed": Side.INPUT in sides,
+            "output_fixed": Side.OUTPUT in sides,
             "strategy": strategy,
             # 返回的轨迹是否按权重升序（决定前端「最优权重」卡是否可信）
             "weights_sorted": weights_sorted,
