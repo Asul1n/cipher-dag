@@ -1,0 +1,608 @@
+// engine —— SPECK32 DL 研究计算引擎 CLI。
+//
+// 协议：参数从 stdin 读一行 JSON；stdout 逐行输出 NDJSON 事件（即时 flush）：
+//   {"type":"stage","name":"p"|"q"|"b"|"c_total"|"keyed"|"scan"}   阶段切换
+//   {"type":"progress","done":n,"total":m}                          阶段内进度
+//   {"type":"key_done","i":k,"corr":c}                              keyed 逐 key
+//   {"type":"result", ...命令专属字段...}                            最后一条
+//   {"type":"error","message":"..."} 后跟退出码 1
+//
+// 子命令：correlate | delta-dist | lin-corr | mask-scan | three-cut
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"runtime"
+	"sort"
+	"strconv"
+	"sync"
+	"time"
+
+	"cryptengine/internal/dl"
+	"cryptengine/internal/keygen"
+	"cryptengine/internal/speck"
+)
+
+const defaultSeed = 20261008
+
+// ---------- 事件输出 ----------
+
+type eventWriter struct {
+	mu  sync.Mutex
+	enc *json.Encoder
+}
+
+func (w *eventWriter) emit(v any) {
+	w.mu.Lock()
+	_ = w.enc.Encode(v)
+	w.mu.Unlock()
+}
+
+func (w *eventWriter) progress() dl.Progress {
+	return func(done, total int) {
+		w.emit(map[string]any{"type": "progress", "done": done, "total": total})
+	}
+}
+
+func fatalf(w *eventWriter, format string, args ...any) {
+	w.emit(map[string]any{"type": "error", "message": fmt.Sprintf(format, args...)})
+	os.Exit(1)
+}
+
+// ---------- 参数与解析 ----------
+
+func parseHex16(s string) (uint16, error) {
+	v, err := strconv.ParseUint(s, 16, 16)
+	if err != nil {
+		return 0, fmt.Errorf("bad hex16 %q", s)
+	}
+	return uint16(v), nil
+}
+
+func parseHex32(s string) (uint32, error) {
+	v, err := strconv.ParseUint(s, 16, 32)
+	if err != nil {
+		return 0, fmt.Errorf("bad hex32 %q", s)
+	}
+	return uint32(v), nil
+}
+
+func parseHex32List(ss []string) ([]uint32, error) {
+	out := make([]uint32, len(ss))
+	for i, s := range ss {
+		v, err := parseHex32(s)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = v
+	}
+	return out, nil
+}
+
+func hex32(v uint32) string { return fmt.Sprintf("%08x", v) }
+
+func power2(c float64) any {
+	if c == 0 || math.IsNaN(c) || math.IsInf(c, 0) {
+		return nil
+	}
+	return fmt.Sprintf("2^%.4f", math.Log2(math.Abs(c)))
+}
+
+func clampJobs(j int) int {
+	if j <= 0 {
+		j = runtime.NumCPU()
+	}
+	if j > 12 {
+		j = 12
+	}
+	return j
+}
+
+// ---------- correlate ----------
+
+type correlateParams struct {
+	Dx     string `json:"dx"` // hex4
+	Dy     string `json:"dy"`
+	Mx     string `json:"mx"`
+	My     string `json:"my"`
+	Rounds int    `json:"rounds"`
+	Mode   string `json:"mode"` // keyless（默认）| keyed
+	N      int    `json:"n"`    // keyed key 数，默认 100
+	Seed   uint64 `json:"seed"` // 默认 20261008
+}
+
+func runCorrelate(w *eventWriter, p correlateParams) {
+	dx, err1 := parseHex16(p.Dx)
+	dy, err2 := parseHex16(p.Dy)
+	mx, err3 := parseHex16(p.Mx)
+	my, err4 := parseHex16(p.My)
+	if err1 != nil || err2 != nil || err3 != nil || err4 != nil {
+		fatalf(w, "correlate 参数必须是 1-4 位十六进制")
+	}
+	if p.Rounds < 1 || p.Rounds > 12 {
+		fatalf(w, "rounds 必须在 1..12")
+	}
+	if p.Mode == "" {
+		p.Mode = "keyless"
+	}
+	t0 := time.Now()
+	if p.Mode == "keyless" {
+		c := speck.DlCorrelationKeyless(dx, dy, mx, my, p.Rounds)
+		w.emit(map[string]any{"type": "result", "mode": "keyless", "corr": c,
+			"power2": power2(c), "elapsed_sec": time.Since(t0).Seconds()})
+		return
+	}
+	if p.Mode != "keyed" {
+		fatalf(w, "mode 必须是 keyless 或 keyed")
+	}
+	if p.N <= 0 {
+		p.N = 100
+	}
+	if p.Seed == 0 {
+		p.Seed = defaultSeed
+	}
+	keys := keygen.Keys22(p.N, p.Seed)
+	corrs := make([]float64, p.N)
+	done := 0
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, clampJobs(0))
+	for i := range keys {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(i int) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			c := speck.DlCorrelationFull(keys[i], dx, dy, mx, my, p.Rounds)
+			mu.Lock()
+			corrs[i] = c
+			done++
+			w.emit(map[string]any{"type": "key_done", "i": i, "corr": c})
+			w.emit(map[string]any{"type": "progress", "done": done, "total": p.N})
+			mu.Unlock()
+		}(i)
+	}
+	wg.Wait()
+	mean, std := speck.MeanStd(corrs)
+	lo, hi := corrs[0], corrs[0]
+	for _, c := range corrs {
+		if c < lo {
+			lo = c
+		}
+		if c > hi {
+			hi = c
+		}
+	}
+	keyRows := make([]map[string]any, p.N)
+	for i, c := range corrs {
+		keyRows[i] = map[string]any{"i": i, "corr": c}
+	}
+	w.emit(map[string]any{"type": "result", "mode": "keyed", "n": p.N, "seed": p.Seed,
+		"keys": keyRows, "mean": mean, "power2": power2(mean), "std": std,
+		"se": std / math.Sqrt(float64(p.N)), "min": lo, "max": hi,
+		"elapsed_sec": time.Since(t0).Seconds()})
+}
+
+// ---------- delta-dist ----------
+
+type deltaDistParams struct {
+	Dx        string  `json:"dx"`
+	Dy        string  `json:"dy"`
+	Rounds    int     `json:"rounds"`
+	TopK      int     `json:"topk"`
+	Threshold float64 `json:"threshold"` // 2 的指数，默认 10
+}
+
+func runDeltaDist(w *eventWriter, p deltaDistParams) {
+	dx, err1 := parseHex16(p.Dx)
+	dy, err2 := parseHex16(p.Dy)
+	if err1 != nil || err2 != nil {
+		fatalf(w, "delta-dist 参数必须是 1-4 位十六进制")
+	}
+	if p.Rounds < 1 || p.Rounds > 12 {
+		fatalf(w, "rounds 必须在 1..12")
+	}
+	if p.TopK <= 0 {
+		p.TopK = 64
+	}
+	if p.Threshold <= 0 {
+		p.Threshold = 10
+	}
+	t0 := time.Now()
+	w.emit(map[string]any{"type": "stage", "name": "sample"})
+	cands := dl.SampleCandidates(dx, dy, p.Rounds, p.Threshold)
+	w.emit(map[string]any{"type": "stage", "name": "count", "candidates": len(cands)})
+	rows := dl.DeltaCount(dx, dy, p.Rounds, cands, w.progress())
+	sort.Slice(rows, func(i, j int) bool { return rows[i].Count > rows[j].Count })
+	if len(rows) > p.TopK {
+		rows = rows[:p.TopK]
+	}
+	out := make([]map[string]any, len(rows))
+	for i, r := range rows {
+		out[i] = map[string]any{"delta": hex32(r.Delta), "count": r.Count, "prob": r.Prob}
+	}
+	w.emit(map[string]any{"type": "result", "rows": out, "elapsed_sec": time.Since(t0).Seconds()})
+}
+
+// ---------- lin-corr ----------
+
+type linCorrParams struct {
+	Mus    []string `json:"mus"` // hex8 打包列表
+	Lam    string   `json:"lam"` // hex8
+	Rounds int      `json:"rounds"`
+}
+
+func runLinCorr(w *eventWriter, p linCorrParams) {
+	if len(p.Mus) == 0 || len(p.Mus) > 256 {
+		fatalf(w, "mus 数量须在 1..256")
+	}
+	lam, err := parseHex32(p.Lam)
+	if err != nil {
+		fatalf(w, "lam 必须是 1-8 位十六进制")
+	}
+	mus, err := parseHex32List(p.Mus)
+	if err != nil {
+		fatalf(w, "mus 含非法 hex8")
+	}
+	if p.Rounds < 1 || p.Rounds > 12 {
+		fatalf(w, "rounds 必须在 1..12")
+	}
+	t0 := time.Now()
+	w.emit(map[string]any{"type": "stage", "name": "scan"})
+	rows := dl.LinCorr(mus, lam, p.Rounds, w.progress())
+	out := make([]map[string]any, len(rows))
+	for i, r := range rows {
+		out[i] = map[string]any{"mu": hex32(r.Mu), "q": r.Q}
+	}
+	w.emit(map[string]any{"type": "result", "rows": out, "elapsed_sec": time.Since(t0).Seconds()})
+}
+
+// ---------- mask-scan ----------
+
+type maskScanParams struct {
+	Dx     string   `json:"dx"`
+	Dy     string   `json:"dy"`
+	Rounds int      `json:"rounds"`
+	Extra  []string `json:"extra"` // 额外掩码 hex8，≤256
+}
+
+func runMaskScan(w *eventWriter, p maskScanParams) {
+	dx, err1 := parseHex16(p.Dx)
+	dy, err2 := parseHex16(p.Dy)
+	if err1 != nil || err2 != nil {
+		fatalf(w, "mask-scan 参数必须是 1-4 位十六进制")
+	}
+	if p.Rounds < 1 || p.Rounds > 12 {
+		fatalf(w, "rounds 必须在 1..12")
+	}
+	if len(p.Extra) > 256 {
+		fatalf(w, "extra 掩码最多 256 个")
+	}
+	extra, err := parseHex32List(p.Extra)
+	if err != nil {
+		fatalf(w, "extra 含非法 hex8")
+	}
+	t0 := time.Now()
+	w.emit(map[string]any{"type": "stage", "name": "scan"})
+	singles, pairs, extras := dl.MaskScan(dx, dy, p.Rounds, extra, w.progress())
+	dl.SortByAbsDesc(singles)
+	dl.SortByAbsDesc(pairs)
+	dl.SortByAbsDesc(extras)
+	mk := func(rows []dl.MaskRow) []map[string]any {
+		out := make([]map[string]any, len(rows))
+		for i, r := range rows {
+			out[i] = map[string]any{"mask": hex32(r.Mask), "c": r.C, "power2": power2(r.C)}
+		}
+		return out
+	}
+	w.emit(map[string]any{"type": "result",
+		"singles": mk(singles), "pairs": mk(pairs), "extras": mk(extras),
+		"elapsed_sec": time.Since(t0).Seconds()})
+}
+
+// ---------- three-cut ----------
+
+type pairIdx struct{ di, mi int }
+
+func threeCutCombos(deltas, mus []uint32) []pairIdx {
+	out := make([]pairIdx, 0, len(deltas)*len(mus))
+	for di := range deltas {
+		for mi := range mus {
+			out = append(out, pairIdx{di, mi})
+		}
+	}
+	return out
+}
+
+type threeCutParams struct {
+	Dx     string   `json:"dx"` // Δ_in hex4
+	Dy     string   `json:"dy"`
+	Lam    string   `json:"lam"` // λ_out hex8 打包
+	R1     int      `json:"r1"`
+	Rm     int      `json:"rm"`
+	R2     int      `json:"r2"`
+	Deltas []string `json:"deltas"` // hex8 打包；空则自动 DeltaDist top64
+	Mus    []string `json:"mus"`    // hex8 打包；必填非空
+	Mode   string   `json:"mode"`   // keyless（默认）| keyed
+	N      int      `json:"n"`
+	Seed   uint64   `json:"seed"`
+	TopK   int      `json:"topK"` // keyed 时按 keyless |c| 预选的对数，默认 10
+}
+
+type threeCutRow struct {
+	Delta string  `json:"delta"`
+	Mu    string  `json:"mu"`
+	P     float64 `json:"p"`
+	B     float64 `json:"b"`
+	Q     float64 `json:"q"`
+	C     float64 `json:"c"` // p·b·q²
+}
+
+func runThreeCut(w *eventWriter, p threeCutParams) {
+	dx, err1 := parseHex16(p.Dx)
+	dy, err2 := parseHex16(p.Dy)
+	if err1 != nil || err2 != nil {
+		fatalf(w, "three-cut 输入差分必须是 1-4 位十六进制")
+	}
+	lam, err := parseHex32(p.Lam)
+	if err != nil {
+		fatalf(w, "lam 必须是 1-8 位十六进制")
+	}
+	if p.R1 < 1 || p.Rm < 1 || p.R2 < 1 || p.R1+p.Rm+p.R2 > 12 {
+		fatalf(w, "r1/rm/r2 必须 ≥1 且总和 ≤12")
+	}
+	if len(p.Mus) == 0 || len(p.Mus) > 256 {
+		fatalf(w, "mus 必填且 ≤256 个")
+	}
+	mus, err := parseHex32List(p.Mus)
+	if err != nil {
+		fatalf(w, "mus 含非法 hex8")
+	}
+	if p.Mode == "" {
+		p.Mode = "keyless"
+	}
+	if p.Mode != "keyless" && p.Mode != "keyed" {
+		fatalf(w, "mode 必须是 keyless 或 keyed")
+	}
+	if p.N <= 0 {
+		p.N = 100
+	}
+	if p.Seed == 0 {
+		p.Seed = defaultSeed
+	}
+	if p.TopK <= 0 {
+		p.TopK = 10
+	}
+	t0 := time.Now()
+	total := p.R1 + p.Rm + p.R2
+
+	// 阶段 p：δ 与其精确概率
+	w.emit(map[string]any{"type": "stage", "name": "p"})
+	var deltas []uint32
+	var pRows []dl.DeltaRow
+	if len(p.Deltas) > 0 {
+		ds, err := parseHex32List(p.Deltas)
+		if err != nil {
+			fatalf(w, "deltas 含非法 hex8")
+		}
+		deltas = ds
+		pRows = dl.DeltaCount(dx, dy, p.R1, ds, w.progress())
+	} else {
+		pRows = dl.DeltaDist(dx, dy, p.R1, 64, 10, w.progress())
+		deltas = make([]uint32, len(pRows))
+		for i, r := range pRows {
+			deltas[i] = r.Delta
+		}
+	}
+	prob := make(map[uint32]float64, len(pRows))
+	for _, r := range pRows {
+		prob[r.Delta] = r.Prob
+	}
+
+	// 阶段 q：μ → λ 相关系
+	w.emit(map[string]any{"type": "stage", "name": "q"})
+	qRows := dl.LinCorr(mus, lam, p.R2, w.progress())
+	qval := make(map[uint32]float64, len(qRows))
+	for _, r := range qRows {
+		qval[r.Mu] = r.Q
+	}
+
+	// 阶段 b：每个 (δ,μ) 的中段 keyless 相关度（并行）
+	w.emit(map[string]any{"type": "stage", "name": "b"})
+	combos := threeCutCombos(deltas, mus)
+	bVal := make([]float64, len(combos))
+	{
+		sem := make(chan struct{}, clampJobs(0))
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		done := 0
+		for ci := range combos {
+			wg.Add(1)
+			sem <- struct{}{}
+			go func(ci int) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				dlx, dly := dl.Unpack(deltas[combos[ci].di])
+				mx, my := dl.Unpack(mus[combos[ci].mi])
+				b := speck.DlCorrelationKeyless(dlx, dly, mx, my, p.Rm)
+				mu.Lock()
+				bVal[ci] = b
+				done++
+				w.emit(map[string]any{"type": "progress", "done": done, "total": len(combos)})
+				mu.Unlock()
+			}(ci)
+		}
+		wg.Wait()
+	}
+	rows := make([]threeCutRow, len(combos))
+	for ci, cb := range combos {
+		pp := prob[deltas[cb.di]]
+		q := qval[mus[cb.mi]]
+		rows[ci] = threeCutRow{
+			Delta: hex32(deltas[cb.di]), Mu: hex32(mus[cb.mi]),
+			P: pp, B: bVal[ci], Q: q, C: pp * bVal[ci] * q * q,
+		}
+	}
+
+	// 阶段 c_total：整段 keyless 真值
+	w.emit(map[string]any{"type": "stage", "name": "c_total"})
+	lamX, lamY := dl.Unpack(lam)
+	cTotal := speck.DlCorrelationKeyless(dx, dy, lamX, lamY, total)
+
+	result := map[string]any{
+		"c_total_keyless": cTotal, "power2": power2(cTotal),
+		"rows": rows, "elapsed_sec": time.Since(t0).Seconds(),
+	}
+
+	// 阶段 keyed：按 |c| 预选 topK 对，只对这些对跑 keyed b；再跑 keyed C_total。
+	if p.Mode == "keyed" {
+		w.emit(map[string]any{"type": "stage", "name": "keyed"})
+		order := make([]int, len(rows))
+		for i := range order {
+			order[i] = i
+		}
+		sort.Slice(order, func(a, b int) bool {
+			ca, cb := math.Abs(rows[order[a]].C), math.Abs(rows[order[b]].C)
+			return ca > cb
+		})
+		if len(order) > p.TopK {
+			order = order[:p.TopK]
+		}
+		keys := keygen.Keys22(p.N, p.Seed)
+		type keyAgg struct {
+			delta, mu string
+			sum, sumSq float64
+			cnt       int
+		}
+		aggs := make([]keyAgg, len(order))
+		for oi, ri := range order {
+			aggs[oi].delta, aggs[oi].mu = rows[ri].Delta, rows[ri].Mu
+		}
+		sem := make(chan struct{}, clampJobs(0))
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		done := 0
+		tasks := len(order) * p.N
+		for oi, ri := range order {
+			for ki := 0; ki < p.N; ki++ {
+				wg.Add(1)
+				sem <- struct{}{}
+				go func(oi, ri, ki int) {
+					defer wg.Done()
+					defer func() { <-sem }()
+					dlx, dly := dl.Unpack(deltas[combos[ri].di])
+					mx, my := dl.Unpack(mus[combos[ri].mi])
+					c := speck.DlCorrelationFull(keys[ki], dlx, dly, mx, my, p.Rm)
+					mu.Lock()
+					aggs[oi].sum += c
+					aggs[oi].sumSq += c * c
+					aggs[oi].cnt++
+					done++
+					if done%25 == 0 || done == tasks {
+						w.emit(map[string]any{"type": "progress", "done": done, "total": tasks})
+					}
+					mu.Unlock()
+				}(oi, ri, ki)
+			}
+		}
+		wg.Wait()
+		outKey := make([]map[string]any, len(aggs))
+		for i, a := range aggs {
+			mean := a.sum / float64(a.cnt)
+			std := math.Sqrt(a.sumSq/float64(a.cnt) - mean*mean)
+			ri := order[i]
+			outKey[i] = map[string]any{
+				"delta": a.delta, "mu": a.mu,
+				"b_mean": mean, "b_std": std,
+				"c_keyed": rows[ri].P * mean * rows[ri].Q * rows[ri].Q,
+			}
+		}
+		// keyed C_total（整段，逐 key 全枚举）
+		corrs := make([]float64, p.N)
+		for i := range keys {
+			wg.Add(1)
+			sem <- struct{}{}
+			go func(i int) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				c := speck.DlCorrelationFull(keys[i], dx, dy, lamX, lamY, total)
+				mu.Lock()
+				corrs[i] = c
+				w.emit(map[string]any{"type": "key_done", "i": i, "corr": c})
+				mu.Unlock()
+			}(i)
+		}
+		wg.Wait()
+		mean, std := speck.MeanStd(corrs)
+		result["keyed"] = map[string]any{
+			"n": p.N, "seed": p.Seed,
+			"c_total_mean": mean, "power2": power2(mean), "std": std,
+			"top_rows": outKey,
+		}
+	}
+	result["type"] = "result"
+	w.emit(result)
+}
+
+// ---------- main ----------
+
+func main() {
+	w := &eventWriter{enc: json.NewEncoder(os.Stdout)}
+	if len(os.Args) != 2 {
+		fatalf(w, "用法: engine <subcommand>，参数经 stdin 传 JSON")
+	}
+	var run func(*eventWriter, json.RawMessage)
+	switch os.Args[1] {
+	case "correlate":
+		run = func(w *eventWriter, raw json.RawMessage) {
+			var p correlateParams
+			if err := json.Unmarshal(raw, &p); err != nil {
+				fatalf(w, "参数 JSON 解析失败: %v", err)
+			}
+			runCorrelate(w, p)
+		}
+	case "delta-dist":
+		run = func(w *eventWriter, raw json.RawMessage) {
+			var p deltaDistParams
+			if err := json.Unmarshal(raw, &p); err != nil {
+				fatalf(w, "参数 JSON 解析失败: %v", err)
+			}
+			runDeltaDist(w, p)
+		}
+	case "lin-corr":
+		run = func(w *eventWriter, raw json.RawMessage) {
+			var p linCorrParams
+			if err := json.Unmarshal(raw, &p); err != nil {
+				fatalf(w, "参数 JSON 解析失败: %v", err)
+			}
+			runLinCorr(w, p)
+		}
+	case "mask-scan":
+		run = func(w *eventWriter, raw json.RawMessage) {
+			var p maskScanParams
+			if err := json.Unmarshal(raw, &p); err != nil {
+				fatalf(w, "参数 JSON 解析失败: %v", err)
+			}
+			runMaskScan(w, p)
+		}
+	case "three-cut":
+		run = func(w *eventWriter, raw json.RawMessage) {
+			var p threeCutParams
+			if err := json.Unmarshal(raw, &p); err != nil {
+				fatalf(w, "参数 JSON 解析失败: %v", err)
+			}
+			runThreeCut(w, p)
+		}
+	default:
+		fatalf(w, "未知子命令 %q", os.Args[1])
+	}
+	raw, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		fatalf(w, "读 stdin 失败: %v", err)
+	}
+	run(w, raw)
+}

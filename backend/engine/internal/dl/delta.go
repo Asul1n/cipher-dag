@@ -104,16 +104,21 @@ func DeltaCount(dx, dy uint16, rounds int, candidates []uint32, prog Progress) [
 	return rows
 }
 
-// DeltaDist 抽样定候选 + 全量精确计数，返回按 Count 降序的前 topk 条。
-// threshold 为 2 的指数（10 ⇒ 只保 Pr≥2^-10 的 δ）。
-func DeltaDist(dx, dy uint16, rounds, topk int, threshold float64, prog Progress) []DeltaRow {
+// SampleCandidates 抽样候选阶段（按 2 的指数 threshold），供 CLI 单独调用以报告候选数。
+func SampleCandidates(dx, dy uint16, rounds int, threshold float64) []uint32 {
 	// ns=2^20 抽样下 Pr≥2^-threshold 的期望样本数 = 2^(20-threshold)；
 	// sampleMin 取其 1/8（≥9σ 裕量），下限 8。
 	sampleMin := uint32(1 << 17 / (1 << uint(threshold)))
 	if sampleMin < 8 {
 		sampleMin = 8
 	}
-	cands := sampleCandidates(dx, dy, rounds, sampleMin)
+	return sampleCandidates(dx, dy, rounds, sampleMin)
+}
+
+// DeltaDist 抽样定候选 + 全量精确计数，返回按 Count 降序的前 topk 条。
+// threshold 为 2 的指数（10 ⇒ 只保 Pr≥2^-10 的 δ）。
+func DeltaDist(dx, dy uint16, rounds, topk int, threshold float64, prog Progress) []DeltaRow {
+	cands := SampleCandidates(dx, dy, rounds, threshold)
 	rows := DeltaCount(dx, dy, rounds, cands, prog)
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Count > rows[j].Count })
 	if len(rows) > topk {
