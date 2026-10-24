@@ -11,6 +11,7 @@ from typing import Any, Dict
 from fastapi import APIRouter, Body, HTTPException
 
 from services import job_registry as jobs
+from services.dl_decomposition.theory import dl_correlation
 from services.dl_engine.runner import run_engine
 from .dl_decomp_router import _parse_hex4
 
@@ -117,7 +118,25 @@ async def start_correlate(payload: dict = Body(...)):
               "rounds": rounds, "mode": mode, "n": n}
     if payload.get("seed"):
         params["seed"] = payload["seed"]
-    return _start_job("correlate", params)
+
+    # 理论侧（论文矩阵法）毫秒级：includeTheory 时随结果附带，便于直算模式并排对比
+    include_theory = bool(payload.get("includeTheory"))
+
+    def runner_cb(progress_cb):
+        def on_event(evt: Dict[str, Any]) -> None:
+            if evt.get("type") == "progress":
+                progress_cb(evt.get("done", 0), evt.get("total", 1))
+
+        result = run_engine("correlate", params, on_event=on_event)
+        if include_theory:
+            result["theory"] = {"correlation": dl_correlation(dx, dy, mx, my, rounds)}
+        return result
+
+    try:
+        job_id = jobs.start(runner_cb, {"subcommand": "correlate", **params})
+    except jobs.BusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"job_id": job_id}
 
 
 @router.post("/dl-research/delta-dist")

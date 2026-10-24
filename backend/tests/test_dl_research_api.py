@@ -93,3 +93,27 @@ def test_correlate_job_roundtrip(monkeypatch):
 
 def test_job_not_found():
     assert client.get("/analyze/dl-research/jobs/nope").status_code == 404
+
+
+def test_correlate_theory_attached(monkeypatch):
+    from app.api import dl_research_router as router
+
+    captured = {}
+
+    def fake_run(subcommand, params, on_event=None, timeout_s=None):
+        captured.update(params)
+        return {"type": "result", "corr": 0.25}
+
+    monkeypatch.setattr(router, "run_engine", fake_run)
+    res = client.post("/analyze/dl-research/correlate", json={
+        "inputDiff": {"x": "8100", "y": "8102"},
+        "mask": {"x": "0008", "y": "0008"}, "rounds": 4,
+        "includeTheory": True})
+    assert res.status_code == 200
+    st = _wait_done(res.json()["job_id"])
+    assert st["status"] == "done"
+    # 理论值来自 dl_decomposition.theory.dl_correlation（论文矩阵法，毫秒级）
+    assert "theory" in st["result"]
+    assert st["result"]["theory"]["correlation"] == pytest.approx(
+        0.4250835451, abs=1e-6)  # Niu 4 轮 DL 中间层复现基准（Δ=8100/8102, λ=0008/0008）
+    assert captured["dx"] == "8100"
