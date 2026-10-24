@@ -30,40 +30,56 @@
 
 .mode-top-nav {
   display: flex;
-  background: #1a1a1a;
+  background: #16181d;
   border-bottom: 2px solid #000;
   height: 50px;
 
   .mode-tab {
     position: relative;
-    padding: 0 30px;
+    padding: 0 26px;
     display: flex;
     align-items: center;
     color: #94a3b8;
     text-decoration: none;
-    border-right: 1px solid #334155;
+    border-right: 1px solid #2a2e37;
     transition: all 0.2s;
 
     .tab-content {
       display: flex;
       align-items: center;
       gap: 10px;
-      .tab-label { font-size: 12px; font-family: 'JetBrains Mono'; font-weight: 700; }
+      .tab-label {
+        font-size: 12px;
+        font-family: 'JetBrains Mono';
+        font-weight: 700;
+        letter-spacing: 0.5px;
+      }
     }
 
-    &:hover { background: #262626; color: #fff; }
+    &:hover {
+      background: #22252c;
+      color: #fff;
+    }
 
     &.is-active {
       background: #fff;
       color: #000;
       border-right: 1px solid #000;
       .active-bar {
-        position: absolute; top: 0; left: 0; right: 0; height: 4px; background: #2563eb;
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 4px;
+        background: linear-gradient(90deg, #2563eb, #60a5fa);
       }
     }
   }
 
-  .nav-filler { flex: 1; }
+  .nav-filler {
+    flex: 1;
+  }
+
   .system-status {
     padding: 0 20px;
     display: flex;
