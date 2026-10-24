@@ -4,6 +4,16 @@
 
 ## 2026-10-24
 
+### 新增：DL 区分器研究流水线（Phase 3）
+
+- 新分析模式「DL 区分器研究」：①差分候选（delta-dist 精确枚举/手填）→ ②线性候选
+  （lin-corr 精确 q）→ ③组合计算（直算 correlate 附理论值 / 三切 p·b·q²）→ ④评测对比
+  （内置文献基线表：LJC/Bellini/Niu/Gong 与我方配置）。
+- correlate 支持 `includeTheory`（复用 dl_decomposition 的论文矩阵法，毫秒级并排对比）。
+- 结果组件三形态渲染（等宽数值列、负相关着色、keyed 统计卡）；结果落「分析结果历史」
+  （「DL 研究」标签 + 详情分发）。
+- 浏览器验收：Δ=0 直算恒等式（C=1，8 轮全枚举 55.6 s）、三切 1+1+1 链路、基线表、历史落库。
+
 ### 新增：DL 区分器研究引擎与 API（Phase 2）
 
 SPECK32 差分-线性研究计算整合进平台：Go 引擎（`backend/engine/`）+ `/analyze/dl-research/*` API。
