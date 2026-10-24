@@ -1,0 +1,186 @@
+# backend/app/api/dl_research_router.py
+"""DL 区分器研究：引擎作业（correlate/mask-scan/three-cut/delta-dist/lin-corr）+ 文献基线。"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+from typing import Any, Dict
+
+from fastapi import APIRouter, Body, HTTPException
+
+from services import job_registry as jobs
+from services.dl_engine.runner import run_engine
+from .dl_decomp_router import _parse_hex4
+
+# 与 dl_decomp_router 同款的双模块名别名：pytest 的 pythonpath（=app/）让应用侧走
+# 顶层 `api.dl_research_router`、测试侧按 `app.api.dl_research_router` 导入，两者是
+# 不同的模块对象——不别名的话测试 monkeypatch run_engine 会打到另一个实例上
+# （表现为补丁不生效、真实引擎被拉起）。
+_this = sys.modules[__name__]
+sys.modules.setdefault("api.dl_research_router", _this)
+try:
+    import app.api as _app_api
+except ImportError:      # 只以 app/ 为根运行时（无仓库根包路径）忽略别名
+    pass
+else:
+    if os.path.dirname(os.path.abspath(__file__)) in list(getattr(_app_api, "__path__", [])):
+        _app_api.dl_research_router = _this
+        sys.modules.setdefault("app.api.dl_research_router", _this)
+
+router = APIRouter(tags=["dl-research"])
+
+_BASELINES_PATH = Path(__file__).resolve().parent / "dl_baselines.json"
+MAX_COMBOS = 500
+MAX_N_KEYS = 1000
+_HEX8_LEN = 8
+_HEX_CHARS = set("0123456789abcdefABCDEF")
+
+
+def _parse_hex8_list(values: Any, field: str, required: bool) -> list:
+    if values is None:
+        if required:
+            raise HTTPException(status_code=400, detail=f"{field} 必填")
+        return []
+    if not isinstance(values, list) or not values:
+        raise HTTPException(status_code=400, detail=f"{field} 必须是非空列表")
+    if len(values) > 256:
+        raise HTTPException(status_code=400, detail=f"{field} 最多 256 个")
+    out = []
+    for v in values:
+        if not isinstance(v, str) or len(v) > _HEX8_LEN or not all(c in _HEX_CHARS for c in v):
+            raise HTTPException(status_code=400, detail=f"{field} 含非法 hex8：{v!r}")
+        out.append(v)
+    return out
+
+
+def _parse_hex8(value: Any, field: str) -> str:
+    if not isinstance(value, str) or len(value) > _HEX8_LEN or not all(c in _HEX_CHARS for c in value):
+        raise HTTPException(status_code=400, detail=f"{field} 必须是 1-8 位十六进制字符串")
+    return value
+
+
+def _parse_rounds(value: Any, lo: int = 1, hi: int = 12) -> int:
+    if not isinstance(value, int) or not (lo <= value <= hi):
+        raise HTTPException(status_code=400, detail=f"rounds 必须是 {lo}..{hi} 的整数")
+    return value
+
+
+def _start_job(subcommand: str, params: Dict[str, Any]) -> Dict[str, str]:
+    def runner_cb(progress_cb):
+        def on_event(evt: Dict[str, Any]) -> None:
+            if evt.get("type") == "progress":
+                done, total = evt.get("done", 0), evt.get("total", 1)
+                progress_cb(done, total)
+
+        return run_engine(subcommand, params, on_event=on_event)
+
+    try:
+        job_id = jobs.start(runner_cb, {"subcommand": subcommand, **params})
+    except jobs.BusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"job_id": job_id}
+
+
+@router.get("/dl-research/baselines")
+async def get_baselines():
+    with open(_BASELINES_PATH, encoding="utf-8") as f:
+        return json.load(f)
+
+
+@router.get("/dl-research/jobs/{job_id}")
+async def get_job(job_id: str):
+    st = jobs.get(job_id)
+    if st is None:
+        raise HTTPException(status_code=404, detail="作业不存在或已随进程重启丢失")
+    return {"status": st["status"], "progress": st["progress"],
+            "result": st["result"], "error": st["error"]}
+
+
+@router.post("/dl-research/correlate")
+async def start_correlate(payload: dict = Body(...)):
+    diff = payload.get("inputDiff") or {}
+    mask = payload.get("mask") or {}
+    dx = _parse_hex4(diff.get("x"), "inputDiff.x")
+    dy = _parse_hex4(diff.get("y"), "inputDiff.y")
+    mx = _parse_hex4(mask.get("x"), "mask.x")
+    my = _parse_hex4(mask.get("y"), "mask.y")
+    rounds = _parse_rounds(payload.get("rounds"))
+    mode = payload.get("mode", "keyless")
+    if mode not in ("keyless", "keyed"):
+        raise HTTPException(status_code=400, detail="mode 必须是 keyless 或 keyed")
+    n = payload.get("n", 100)
+    if not isinstance(n, int) or not (1 <= n <= MAX_N_KEYS):
+        raise HTTPException(status_code=400, detail=f"n 必须是 1..{MAX_N_KEYS} 的整数")
+    params = {"dx": f"{dx:04x}", "dy": f"{dy:04x}", "mx": f"{mx:04x}", "my": f"{my:04x}",
+              "rounds": rounds, "mode": mode, "n": n}
+    if payload.get("seed"):
+        params["seed"] = payload["seed"]
+    return _start_job("correlate", params)
+
+
+@router.post("/dl-research/delta-dist")
+async def start_delta_dist(payload: dict = Body(...)):
+    diff = payload.get("inputDiff") or {}
+    dx = _parse_hex4(diff.get("x"), "inputDiff.x")
+    dy = _parse_hex4(diff.get("y"), "inputDiff.y")
+    rounds = _parse_rounds(payload.get("rounds"))
+    params: Dict[str, Any] = {"dx": f"{dx:04x}", "dy": f"{dy:04x}", "rounds": rounds}
+    if payload.get("topk"):
+        params["topk"] = payload["topk"]
+    if payload.get("threshold"):
+        params["threshold"] = payload["threshold"]
+    return _start_job("delta-dist", params)
+
+
+@router.post("/dl-research/lin-corr")
+async def start_lin_corr(payload: dict = Body(...)):
+    mus = _parse_hex8_list(payload.get("mus"), "mus", required=True)
+    lam = _parse_hex8(payload.get("lam"), "lam")
+    rounds = _parse_rounds(payload.get("rounds"))
+    return _start_job("lin-corr", {"mus": mus, "lam": lam, "rounds": rounds})
+
+
+@router.post("/dl-research/mask-scan")
+async def start_mask_scan(payload: dict = Body(...)):
+    diff = payload.get("inputDiff") or {}
+    dx = _parse_hex4(diff.get("x"), "inputDiff.x")
+    dy = _parse_hex4(diff.get("y"), "inputDiff.y")
+    rounds = _parse_rounds(payload.get("rounds"))
+    extra = _parse_hex8_list(payload.get("extra"), "extra", required=False)
+    return _start_job("mask-scan", {"dx": f"{dx:04x}", "dy": f"{dy:04x}",
+                                     "rounds": rounds, "extra": extra})
+
+
+@router.post("/dl-research/three-cut")
+async def start_three_cut(payload: dict = Body(...)):
+    diff = payload.get("inputDiff") or {}
+    dx = _parse_hex4(diff.get("x"), "inputDiff.x")
+    dy = _parse_hex4(diff.get("y"), "inputDiff.y")
+    lam = _parse_hex8(payload.get("lam"), "lam")
+    r1, rm, r2 = payload.get("r1"), payload.get("rm"), payload.get("r2")
+    for name, v in (("r1", r1), ("rm", rm), ("r2", r2)):
+        if not isinstance(v, int) or v < 1:
+            raise HTTPException(status_code=400, detail=f"{name} 必须是 ≥1 的整数")
+    if r1 + rm + r2 > 12:
+        raise HTTPException(status_code=400, detail="r1+rm+r2 不能超过 12")
+    deltas = _parse_hex8_list(payload.get("deltas"), "deltas", required=False)
+    mus = _parse_hex8_list(payload.get("mus"), "mus", required=True)
+    if len(deltas) * len(mus) > MAX_COMBOS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"(δ×μ) 组合数 {len(deltas)}×{len(mus)} 超过上限 {MAX_COMBOS}")
+    mode = payload.get("mode", "keyless")
+    if mode not in ("keyless", "keyed"):
+        raise HTTPException(status_code=400, detail="mode 必须是 keyless 或 keyed")
+    params: Dict[str, Any] = {"dx": f"{dx:04x}", "dy": f"{dy:04x}", "lam": lam,
+                              "r1": r1, "rm": rm, "r2": r2,
+                              "deltas": deltas, "mus": mus, "mode": mode}
+    if payload.get("topK"):
+        params["topK"] = payload["topK"]
+    if payload.get("n"):
+        params["n"] = payload["n"]
+    if payload.get("seed"):
+        params["seed"] = payload["seed"]
+    return _start_job("three-cut", params)

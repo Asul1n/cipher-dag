@@ -1,0 +1,95 @@
+# backend/tests/test_dl_research_api.py
+"""/analyze/dl-research/*：参数校验、作业启动/查询、基线端点。引擎被 stub 掉（不依赖 Go）。"""
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.services import job_registry
+
+client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _clean_jobs():
+    job_registry.reset()
+    yield
+    job_registry.reset()
+
+
+def _wait_done(job_id, timeout=10.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        st = client.get(f"/analyze/dl-research/jobs/{job_id}").json()
+        if st["status"] in ("done", "error"):
+            return st
+        time.sleep(0.05)
+    raise AssertionError("作业超时未完成")
+
+
+def test_baselines_endpoint_shape():
+    res = client.get("/analyze/dl-research/baselines")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["cipher"] == "Speck-32"
+    kinds = {e["kind"] for e in body["entries"]}
+    assert {"literature", "ours", "calibration"} <= kinds
+    for e in body["entries"]:
+        assert set(e) >= {"rounds", "kind", "source", "value_power2"}
+        assert e["rounds"] in (8, 9, 10, 11)
+
+
+def test_correlate_rejects_bad_hex():
+    res = client.post("/analyze/dl-research/correlate", json={
+        "inputDiff": {"x": "zz", "y": "0a04"},
+        "mask": {"x": "0008", "y": "0008"}, "rounds": 8})
+    assert res.status_code == 400
+
+
+def test_correlate_rejects_bad_rounds():
+    res = client.post("/analyze/dl-research/correlate", json={
+        "inputDiff": {"x": "0211", "y": "0a04"},
+        "mask": {"x": "0008", "y": "0008"}, "rounds": 13})
+    assert res.status_code == 400
+
+
+def test_correlate_rejects_bad_mode():
+    res = client.post("/analyze/dl-research/correlate", json={
+        "inputDiff": {"x": "0211", "y": "0a04"},
+        "mask": {"x": "0008", "y": "0008"}, "rounds": 8, "mode": "fast"})
+    assert res.status_code == 400
+
+
+def test_three_cut_rejects_combo_over_500(monkeypatch):
+    # 各列表 ≤256（不触发明细校验），但组合 100×100=10000 > 500
+    res = client.post("/analyze/dl-research/three-cut", json={
+        "inputDiff": {"x": "0211", "y": "0a04"},
+        "lam": "60207020", "r1": 3, "rm": 6, "r2": 2,
+        "mus": [f"{i:08x}" for i in range(100)],
+        "deltas": [f"{i:08x}" for i in range(100)]})
+    assert res.status_code == 400
+    assert "500" in res.json()["detail"]
+
+
+def test_correlate_job_roundtrip(monkeypatch):
+    from app.api import dl_research_router as router
+
+    def fake_run(subcommand, params, on_event=None, timeout_s=None):
+        if on_event:
+            on_event({"type": "progress", "done": 1, "total": 2})
+        return {"type": "result", "corr": 0.25, "power2": "2^-2.0"}
+
+    monkeypatch.setattr(router, "run_engine", fake_run)
+    res = client.post("/analyze/dl-research/correlate", json={
+        "inputDiff": {"x": "2800", "y": "0010"},
+        "mask": {"x": "5820", "y": "4020"},
+        "rounds": 8, "mode": "keyed", "n": 100})
+    assert res.status_code == 200
+    st = _wait_done(res.json()["job_id"])
+    assert st["status"] == "done"
+    assert st["result"]["corr"] == 0.25
+
+
+def test_job_not_found():
+    assert client.get("/analyze/dl-research/jobs/nope").status_code == 404

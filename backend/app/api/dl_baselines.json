@@ -1,0 +1,78 @@
+{
+  "cipher": "Speck-32",
+  "note": "文献基线与我方已发表配置。value_power2 为相关度绝对值的 log2；keyed 均为 100 随机 master key 精确均值口径（Niu 明写 100；Bellini 未写明）。",
+  "entries": [
+    {
+      "rounds": 8,
+      "kind": "literature",
+      "source": "Lv–Jin–Cui (LJC)",
+      "config": {"dx": "0040", "dy": "0000", "mx": "7020", "my": "6020"},
+      "value_power2": -5.4865,
+      "note": "文献最强 8 轮 DL"
+    },
+    {
+      "rounds": 8,
+      "kind": "ours",
+      "source": "我方（100-key 均值，seed=20261008）",
+      "config": {"dx": "2800", "dy": "0010", "mx": "5820", "my": "4020"},
+      "value_power2": -4.8916,
+      "note": "对 LJC 1.51×，99/100 key 更好；换掩码本身 +1.61×"
+    },
+    {
+      "rounds": 8,
+      "kind": "calibration",
+      "source": "Niu CRYPTO 2022 Table 7",
+      "config": {"dx": "0211", "dy": "0a04", "mx": "0008", "my": "0008"},
+      "value_power2": -6.8945,
+      "note": "校准参照：我方管线复现 Niu 实验值 2^-6.87（1.017×）"
+    },
+    {
+      "rounds": 9,
+      "kind": "literature",
+      "source": "Bellini et al.",
+      "config": {"dx": null, "dy": null, "mx": null, "my": null},
+      "value_power2": -7.30,
+      "note": "文献最强 9 轮；配置未在我们的综述中转录全（Bellini 未写明 key 数）"
+    },
+    {
+      "rounds": 9,
+      "kind": "ours",
+      "source": "我方（100-key 均值）",
+      "config": {"dx": "2800", "dy": "0010", "mx": "5820", "my": "4020"},
+      "value_power2": -7.5748,
+      "note": "对 Bellini 0.804×（落后约 20%）"
+    },
+    {
+      "rounds": 10,
+      "kind": "literature",
+      "source": "Lv–Jin–Cui",
+      "config": {"dx": "0211", "dy": "0a04", "mx": "5820", "my": "4020"},
+      "value_power2": -11.58,
+      "note": "文献最强 10 轮"
+    },
+    {
+      "rounds": 10,
+      "kind": "ours",
+      "source": "我方（100-key 均值）",
+      "config": {"dx": "0211", "dy": "0a04", "mx": "7020", "my": "6020"},
+      "value_power2": -11.5504,
+      "note": "直比 1.021×；扣管线校准 0.912×（两个数都要看）"
+    },
+    {
+      "rounds": 11,
+      "kind": "literature",
+      "source": "Gong ASIACRYPT 2025（沙漏重分解）",
+      "config": {"dx": null, "dy": null, "mx": null, "my": null},
+      "value_power2": -15.83,
+      "note": "11 轮，4R LC ε=2^-4 口径"
+    },
+    {
+      "rounds": 11,
+      "kind": "ours",
+      "source": "我方三切 F–I（100-key C11）",
+      "config": {"dx": "0211", "dy": "0a04", "mx": "7020", "my": "6020"},
+      "value_power2": -19.294,
+      "note": "3+6+2 切分；top10 聚合 Σ=2^-20.193（同号，53.6%）"
+    }
+  ]
+}
