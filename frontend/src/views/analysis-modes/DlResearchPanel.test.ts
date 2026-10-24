@@ -133,6 +133,68 @@ describe('DlResearchPanel', () => {
     expect(w.text()).toContain('预计还需')
   })
 
+  it('导入差分结果：δ 候选带权重、Δ_in 与切点自动对齐', async () => {
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    await vm.applyDiffImport({
+      values: ['80008000', '81028100'],
+      weightOf: { '80008000': 5, '81028100': 7 },
+      meta: { x: '2800', y: '0010' },
+      cut: 2,
+    })
+    expect(vm.selectedDeltas).toEqual(['80008000', '81028100'])
+    expect(vm.form.dx).toBe('2800')
+    expect(vm.form.dy).toBe('0010')
+    expect(vm.form.r1).toBe(2)
+    // 手填列表被导入覆盖清空 → parsedDeltas 走导入值
+    expect(vm.parsedDeltas).toHaveLength(2)
+  })
+
+  it('导入线性结果：μ 候选与 λ_out/r₂ 对齐', async () => {
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    await vm.applyLinImport({
+      values: ['00020000'],
+      weightOf: { '00020000': 3 },
+      meta: { x: '7020', y: '6020' },
+      cut: 2,
+    })
+    expect(vm.selectedMus).toEqual(['00020000'])
+    expect(vm.form.lamX).toBe('7020')
+    expect(vm.form.lamY).toBe('6020')
+    expect(vm.form.r2).toBe(2)
+  })
+
+  it('导入后③组合预览含 δ×μ 明细与权重溯源', async () => {
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    await vm.applyDiffImport({
+      values: ['80008000', '81028100'],
+      weightOf: { '80008000': 5, '81028100': 7 },
+      meta: null, cut: 4,
+    })
+    await vm.applyLinImport({
+      values: ['00020000'],
+      weightOf: { '00020000': 3 },
+      meta: null, cut: 4,
+    })
+    vm.computeMode = 'three-cut'
+    await vm.$nextTick()
+    // 预览 = 2 δ × 1 μ，权重溯源保留
+    expect(vm.comboPreview).toEqual([
+      { delta: '80008000', mu: '00020000', deltaWeight: 5, muWeight: 3 },
+      { delta: '81028100', mu: '00020000', deltaWeight: 7, muWeight: 3 },
+    ])
+    // 计数行是普通 div（不依赖 el-table 渲染），DOM 可断言
+    expect(w.text()).toContain('= 2 组合')
+    // 切分随导入对齐
+    expect(vm.form.r1).toBe(4)
+    expect(vm.form.r2).toBe(4)
+  })
+
   it('评测对比步骤展示文献基线表', async () => {
     const w = mountPanel()
     await flushPromises()

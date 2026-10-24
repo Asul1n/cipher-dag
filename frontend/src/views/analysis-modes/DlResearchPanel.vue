@@ -33,13 +33,25 @@
         <ParamCard label="概率阈值" hint="只列 Pr ≥ 2^-该值的 δ">
           <el-input-number v-model="deltaThreshold" :min="4" :max="20" />
         </ParamCard>
-        <el-button :loading="deltaRunning" @click="submitDeltaDist">枚举 δ 候选</el-button>
+        <div class="btn-row">
+          <el-button :loading="deltaRunning" @click="submitDeltaDist">精确枚举 δ</el-button>
+          <el-button data-testid="import-delta" @click="diffImportOpen = true">从结果历史导入</el-button>
+        </div>
         <el-alert v-if="deltaError" :title="deltaError" type="error" :closable="false" />
-        <el-table v-if="deltaRows.length" :data="deltaRows" size="small" max-height="300">
+        <el-table v-if="deltaCandidates.length" :data="deltaCandidates" size="small" max-height="300">
           <el-table-column label="δ (x/y)">
             <template #default="{ row }"><span class="mono">{{ pretty(row.delta) }}</span></template>
           </el-table-column>
-          <el-table-column label="Pr[δ]" prop="prob" />
+          <el-table-column label="Pr[δ]（精确）">
+            <template #default="{ row }">
+              <span class="mono">{{ row.prob !== undefined ? row.prob.toExponential(3) : '—' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="来源权重（trail）" width="140">
+            <template #default="{ row }">
+              <span class="mono">{{ row.weight !== undefined ? `2^-${row.weight}` : '—' }}</span>
+            </template>
+          </el-table-column>
         </el-table>
         <div class="selected-note mono" v-if="selectedDeltas.length">
           已选 δ：{{ selectedDeltas.join(' ') }}
@@ -64,13 +76,25 @@
         <ParamCard label="μ 候选列表" hint="hex8 空格分隔；「精确补全 q」按当前 λ/r₂ 算精确相关度">
           <el-input v-model="muManual" placeholder="00020000 60008000" />
         </ParamCard>
-        <el-button :loading="linRunning" @click="submitLinCorr">精确补全 q</el-button>
+        <div class="btn-row">
+          <el-button :loading="linRunning" @click="submitLinCorr">精确补全 q</el-button>
+          <el-button data-testid="import-mu" @click="linImportOpen = true">从结果历史导入</el-button>
+        </div>
         <el-alert v-if="linError" :title="linError" type="error" :closable="false" />
-        <el-table v-if="linRows.length" :data="linRows" size="small" max-height="300">
+        <el-table v-if="muCandidates.length" :data="muCandidates" size="small" max-height="300">
           <el-table-column label="μ (x/y)">
             <template #default="{ row }"><span class="mono">{{ pretty(row.mu) }}</span></template>
           </el-table-column>
-          <el-table-column label="q" prop="q" />
+          <el-table-column label="q（精确）">
+            <template #default="{ row }">
+              <span class="mono">{{ row.q !== undefined ? row.q.toFixed(6) : '—' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="来源权重（trail）" width="140">
+            <template #default="{ row }">
+              <span class="mono">{{ row.weight !== undefined ? `2^-${row.weight}` : '—' }}</span>
+            </template>
+          </el-table-column>
         </el-table>
       </ConfigCard>
 
@@ -111,7 +135,7 @@
         </template>
 
         <template v-else>
-          <ParamCard label="切分 r₁+r_m+r₂" hint="总和 = 总轮数，≤12">
+          <ParamCard label="切分 r₁+r_m+r₂" hint="r₁/r₂ 随①②导入自动对齐（默认取导入结果整段轮数），r_m 手选；总和 ≤ 12">
             <div class="xy-row">
               <el-input-number v-model="form.r1" :min="1" :max="8" />
               <span class="xy-sep">+</span>
@@ -127,7 +151,26 @@
             </el-radio-group>
           </ParamCard>
           <div class="combo-note mono">
-            已选 δ {{ parsedDeltas.length }} 个 × μ {{ parsedMus.length }} 个 = {{ parsedDeltas.length * parsedMus.length }} 组合
+            已选 δ {{ parsedDeltas.length }} 个 × μ {{ parsedMus.length }} 个 = {{ comboPreview.length }} 组合
+          </div>
+          <el-table v-if="comboPreview.length" :data="comboPreview" size="small" max-height="260" class="combo-preview">
+            <el-table-column label="δ (x/y)">
+              <template #default="{ row }"><span class="mono">{{ pretty(row.delta) }}</span></template>
+            </el-table-column>
+            <el-table-column label="μ (x/y)">
+              <template #default="{ row }"><span class="mono">{{ pretty(row.mu) }}</span></template>
+            </el-table-column>
+            <el-table-column label="权重来源" width="150">
+              <template #default="{ row }">
+                <span class="mono">
+                  {{ row.deltaWeight !== undefined ? `δ:2^-${row.deltaWeight}` : 'δ:—' }}
+                  {{ row.muWeight !== undefined ? ` μ:2^-${row.muWeight}` : ' μ:—' }}
+                </span>
+              </template>
+            </el-table-column>
+          </el-table>
+          <div v-if="comboPreview.length > shown" class="combo-note mono">
+            预览前 {{ shown }} 条，共 {{ comboPreview.length }} 组合
           </div>
           <el-button type="primary" :loading="running" data-testid="dlr-threecut" @click="submitThreeCut">
             三切计算 p·b·q²
@@ -176,6 +219,12 @@
           <el-table-column prop="note" label="备注" min-width="200" show-overflow-tooltip />
         </el-table>
       </ConfigCard>
+
+      <!-- 结果历史导入对话框：差分 → δ（默认整段 r₁=R），线性 → μ（默认整段 r₂=R） -->
+      <ImportTrailsDialog v-model="diffImportOpen" domain="differential"
+        @confirm="applyDiffImport" />
+      <ImportTrailsDialog v-model="linImportOpen" domain="linear"
+        @confirm="applyLinImport" />
     </template>
 
     <template #summary>
@@ -191,6 +240,7 @@ import ConfigCard from '@/components/analysis/ConfigCard.vue'
 import ParamCard from '@/components/analysis/ParamCard.vue'
 import SummaryPanel from '@/components/analysis/SummaryPanel.vue'
 import DlResearchResult from '@/components/results/DlResearchResult.vue'
+import ImportTrailsDialog from '@/components/analysis/ImportTrailsDialog.vue'
 import {
   getBaselines, getJob, packHex, unpackHex,
   startCorrelate, startDeltaDist, startLinCorr, startThreeCut,
@@ -228,9 +278,37 @@ const deltaManual = ref('')
 const muManual = ref('')
 const deltaRows = ref<DeltaRowFE[]>([])
 const linRows = ref<LinRowFE[]>([])
+/** 从结果历史导入的候选（带 trail 权重溯源） */
+const importedDeltas = ref<{ delta: string; weight: number }[]>([])
+const importedMus = ref<{ mu: string; weight: number }[]>([])
+const diffImportOpen = ref(false)
+const linImportOpen = ref(false)
 const selectedDeltas = ref<string[]>([])
 const selectedMus = ref<string[]>([])
 const baselines = ref<BaselineEntry[]>([])
+
+/** ① 的合并候选表：引擎精确枚举（Pr）∪ 历史导入（trail 权重），同一 δ 保留两列来源 */
+const deltaCandidates = computed(() => {
+  const byKey = new Map<string, { delta: string; prob?: number; weight?: number }>()
+  for (const r of deltaRows.value) byKey.set(r.delta, { delta: r.delta, prob: r.prob })
+  for (const r of importedDeltas.value) {
+    const cur = byKey.get(r.delta) ?? { delta: r.delta }
+    cur.weight = r.weight
+    byKey.set(r.delta, cur)
+  }
+  return [...byKey.values()]
+})
+
+const muCandidates = computed(() => {
+  const byKey = new Map<string, { mu: string; q?: number; weight?: number }>()
+  for (const r of linRows.value) byKey.set(r.mu, { mu: r.mu, q: r.q })
+  for (const r of importedMus.value) {
+    const cur = byKey.get(r.mu) ?? { mu: r.mu }
+    cur.weight = r.weight
+    byKey.set(r.mu, cur)
+  }
+  return [...byKey.values()]
+})
 
 const deltaRunning = ref(false)
 const linRunning = ref(false)
@@ -291,6 +369,20 @@ const parsedDeltas = computed(() =>
   deltaManual.value.trim() ? deltaManual.value.trim().split(/\s+/) : selectedDeltas.value)
 const parsedMus = computed(() =>
   muManual.value.trim() ? muManual.value.trim().split(/\s+/) : selectedMus.value)
+
+/** 三切组合预览：δ×μ 笛卡尔积（带导入权重溯源），只展示前 50 条。 */
+const shown = 50
+const comboPreview = computed(() => {
+  const dw = new Map(importedDeltas.value.map(d => [d.delta, d.weight]))
+  const mw = new Map(importedMus.value.map(m => [m.mu, m.weight]))
+  const out: { delta: string; mu: string; deltaWeight?: number; muWeight?: number }[] = []
+  for (const delta of parsedDeltas.value) {
+    for (const mu of parsedMus.value) {
+      out.push({ delta, mu, deltaWeight: dw.get(delta), muWeight: mw.get(mu) })
+    }
+  }
+  return out
+})
 
 const summaryItems = computed(() => [
   { label: '算法', value: 'Speck-32' },
@@ -437,9 +529,44 @@ function waitFor(jobId: string): Promise<DlResearchJobStatus> {
   })
 }
 
+/** 差分结果导入：δ 候选 + trail 初始差分自动带成 Δ_in + 切点对齐 */
+function applyDiffImport(payload: {
+  values: string[]
+  weightOf: Record<string, number>
+  meta: { x: string; y: string } | null
+  cut: number
+}) {
+  deltaManual.value = '' // 导入优先于手填
+  importedDeltas.value = payload.values.map(v => ({ delta: v, weight: payload.weightOf[v] ?? 0 }))
+  selectedDeltas.value = payload.values
+  form.r1 = payload.cut
+  if (payload.meta) {
+    form.dx = payload.meta.x
+    form.dy = payload.meta.y
+  }
+}
+
+/** 线性结果导入：μ 候选 + trail 输出掩码自动带成 λ_out + r₂ 对齐 */
+function applyLinImport(payload: {
+  values: string[]
+  weightOf: Record<string, number>
+  meta: { x: string; y: string } | null
+  cut: number
+}) {
+  muManual.value = ''
+  importedMus.value = payload.values.map(v => ({ mu: v, weight: payload.weightOf[v] ?? 0 }))
+  selectedMus.value = payload.values
+  form.r2 = payload.cut
+  if (payload.meta) {
+    form.lamX = payload.meta.x
+    form.lamY = payload.meta.y
+  }
+}
+
 defineExpose({
   activeStep, form, selectedDeltas, selectedMus,
   submitCorrelate, submitThreeCut,
+  applyDiffImport, applyLinImport,
 })
 </script>
 
@@ -492,6 +619,12 @@ defineExpose({
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.btn-row {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0 8px;
 }
 
 .xy-sep {
