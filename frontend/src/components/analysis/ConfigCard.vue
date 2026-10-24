@@ -27,7 +27,9 @@
       </span>
     </div>
     <div class="card-content" :class="{ collapsed: isCollapsed }">
-      <slot></slot>
+      <div class="card-content-clip">
+        <slot></slot>
+      </div>
     </div>
   </div>
 </template>
@@ -143,19 +145,24 @@ onMounted(() => {
 }
 
 .card-content {
+  display: grid;
+  grid-template-rows: 1fr;
   padding: 0 $spacing-xl $spacing-xl;
-  max-height: 1200px;
-  overflow: hidden;
   opacity: 1;
   transition:
-    max-height $transition-base ease-out,
+    grid-template-rows $transition-base ease-out,
     opacity $transition-base ease-out,
     padding $transition-base ease-out;
 
   &.collapsed {
-    max-height: 0;
+    grid-template-rows: 0fr;
     padding-bottom: 0;
     opacity: 0;
   }
+}
+
+.card-content-clip {
+  min-height: 0;
+  overflow: hidden;
 }
 </style>
