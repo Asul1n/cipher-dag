@@ -1,0 +1,123 @@
+// Package dl —— SPECK32 DL 研究内核：δ 分布、线性相关、Gram 掩码扫描。
+// 打包约定（全引擎统一）：packed = (y<<16)|x。
+package dl
+
+import (
+	"math/rand/v2"
+	"sort"
+	"sync"
+
+	"cryptengine/internal/speck"
+)
+
+// Progress 进度回调：done/total 个工作块完成。可为 nil。
+type Progress func(done, total int)
+
+// Pack 把 (x 侧, y 侧) 两个 16 位字打包成 32 位。
+func Pack(x, y uint16) uint32 { return uint32(x) | uint32(y)<<16 }
+
+// Unpack 拆包。低 16 位 x 侧，高 16 位 y 侧。
+func Unpack(p uint32) (x, y uint16) { return uint16(p), uint16(p >> 16) }
+
+// DeltaRow 第 rounds 轮边界差分 δ 的精确计数。Delta 打包同上。
+type DeltaRow struct {
+	Delta uint32  `json:"delta"`
+	Count uint64  `json:"count"`
+	Prob  float64 `json:"prob"` // Count / 2^32
+}
+
+// chunksX 把 65536 个 x 值切成 16 片（每片 4096×65536 = 2^28 状态）。
+const chunksX = 16
+
+// sampleCandidates 2^20 随机抽样定候选（样本数 ≥ sampleMin 的 δ），
+// 与实验库 branches_threshold.py 同思路：Pr ≥ 2^-threshold 的 δ 漏检概率可忽略。
+func sampleCandidates(dx, dy uint16, rounds int, sampleMin uint32) []uint32 {
+	const ns = 1 << 20
+	r := rand.New(rand.NewPCG(20261024, 0x9e3779b97f4a7c15))
+	counts := make(map[uint32]uint32, 1024)
+	for i := 0; i < ns; i++ {
+		x, y := uint16(r.Uint32()), uint16(r.Uint32())
+		a1, b1 := x, y
+		a2, b2 := x^dx, y^dy
+		for j := 0; j < rounds; j++ {
+			a1, b1 = speck.Round(a1, b1)
+			a2, b2 = speck.Round(a2, b2)
+		}
+		counts[Pack(a1^a2, b1^b2)]++
+	}
+	out := make([]uint32, 0, 256)
+	for d, c := range counts {
+		if c >= sampleMin {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// DeltaCount 全 2^32 精确统计给定候选 δ 集合在第 rounds 轮边界的计数（keyless）。
+func DeltaCount(dx, dy uint16, rounds int, candidates []uint32, prog Progress) []DeltaRow {
+	candIdx := make(map[uint32]int, len(candidates))
+	for i, d := range candidates {
+		candIdx[d] = i
+	}
+	counts := make([]uint64, len(candidates))
+	done := 0
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for c := 0; c < chunksX; c++ {
+		wg.Add(1)
+		go func(c int) {
+			defer wg.Done()
+			local := make([]uint64, len(candidates))
+			base := uint16(c << 12)
+			for xi := 0; xi < 4096; xi++ {
+				x := base + uint16(xi)
+				for yy := 0; yy < 65536; yy++ {
+					y := uint16(yy)
+					a1, b1 := x, y
+					a2, b2 := x^dx, y^dy
+					for i := 0; i < rounds; i++ {
+						a1, b1 = speck.Round(a1, b1)
+						a2, b2 = speck.Round(a2, b2)
+					}
+					if idx, ok := candIdx[Pack(a1^a2, b1^b2)]; ok {
+						local[idx]++
+					}
+				}
+			}
+			mu.Lock()
+			for i, v := range local {
+				counts[i] += v
+			}
+			done++
+			if prog != nil {
+				prog(done, chunksX)
+			}
+			mu.Unlock()
+		}(c)
+	}
+	wg.Wait()
+	rows := make([]DeltaRow, len(candidates))
+	for i, d := range candidates {
+		rows[i] = DeltaRow{Delta: d, Count: counts[i], Prob: float64(counts[i]) / 4294967296.0}
+	}
+	return rows
+}
+
+// DeltaDist 抽样定候选 + 全量精确计数，返回按 Count 降序的前 topk 条。
+// threshold 为 2 的指数（10 ⇒ 只保 Pr≥2^-10 的 δ）。
+func DeltaDist(dx, dy uint16, rounds, topk int, threshold float64, prog Progress) []DeltaRow {
+	// ns=2^20 抽样下 Pr≥2^-threshold 的期望样本数 = 2^(20-threshold)；
+	// sampleMin 取其 1/8（≥9σ 裕量），下限 8。
+	sampleMin := uint32(1 << 17 / (1 << uint(threshold)))
+	if sampleMin < 8 {
+		sampleMin = 8
+	}
+	cands := sampleCandidates(dx, dy, rounds, sampleMin)
+	rows := DeltaCount(dx, dy, rounds, cands, prog)
+	sort.Slice(rows, func(i, j int) bool { return rows[i].Count > rows[j].Count })
+	if len(rows) > topk {
+		rows = rows[:topk]
+	}
+	return rows
+}
