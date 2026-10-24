@@ -1,0 +1,149 @@
+// frontend/src/api/analyze/dlResearch.ts
+import axios from 'axios'
+
+const apiClient = axios.create({
+  baseURL: 'http://localhost:8000',
+  timeout: 30000, // 只有启动作业/查询状态/基线，都不做长计算
+})
+
+export interface XYPair { x: string; y: string }
+
+export interface CorrelateParams {
+  inputDiff: XYPair
+  mask: XYPair
+  rounds: number
+  mode: 'keyless' | 'keyed'
+  n?: number
+  seed?: number
+  includeTheory?: boolean
+}
+
+export interface KeyedKey { i: number; corr: number }
+
+export interface CorrelateResult {
+  type: 'result'
+  mode: 'keyless' | 'keyed'
+  corr?: number
+  power2?: string | null
+  mean?: number
+  std?: number
+  se?: number
+  min?: number
+  max?: number
+  n?: number
+  keys?: KeyedKey[]
+  theory?: { correlation: number }
+  elapsed_sec: number
+}
+
+export interface ThreeCutRow {
+  delta: string
+  mu: string
+  p: number
+  b: number
+  q: number
+  c: number
+}
+
+export interface ThreeCutResult {
+  type: 'result'
+  c_total_keyless: number
+  power2?: string | null
+  rows: ThreeCutRow[]
+  keyed?: {
+    n: number
+    c_total_mean: number
+    std: number
+    top_rows: { delta: string; mu: string; b_mean: number; b_std: number; c_keyed: number }[]
+  }
+  elapsed_sec: number
+}
+
+export interface MaskRow { mask: string; c: number; power2?: string | null }
+
+export interface MaskScanResult {
+  type: 'result'
+  singles: MaskRow[]
+  pairs: MaskRow[]
+  extras: MaskRow[]
+  elapsed_sec: number
+}
+
+export interface DeltaRowFE { delta: string; count: number; prob: number }
+export interface LinRowFE { mu: string; q: number }
+
+export interface DlResearchJobStatus {
+  status: 'running' | 'done' | 'error'
+  progress: number
+  result: Record<string, unknown> | null
+  error: string | null
+}
+
+export interface BaselineEntry {
+  rounds: number
+  kind: 'literature' | 'ours' | 'calibration'
+  source: string
+  config: { dx: string | null; dy: string | null; mx: string | null; my: string | null }
+  value_power2: number
+  note: string
+}
+
+export interface Baselines { cipher: string; note: string; entries: BaselineEntry[] }
+
+/** (mx,my) → hex8，口径 (y<<16)|x 与后端一致。 */
+export function packHex(x: string, y: string): string {
+  return (((parseInt(y, 16) << 16) | parseInt(x, 16)) >>> 0)
+    .toString(16)
+    .padStart(8, '0')
+}
+
+export function unpackHex(hex8: string): XYPair {
+  const v = parseInt(hex8, 16)
+  return {
+    x: (v & 0xffff).toString(16).padStart(4, '0'),
+    y: (v >>> 16).toString(16).padStart(4, '0'),
+  }
+}
+
+export async function startCorrelate(params: CorrelateParams) {
+  const { data } = await apiClient.post<{ job_id: string }>('/analyze/dl-research/correlate', params)
+  return data.job_id
+}
+
+export async function startDeltaDist(inputDiff: XYPair, rounds: number, topk = 64, threshold = 10) {
+  const { data } = await apiClient.post<{ job_id: string }>('/analyze/dl-research/delta-dist', {
+    inputDiff, rounds, topk, threshold,
+  })
+  return data.job_id
+}
+
+export async function startLinCorr(mus: string[], lam: string, rounds: number) {
+  const { data } = await apiClient.post<{ job_id: string }>('/analyze/dl-research/lin-corr', {
+    mus, lam, rounds,
+  })
+  return data.job_id
+}
+
+export async function startThreeCut(params: {
+  inputDiff: XYPair
+  lam: string
+  r1: number; rm: number; r2: number
+  deltas?: string[]
+  mus: string[]
+  mode: 'keyless' | 'keyed'
+  n?: number
+  topK?: number
+}) {
+  const { data } = await apiClient.post<{ job_id: string }>('/analyze/dl-research/three-cut', params)
+  return data.job_id
+}
+
+export async function getJob(jobId: string) {
+  const { data } = await apiClient.get<DlResearchJobStatus>(`/analyze/dl-research/jobs/${jobId}`)
+  return data
+}
+
+export async function getBaselines() {
+  const { data } = await apiClient.get<Baselines>('/analyze/dl-research/baselines')
+  return data
+}
