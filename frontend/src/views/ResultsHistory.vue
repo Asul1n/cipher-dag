@@ -66,7 +66,8 @@
 
       <el-table-column prop="domain" label="类型" width="120">
         <template #default="{ row }">
-          <el-tag v-if="row.dl" type="warning" size="small">差分线性分解</el-tag>
+          <el-tag v-if="row.dlResearch" type="success" size="small">DL 研究</el-tag>
+          <el-tag v-else-if="row.dl" type="warning" size="small">差分线性分解</el-tag>
           <el-tag v-else :type="row.data?.domain === 'linear' ? 'success' : 'primary'" size="small">
             {{ row.data?.domain === 'linear' ? '线性' : '差分' }}
           </el-tag>
@@ -128,6 +129,12 @@
     >
       <!-- 差分线性分解结果 -->
       <DlDecompResult v-if="detailDl" :result="detailDl" />
+      <!-- DL 区分器研究结果 -->
+      <DlResearchResult
+        v-else-if="detailDlResearch"
+        :result="detailDlResearch.result"
+        :kind="detailDlResearch.kind"
+      />
       <!-- Linear Analysis Results -->
       <LinearResultPanel
         v-else-if="detailData?.domain === 'linear'"
@@ -149,7 +156,13 @@ import ResultsPanel from '@/components/differential/ResultsPanel.vue'
 import LinearResultPanel from '@/components/linear/LinearResultPanel.vue'
 import ResultsCompare from '@/components/differential/ResultsCompare.vue'
 import DlDecompResult from '@/components/results/DlDecompResult.vue'
+import DlResearchResult from '@/components/results/DlResearchResult.vue'
 import type { DlDecompResult as DlDecompResultData } from '@/api/analyze/dlDecomp'
+import type {
+  CorrelateResult,
+  MaskScanResult,
+  ThreeCutResult,
+} from '@/api/analyze/dlResearch'
 
 const resultsStore = useResultsStore()
 
@@ -162,6 +175,11 @@ const showDetailDialog = ref(false)
 const detailData = ref<any>(null)
 /** 差分线性分解结果（与 detailData 互斥：DL 条目只有 dl，没有 data） */
 const detailDl = ref<DlDecompResultData | null>(null)
+/** DL 区分器研究结果（三形态；与前两者互斥） */
+const detailDlResearch = ref<{
+  kind: 'correlate' | 'three-cut' | 'mask-scan'
+  result: CorrelateResult | ThreeCutResult | MaskScanResult
+} | null>(null)
 
 // Computed
 const filteredResults = computed(() => {
@@ -200,6 +218,7 @@ const handleSelectionChange = (selection: ResultsHistory[]) => {
 const viewDetail = (row: ResultsHistory) => {
   detailData.value = row.data
   detailDl.value = row.dl ?? null
+  detailDlResearch.value = row.dlResearch ?? null
   showDetailDialog.value = true
 }
 

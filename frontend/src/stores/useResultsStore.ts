@@ -7,6 +7,11 @@ import { useProjectStore } from './useProjectStore'
 import { buildResultContext } from '@/utils/roundfuncGraph'
 import type { RoundFunctionResultContext } from '@/types/roundfunc'
 import type { DlDecompResult } from '@/api/analyze/dlDecomp'
+import type {
+  CorrelateResult,
+  MaskScanResult,
+  ThreeCutResult,
+} from '@/api/analyze/dlResearch'
 
 export interface AnalysisResult {
   task_id: string
@@ -70,6 +75,11 @@ export interface ResultsHistory {
   data?: AnalysisResult
   /** 差分线性分解结果。有该字段的条目在历史里显示为「差分线性分解」 */
   dl?: DlDecompResult
+  /** DL 区分器研究结果（correlate/three-cut/mask-scan 三形态）。显示为「DL 研究」 */
+  dlResearch?: {
+    kind: 'correlate' | 'three-cut' | 'mask-scan'
+    result: CorrelateResult | ThreeCutResult | MaskScanResult
+  }
 }
 
 const STORAGE_KEY = 'crypto_analysis_results'
@@ -188,6 +198,28 @@ export const useResultsStore = defineStore('results', () => {
     saveToStorage()
   }
 
+  /** 记录一次 DL 区分器研究结果到历史（correlate/three-cut/mask-scan）。 */
+  const addDlResearch = (payload: {
+    kind: 'correlate' | 'three-cut' | 'mask-scan'
+    result: CorrelateResult | ThreeCutResult | MaskScanResult
+  }) => {
+    const historyItem: ResultsHistory = {
+      id: generateId(),
+      timestamp: new Date(),
+      algorithm: 'Speck-32',
+      rounds: 0,
+      status: 'sat',
+      paths_count: 0,
+      execution_time: (payload.result as { elapsed_sec?: number }).elapsed_sec ?? 0,
+      dlResearch: payload,
+    }
+    historyResults.value.unshift(historyItem)
+    if (historyResults.value.length > MAX_HISTORY) {
+      historyResults.value = historyResults.value.slice(0, MAX_HISTORY)
+    }
+    saveToStorage()
+  }
+
   const deleteResult = (id: string) => {
     historyResults.value = historyResults.value.filter(r => r.id !== id)
     selectedResults.value = selectedResults.value.filter(r => r.id !== id)
@@ -221,6 +253,7 @@ export const useResultsStore = defineStore('results', () => {
     // Actions
     setCurrentResult,
     addDlDecomposition,
+    addDlResearch,
     deleteResult,
     clearHistory,
     toggleSelection

@@ -107,3 +107,22 @@ describe('ResultsHistory —— 差分线性分解条目', () => {
     expect(text).toContain('2^0.8934')    // 倍数差
   })
 })
+
+describe('ResultsHistory DL 研究条目', () => {
+  beforeEach(() => {
+    pinia = createPinia()
+    setActivePinia(pinia)
+  })
+
+  it('addDlResearch 落历史并显示「DL 研究」标签', async () => {
+    const store = useResultsStore()
+    store.addDlResearch({
+      kind: 'correlate',
+      result: { type: 'result', mode: 'keyless', corr: 0.25, elapsed_sec: 1.2 } as never,
+    })
+    const w = mountView()
+    await nextTick()
+    await nextTick()
+    expect(w.text()).toContain('DL 研究')
+  })
+})
