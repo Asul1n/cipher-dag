@@ -47,36 +47,42 @@ const active = ref<ScenarioKey>('auto')
 }
 
 .scenario-nav {
-  display: flex;
-  gap: $spacing-xs;
-  padding: $spacing-sm var(--page-padding, 32px) 0;
-  background: var(--bg-page);
-  border-bottom: 1px solid var(--border);
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  margin: $spacing-sm var(--page-padding, 32px) $spacing-md;
+  background: #edece7;
+  border: 1px solid rgba(20, 31, 29, 0.1);
+  border-radius: 10px;
+  box-shadow: inset 0 1px 2px rgba(20, 31, 29, 0.05);
 
   .scenario-tab {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 8px 16px;
+    gap: 7px;
+    padding: 7px 16px;
     border: none;
     background: transparent;
     color: $color-text-secondary-dark;
     font-size: $font-size-base;
     cursor: pointer;
-    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-    border-bottom: 2px solid transparent;
+    border-radius: 8px;
     transition:
       color $transition-fast,
-      border-color $transition-fast;
+      background-color $transition-fast,
+      box-shadow $transition-fast;
 
     &:hover {
       color: $color-text-primary-dark;
     }
 
     &.is-active {
-      color: $color-primary;
-      border-bottom-color: $color-primary;
+      color: #0f3d37;
+      background: #fff;
       font-weight: $font-weight-semibold;
+      box-shadow:
+        0 1px 2px rgba(17, 60, 54, 0.1),
+        0 0 0 1px rgba(13, 148, 136, 0.22);
     }
   }
 }

@@ -159,19 +159,46 @@ function prettyMask(hex8: string): string {
 <style scoped lang="scss">
 .mono {
   font-family: var(--font-mono, monospace);
+  font-variant-numeric: tabular-nums;
 }
 
 .neg-corr {
-  color: var(--danger, #c0392b);
+  color: #b42318;
+  background: rgba(180, 35, 24, 0.06);
+  border-radius: 4px;
+  padding: 1px 5px;
 }
 
 .ctotal {
   margin-bottom: 12px;
+
+  :deep(.el-alert__content) {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+// 期刊式表格：小号大写表头 + 行悬浮洗色 + 紧凑密度
+:deep(.el-table) {
+  --el-table-header-bg-color: #f6f5f1;
+  --el-table-row-hover-bg-color: rgba(13, 148, 136, 0.05);
+
+  .el-table__header th {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.8px;
+    color: #52605d;
+    background: #f6f5f1;
+  }
+
+  .el-table__row td .cell {
+    font-variant-numeric: tabular-nums;
+  }
 }
 
 .elapsed {
-  margin-top: 8px;
+  margin-top: 10px;
   font-size: 12px;
   color: var(--text-muted, #94a3b8);
+  font-variant-numeric: tabular-nums;
 }
 </style>

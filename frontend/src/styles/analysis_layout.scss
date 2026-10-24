@@ -1,7 +1,12 @@
+// frontend/src/styles/analysis_layout.scss
+// 「精装期刊」外壳：暖纸底 + 墨青导航 + 茶青 accent，与全局 token 系统（main.scss）同源。
 .academic-analysis-layout {
   position: relative;
   min-height: calc(100vh - 64px);
-  background: #f1f5f9;
+  background:
+    radial-gradient(1100px 480px at 88% -8%, rgba(13, 148, 136, 0.07), transparent 62%),
+    radial-gradient(900px 420px at -10% 108%, rgba(13, 148, 136, 0.05), transparent 55%),
+    #f2f1ec;
   padding: 24px;
   display: flex;
   justify-content: center;
@@ -9,10 +14,13 @@
   .bg-grid {
     position: absolute;
     inset: 0;
-    background-image: linear-gradient(#e2e8f0 1px, transparent 1px),
-                      linear-gradient(90deg, #e2e8f0 1px, transparent 1px);
-    background-size: 40px 40px;
-    opacity: 0.5;
+    background-image:
+      linear-gradient(rgba(17, 60, 54, 0.05) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(17, 60, 54, 0.05) 1px, transparent 1px);
+    background-size: 32px 32px;
+    -webkit-mask-image: radial-gradient(ellipse 95% 75% at 50% 0%, #000 25%, transparent 78%);
+    mask-image: radial-gradient(ellipse 95% 75% at 50% 0%, #000 25%, transparent 78%);
+    pointer-events: none;
   }
 }
 
@@ -22,56 +30,80 @@
   width: 100%;
   max-width: 1300px;
   background: #fff;
-  border: 1px solid #000;
+  border: 1px solid rgba(20, 31, 29, 0.09);
+  border-radius: 14px;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  box-shadow: 12px 12px 0px rgba(0, 0, 0, 0.05);
+  box-shadow:
+    0 1px 2px rgba(20, 31, 29, 0.04),
+    0 12px 32px -12px rgba(20, 31, 29, 0.14);
 }
 
 .mode-top-nav {
   display: flex;
-  background: #16181d;
-  border-bottom: 2px solid #000;
-  height: 50px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  height: 54px;
+  background: linear-gradient(180deg, #14302b 0%, #10261f 100%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 
   .mode-tab {
     position: relative;
-    padding: 0 26px;
     display: flex;
     align-items: center;
-    color: #94a3b8;
+    padding: 7px 16px;
+    border-radius: 8px;
+    color: rgba(222, 236, 232, 0.78);
     text-decoration: none;
-    border-right: 1px solid #2a2e37;
-    transition: all 0.2s;
+    transition:
+      color 160ms ease,
+      background-color 160ms ease,
+      box-shadow 160ms ease;
 
     .tab-content {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 9px;
+
       .tab-label {
         font-size: 12px;
-        font-family: 'JetBrains Mono';
-        font-weight: 700;
-        letter-spacing: 0.5px;
+        font-family: var(--font-mono);
+        font-weight: 600;
+        letter-spacing: 1.1px;
       }
     }
 
+    .tab-icon {
+      opacity: 0.85;
+    }
+
     &:hover {
-      background: #22252c;
-      color: #fff;
+      color: #ffffff;
+      background: rgba(255, 255, 255, 0.1);
     }
 
     &.is-active {
-      background: #fff;
-      color: #000;
-      border-right: 1px solid #000;
+      background: #fbfbf9;
+      color: #0f3d37;
+      box-shadow:
+        0 1px 2px rgba(8, 20, 17, 0.35),
+        0 0 0 1px rgba(255, 255, 255, 0.6) inset;
+
+      .tab-icon {
+        opacity: 1;
+        color: #0d9488;
+      }
+
       .active-bar {
         position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        height: 4px;
-        background: linear-gradient(90deg, #2563eb, #60a5fa);
+        left: 10px;
+        right: 10px;
+        bottom: -1px;
+        height: 2px;
+        border-radius: 2px;
+        background: linear-gradient(90deg, transparent, #0d9488 30%, #14b8a6 70%, transparent);
       }
     }
   }
@@ -81,17 +113,40 @@
   }
 
   .system-status {
-    padding: 0 20px;
     display: flex;
     align-items: center;
+    gap: 7px;
+    padding: 0 12px;
     font-size: 10px;
-    color: #34d399;
-    font-family: 'JetBrains Mono';
-    letter-spacing: 1px;
+    color: #4fd1b5;
+    font-family: var(--font-mono);
+    letter-spacing: 1.6px;
+
+    &::before {
+      content: '';
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #34d399;
+      animation: sys-pulse 2.4s ease-out infinite;
+    }
+  }
+}
+
+@keyframes sys-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.5);
+  }
+  70% {
+    box-shadow: 0 0 0 7px rgba(52, 211, 153, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0);
   }
 }
 
 .mode-body {
   flex: 1;
   overflow: auto;
+  background: var(--bg-page);
 }

@@ -47,21 +47,23 @@ defineProps<Props>()
 /* ========== 标题区域 ========== */
 .page-header {
   max-width: 1300px;
-  margin: 0 auto 32px;
+  margin: 0 auto 30px;
   position: relative;
 
+  // 期刊式渐隐分隔线：左实右散
   &::after {
     content: '';
     position: absolute;
-    bottom: -16px;
+    bottom: -14px;
     left: 0;
     width: 100%;
     height: 1px;
     background: linear-gradient(
       90deg,
-      var(--border) 0%,
-      rgba($color-primary, 0.2) 20%,
-      var(--border) 100%
+      rgba(13, 148, 136, 0.45) 0%,
+      rgba(13, 148, 136, 0.12) 34%,
+      var(--border) 68%,
+      transparent 100%
     );
   }
 }
@@ -69,39 +71,39 @@ defineProps<Props>()
 .header-inner {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
 }
 
 .title-block {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
 }
 
 .page-title {
   font-family: $font-family-display;
-  font-size: 28px;
+  font-size: 27px;
   font-weight: $font-weight-bold;
   color: $color-text-primary-dark;
   margin: 0;
-  letter-spacing: -0.5px;
+  letter-spacing: -0.4px;
   line-height: 1.2;
 }
 
 .title-accent {
   width: 4px;
-  height: 28px;
-  background: linear-gradient(180deg, $color-primary, rgba($color-primary, 0.3));
+  height: 26px;
   border-radius: 2px;
+  background: linear-gradient(180deg, #0d9488, #5eead4 88%);
   flex-shrink: 0;
 }
 
 .page-subtitle {
   font-size: $font-size-base;
   color: $color-text-secondary-dark;
-  margin: 0 0 0 20px;
-  line-height: 1.5;
-  max-width: 640px;
+  margin: 0 0 0 18px;
+  line-height: 1.55;
+  max-width: 660px;
 }
 
 /* ========== 主体内容 ========== */

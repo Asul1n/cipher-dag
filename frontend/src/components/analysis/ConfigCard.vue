@@ -92,10 +92,13 @@ onMounted(() => {
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
   overflow: hidden;
-  transition: border-color $transition-fast;
+  transition:
+    border-color $transition-fast,
+    box-shadow $transition-base;
 
   &:hover {
-    border-color: var(--border-strong);
+    border-color: rgba(13, 148, 136, 0.35);
+    box-shadow: 0 6px 20px -10px rgba(17, 60, 54, 0.18);
   }
 }
 
@@ -106,9 +109,18 @@ onMounted(() => {
   align-items: center;
   cursor: default;
   user-select: none;
+  background: linear-gradient(180deg, rgba(245, 245, 244, 0.6), transparent 80%);
 
   &.collapsible {
     cursor: pointer;
+
+    &:hover {
+      background: rgba(13, 148, 136, 0.05);
+
+      .card-title {
+        color: #0f3d37;
+      }
+    }
   }
 
   .header-title {
@@ -119,10 +131,10 @@ onMounted(() => {
 
   .section-index {
     font-family: $font-family-mono;
-    font-size: $font-size-md;
+    font-size: $font-size-xs;
     font-weight: $font-weight-bold;
     color: $color-primary;
-    letter-spacing: -0.5px;
+    letter-spacing: 1.5px;
   }
 
   .card-title {
@@ -130,6 +142,7 @@ onMounted(() => {
     font-size: $font-size-md;
     font-weight: $font-weight-semibold;
     color: $color-text-primary-dark;
+    transition: color $transition-fast;
   }
 
   .collapse-icon {

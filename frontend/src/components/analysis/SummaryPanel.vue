@@ -1,7 +1,7 @@
 <!-- frontend/src/components/analysis/SummaryPanel.vue -->
 <template>
   <div class="summary-panel">
-    <div class="panel-section actions-section">
+    <div v-if="$slots.actions" class="panel-section actions-section">
       <slot name="actions"></slot>
     </div>
 
@@ -57,15 +57,16 @@ defineProps<Props>()
   display: flex;
   flex-direction: column;
   gap: $spacing-md;
-  background: var(--bg-subtle);
+  background: linear-gradient(180deg, #f0efea 0%, var(--bg-subtle) 100%);
+  border-bottom: 1px solid var(--border);
 }
 
 .panel-title {
-  font-size: $font-size-sm;
+  font-size: $font-size-xs;
   font-weight: $font-weight-semibold;
-  color: $color-text-secondary-dark;
+  color: $color-text-muted;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 1.2px;
   margin: 0 0 $spacing-md;
 }
 

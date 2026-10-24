@@ -140,6 +140,10 @@
         </template>
         <el-alert v-if="jobError" :title="jobError" type="error" :closable="false" />
         <DlResearchResult v-if="result" :result="result" :kind="resultKind" />
+        <div v-else-if="!running && !jobError" class="empty-state">
+          <div class="empty-glyph mono">C = 2⁻ⁿ</div>
+          <p>启动后结果在此展示——相关度、δ×μ 组装表与理论值并排对比。</p>
+        </div>
       </ConfigCard>
 
       <!-- ④ 评测对比 -->
@@ -406,26 +410,45 @@ defineExpose({
 
 <style scoped lang="scss">
 .step-nav {
-  display: flex;
-  gap: 8px;
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
   margin-bottom: 16px;
+  background: #edece7;
+  border: 1px solid rgba(20, 31, 29, 0.1);
+  border-radius: 10px;
+  box-shadow: inset 0 1px 2px rgba(20, 31, 29, 0.05);
 
   .step-btn {
-    padding: 8px 16px;
-    border: 1px solid var(--border);
+    display: inline-flex;
+    align-items: center;
+    padding: 7px 15px;
+    border: none;
     border-radius: 8px;
-    background: var(--bg-card);
+    background: transparent;
     color: var(--text-secondary);
+    font-size: var(--font-size, 13px);
     cursor: pointer;
+    transition:
+      color 150ms ease,
+      background-color 150ms ease,
+      box-shadow 150ms ease;
 
     &.is-active {
-      border-color: var(--accent);
-      color: var(--accent);
+      color: #0f3d37;
+      background: #fff;
       font-weight: 600;
+      box-shadow:
+        0 1px 2px rgba(17, 60, 54, 0.1),
+        0 0 0 1px rgba(13, 148, 136, 0.22);
     }
 
     &.is-done {
-      color: var(--text-primary);
+      color: #0d9488;
+    }
+
+    &.is-done.is-active {
+      color: #0f3d37;
     }
   }
 }
@@ -451,6 +474,18 @@ defineExpose({
 
 .mono {
   font-family: var(--font-mono, monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+// 数字输入与 hex 输入定宽：避免 stepper 拉伸整行、hex 框宽窄不一
+:deep(.el-input-number) {
+  width: 150px;
+  flex: none;
+}
+
+.xy-row :deep(.el-input) {
+  width: 92px;
+  flex: none;
 }
 
 .combo-note {
@@ -474,5 +509,28 @@ defineExpose({
   margin-top: 8px;
   font-size: 12px;
   color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.empty-state {
+  margin-top: 18px;
+  padding: 28px 24px;
+  border: 1px dashed var(--border-strong, #d6d3d1);
+  border-radius: 12px;
+  text-align: center;
+  color: var(--text-muted);
+  background: rgba(245, 245, 244, 0.5);
+
+  .empty-glyph {
+    font-size: 22px;
+    color: rgba(13, 148, 136, 0.55);
+    letter-spacing: 2px;
+    margin-bottom: 8px;
+  }
+
+  p {
+    margin: 0;
+    font-size: 12.5px;
+  }
 }
 </style>
