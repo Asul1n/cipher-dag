@@ -125,4 +125,39 @@ describe('ResultsHistory DL 研究条目', () => {
     await nextTick()
     expect(w.text()).toContain('DL 研究')
   })
+
+  it('DL 研究条目：显式 rounds 落历史，状态显示「完成」', async () => {
+    const store = useResultsStore()
+    store.addDlResearch({
+      kind: 'three-cut', rounds: 11,
+      result: { type: 'result', mode: 'keyless', elapsed_sec: 2.5 } as never,
+    })
+    expect(store.historyResults[0]!.rounds).toBe(11)
+    const w = mountView()
+    await nextTick()
+    await nextTick()
+    expect(w.text()).toContain('完成')
+  })
+
+  it('旧 DL 研究条目（rounds=0）：轮数从 result.params（r1+rm+r2）兜底推', async () => {
+    const store = useResultsStore()
+    store.addDlResearch({
+      kind: 'three-cut',
+      result: {
+        type: 'result', mode: 'keyless', elapsed_sec: 2.5,
+        params: { r1: 3, rm: 6, r2: 2 },
+      } as never,
+    })
+    // 兜底推导写进历史条目
+    expect(store.historyResults[0]!.rounds).toBe(11)
+    // correlate 形态的 params.rounds 直接采用
+    store.addDlResearch({
+      kind: 'correlate',
+      result: {
+        type: 'result', mode: 'keyless', elapsed_sec: 1.0,
+        params: { dx: '0211', dy: '0a04', mx: '7020', my: '6020', rounds: 8 },
+      } as never,
+    })
+    expect(store.historyResults[0]!.rounds).toBe(8)
+  })
 })

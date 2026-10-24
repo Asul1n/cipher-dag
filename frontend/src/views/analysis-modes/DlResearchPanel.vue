@@ -150,6 +150,10 @@
               <el-radio value="keyed">keyed（top-K 对补 N-key）</el-radio>
             </el-radio-group>
           </ParamCard>
+          <el-alert
+            v-for="(wmsg, wi) in cutWarnings" :key="wi"
+            type="warning" :closable="false" class="cut-warn"
+          >{{ wmsg }}</el-alert>
           <div class="combo-note mono">
             已选 δ {{ parsedDeltas.length }} 个 × μ {{ parsedMus.length }} 个 = {{ comboPreview.length }} 组合
           </div>
@@ -278,9 +282,9 @@ const deltaManual = ref('')
 const muManual = ref('')
 const deltaRows = ref<DeltaRowFE[]>([])
 const linRows = ref<LinRowFE[]>([])
-/** 从结果历史导入的候选（带 trail 权重溯源） */
-const importedDeltas = ref<{ delta: string; weight: number }[]>([])
-const importedMus = ref<{ mu: string; weight: number }[]>([])
+/** 从结果历史导入的候选（带 trail 权重溯源 + 来源切点，用于切分失配提醒） */
+const importedDeltas = ref<{ delta: string; weight: number; cut: number }[]>([])
+const importedMus = ref<{ mu: string; weight: number; cut: number }[]>([])
 const diffImportOpen = ref(false)
 const linImportOpen = ref(false)
 const selectedDeltas = ref<string[]>([])
@@ -322,6 +326,8 @@ const linError = ref('')
 const jobError = ref('')
 const result = ref<CorrelateResult | ThreeCutResult | MaskScanResult | null>(null)
 const resultKind = ref<'correlate' | 'three-cut' | 'mask-scan'>('correlate')
+/** 本次作业的轮数（提交时定格，写进历史；correlate=总轮数，three-cut=r1+rm+r2） */
+const jobRounds = ref(0)
 
 /** 引擎 stage 事件 → 中文阶段名（与 backend/engine cmd 注释一致）。 */
 const STAGE_LABELS: Record<string, string> = {
@@ -384,6 +390,21 @@ const comboPreview = computed(() => {
   return out
 })
 
+/** 导入候选的来源切点与当前切分不一致 → p/q 大概率全 0（δ 是特定轮边界上的值）。
+ *  导入时会自动对齐 r₁/r₂，这里只拦「对齐之后又被手改」的情况。 */
+const cutWarnings = computed(() => {
+  const out: string[] = []
+  const dCut = new Set(importedDeltas.value.map((d) => d.cut))
+  if (dCut.size && ![...dCut].includes(form.r1)) {
+    out.push(`导入的 δ 来自第 ${[...dCut].join('/')} 轮边界，当前 r₁=${form.r1}——不一致时这些 δ 在该边界计数为 0（p 全 0）`)
+  }
+  const mCut = new Set(importedMus.value.map((m) => m.cut))
+  if (mCut.size && ![...mCut].includes(form.r2)) {
+    out.push(`导入的 μ 来自第 ${[...mCut].join('/')} 轮边界，当前 r₂=${form.r2}——不一致时 μ→λ 相关度多为 0（q 全 0）`)
+  }
+  return out
+})
+
 const summaryItems = computed(() => [
   { label: '算法', value: 'Speck-32' },
   { label: 'λ_out', value: `${form.lamX}/${form.lamY}` },
@@ -402,7 +423,10 @@ async function poll(jobId: string, kind: 'correlate' | 'three-cut') {
     running.value = false
     resultKind.value = kind
     result.value = st.result as unknown as CorrelateResult
-    useResultsStore().addDlResearch({ kind, result: st.result as unknown as CorrelateResult })
+    useResultsStore().addDlResearch({
+      kind, rounds: jobRounds.value,
+      result: st.result as unknown as CorrelateResult,
+    })
   } else if (st.status === 'error') {
     stopPolling()
     running.value = false
@@ -438,6 +462,7 @@ async function submitCorrelate() {
   running.value = true
   progress.value = 0
   result.value = null
+  jobRounds.value = form.rounds
   try {
     const jobId = await startCorrelate({
       inputDiff: { x: form.dx, y: form.dy },
@@ -463,6 +488,7 @@ async function submitThreeCut() {
   running.value = true
   progress.value = 0
   result.value = null
+  jobRounds.value = form.r1 + form.rm + form.r2
   try {
     const jobId = await startThreeCut({
       inputDiff: { x: form.dx, y: form.dy },
@@ -537,7 +563,7 @@ function applyDiffImport(payload: {
   cut: number
 }) {
   deltaManual.value = '' // 导入优先于手填
-  importedDeltas.value = payload.values.map(v => ({ delta: v, weight: payload.weightOf[v] ?? 0 }))
+  importedDeltas.value = payload.values.map(v => ({ delta: v, weight: payload.weightOf[v] ?? 0, cut: payload.cut }))
   selectedDeltas.value = payload.values
   form.r1 = payload.cut
   if (payload.meta) {
@@ -554,7 +580,7 @@ function applyLinImport(payload: {
   cut: number
 }) {
   muManual.value = ''
-  importedMus.value = payload.values.map(v => ({ mu: v, weight: payload.weightOf[v] ?? 0 }))
+  importedMus.value = payload.values.map(v => ({ mu: v, weight: payload.weightOf[v] ?? 0, cut: payload.cut }))
   selectedMus.value = payload.values
   form.r2 = payload.cut
   if (payload.meta) {

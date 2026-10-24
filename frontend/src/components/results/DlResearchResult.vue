@@ -3,7 +3,16 @@
   <div class="dl-research-result">
     <!-- correlate -->
     <template v-if="kind === 'correlate'">
-      <el-descriptions :column="3" border size="small">
+      <el-descriptions v-if="r.params" :column="4" border size="small" class="meta">
+        <el-descriptions-item label="Δ_in">
+          <span class="mono">{{ r.params.dx }}/{{ r.params.dy }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item label="λ_out">
+          <span class="mono">{{ r.params.mx }}/{{ r.params.my }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item label="轮数">{{ r.params.rounds }}</el-descriptions-item>
+      </el-descriptions>
+      <el-descriptions :column="4" border size="small" class="meta" :class="{ 'mt-8': !!r.params }">
         <el-descriptions-item label="口径">
           {{ r.mode === 'keyed' ? `keyed（${r.n} key）` : 'keyless' }}
         </el-descriptions-item>
@@ -11,7 +20,7 @@
           <span class="mono">{{ fmt(mainCorr) }}</span>
         </el-descriptions-item>
         <el-descriptions-item label="|·|">
-          <span class="mono">{{ power2Str }}</span>
+          <span class="mono">{{ r.power2 ?? '-' }}</span>
         </el-descriptions-item>
         <el-descriptions-item v-if="r.mode === 'keyed' && r.std !== undefined" label="σ">
           <span class="mono">{{ fmt(r.std) }}</span>
@@ -27,55 +36,107 @@
 
     <!-- three-cut -->
     <template v-else-if="kind === 'three-cut'">
-      <el-alert type="info" :closable="false" class="ctotal">
-        整段 keyless 真值 C = <span class="mono">{{ fmt(r.c_total_keyless) }}</span>
-        <template v-if="r.power2">（{{ r.power2 }}）</template>
+      <el-alert
+        v-for="(wmsg, wi) in r.warnings ?? []" :key="wi"
+        type="warning" :closable="false" class="warn"
+      >{{ wmsg }}</el-alert>
+
+      <el-descriptions v-if="r.params" :column="4" border size="small" class="meta">
+        <el-descriptions-item label="Δ_in">
+          <span class="mono">{{ r.params.dx }}/{{ r.params.dy }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item label="λ_out">
+          <span class="mono">{{ prettyMask(r.params.lam) }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item label="切分">
+          <span class="mono">{{ r.params.r1 }}+{{ r.params.rm }}+{{ r.params.r2 }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item label="口径">{{ r.params.mode }}</el-descriptions-item>
+      </el-descriptions>
+
+      <div class="stat-line" :class="{ 'mt-8': !!r.params }">
+        <span class="stat-label">整段 keyless 真值</span>
+        <span class="mono stat-value">{{ fmt(r.c_total_keyless) }}</span>
+        <span v-if="r.power2" class="mono stat-pow">{{ r.power2 }}</span>
         <template v-if="r.keyed">
-          ；keyed 均值 <span class="mono">{{ fmt(r.keyed.c_total_mean) }}</span>
-          （{{ r.keyed.n }} key，σ {{ fmt(r.keyed.std) }}）
+          <span class="stat-sep">·</span>
+          <span class="stat-label">keyed 均值</span>
+          <span class="mono stat-value">{{ fmt(r.keyed.c_total_mean) }}</span>
+          <span class="mono stat-pow">{{ r.keyed.power2 }}</span>
+          <span class="stat-note">（{{ r.keyed.n }} key，σ {{ fmt(r.keyed.std) }}）</span>
         </template>
-      </el-alert>
-      <el-table :data="r.rows" size="small" max-height="360">
-        <el-table-column prop="delta" label="δ" width="110" class-name="mono" />
-        <el-table-column prop="mu" label="μ" width="110" class-name="mono" />
-        <el-table-column label="p" width="110">
-          <template #default="{ row }"><span class="mono">{{ fmt(row.p) }}</span></template>
+      </div>
+
+      <el-table :data="sortedRows" size="small" max-height="380" class="journal">
+        <el-table-column label="δ (x/y)" width="110">
+          <template #default="{ row }"><span class="mono">{{ prettyMask(row.delta) }}</span></template>
         </el-table-column>
-        <el-table-column label="b" width="110">
+        <el-table-column label="μ (x/y)" width="110">
+          <template #default="{ row }"><span class="mono">{{ prettyMask(row.mu) }}</span></template>
+        </el-table-column>
+        <el-table-column label="p(δ)" width="150">
+          <template #default="{ row }">
+            <span class="mono" :class="{ 'zero-val': row.p === 0 }">{{ fmt(row.p) }}</span>
+            <span v-if="row.p !== 0 && row.p !== 1" class="mono pow">{{ pow2(row.p) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="b" width="120">
           <template #default="{ row }">
             <span class="mono" :class="{ 'neg-corr': row.b < 0 }">{{ fmt(row.b) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="q" width="90">
-          <template #default="{ row }"><span class="mono">{{ fmt(row.q) }}</span></template>
+        <el-table-column label="q(μ)" width="150">
+          <template #default="{ row }">
+            <span class="mono" :class="{ 'zero-val': row.q === 0 }">{{ fmt(row.q) }}</span>
+            <span v-if="row.q !== 0 && Math.abs(row.q) !== 1" class="mono pow">{{ pow2(row.q) }}</span>
+          </template>
         </el-table-column>
-        <el-table-column label="c = p·b·q²">
+        <el-table-column label="c = p·b·q²" min-width="200">
           <template #default="{ row }">
             <span class="mono" :class="{ 'neg-corr': row.c < 0 }">{{ fmt(row.c) }}</span>
+            <span v-if="row.c !== 0" class="mono pow" :class="{ 'neg-corr': row.c < 0 }">{{ pow2(row.c) }}</span>
           </template>
         </el-table-column>
       </el-table>
-      <el-table v-if="r.keyed?.top_rows?.length" :data="r.keyed.top_rows" size="small" max-height="240">
-        <el-table-column prop="delta" label="δ（keyed top）" width="130" class-name="mono" />
-        <el-table-column prop="mu" label="μ" width="130" class-name="mono" />
-        <el-table-column label="b 均值">
-          <template #default="{ row }">
-            <span class="mono">{{ fmt(row.b_mean) }} ±{{ fmt(row.b_std) }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="c（keyed）">
-          <template #default="{ row }">
-            <span class="mono" :class="{ 'neg-corr': row.c_keyed < 0 }">{{ fmt(row.c_keyed) }}</span>
-          </template>
-        </el-table-column>
-      </el-table>
+      <div class="table-note">{{ tableNote }}</div>
+
+      <template v-if="r.keyed?.top_rows?.length">
+        <div class="sec-title">keyed top（按 |c| 预选 {{ r.keyed.top_rows.length }} 对，{{ r.keyed.n }} key 均值）</div>
+        <el-table :data="sortedKeyedRows" size="small" max-height="240" class="journal">
+          <el-table-column label="δ (x/y)" width="110">
+            <template #default="{ row }"><span class="mono">{{ prettyMask(row.delta) }}</span></template>
+          </el-table-column>
+          <el-table-column label="μ (x/y)" width="110">
+            <template #default="{ row }"><span class="mono">{{ prettyMask(row.mu) }}</span></template>
+          </el-table-column>
+          <el-table-column label="b 均值 ± σ">
+            <template #default="{ row }">
+              <span class="mono">{{ fmt(row.b_mean) }} ± {{ fmt(row.b_std) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="c（keyed）" min-width="150">
+            <template #default="{ row }">
+              <span class="mono" :class="{ 'neg-corr': row.c_keyed < 0 }">{{ fmt(row.c_keyed) }}</span>
+              <span v-if="row.c_keyed !== 0" class="mono pow" :class="{ 'neg-corr': row.c_keyed < 0 }">{{ pow2(row.c_keyed) }}</span>
+            </template>
+          </el-table-column>
+        </el-table>
+      </template>
     </template>
 
     <!-- mask-scan -->
     <template v-else>
+      <el-descriptions v-if="r.params" :column="4" border size="small" class="meta">
+        <el-descriptions-item label="Δ_in">
+          <span class="mono">{{ r.params.dx }}/{{ r.params.dy }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item label="轮数">{{ r.params.rounds }}</el-descriptions-item>
+        <el-descriptions-item label="额外掩码">{{ r.params.extra_count }}</el-descriptions-item>
+        <el-descriptions-item label="扫描范围">全枚举 1/2 比特掩码</el-descriptions-item>
+      </el-descriptions>
       <el-tabs>
-        <el-tab-pane label="两比特掩码">
-          <el-table :data="r.pairs.slice(0, 50)" size="small" max-height="360">
+        <el-tab-pane :label="`两比特掩码（${r.pairs.length}）`">
+          <el-table :data="r.pairs.slice(0, 50)" size="small" max-height="360" class="journal">
             <el-table-column label="掩码 (x/y)">
               <template #default="{ row }">
                 <span class="mono">{{ prettyMask(row.mask) }}</span>
@@ -91,10 +152,12 @@
             </el-table-column>
           </el-table>
         </el-tab-pane>
-        <el-tab-pane label="单比特掩码">
-          <el-table :data="r.singles" size="small" max-height="360">
+        <el-tab-pane :label="`单比特掩码（${r.singles.length}）`">
+          <el-table :data="r.singles" size="small" max-height="360" class="journal">
             <el-table-column label="掩码 (x/y)">
-              <template #default="{ row }"><span class="mono">{{ prettyMask(row.mask) }}</span></template>
+              <template #default="{ row }">
+                <span class="mono">{{ prettyMask(row.mask) }}</span>
+              </template>
             </el-table-column>
             <el-table-column label="C">
               <template #default="{ row }">
@@ -104,9 +167,11 @@
           </el-table>
         </el-tab-pane>
         <el-tab-pane v-if="r.extras?.length" :label="`额外掩码（${r.extras.length}）`">
-          <el-table :data="r.extras" size="small" max-height="360">
+          <el-table :data="r.extras" size="small" max-height="360" class="journal">
             <el-table-column label="掩码 (x/y)">
-              <template #default="{ row }"><span class="mono">{{ prettyMask(row.mask) }}</span></template>
+              <template #default="{ row }">
+                <span class="mono">{{ prettyMask(row.mask) }}</span>
+              </template>
             </el-table-column>
             <el-table-column label="C">
               <template #default="{ row }">
@@ -142,39 +207,130 @@ const r = computed(() => props.result as any)
 
 const mainCorr = computed(() => (r.value.mode === 'keyed' ? r.value.mean : r.value.corr))
 
-const power2Str = computed(() => r.value.power2 ?? '-')
-
 function fmt(v: number | null | undefined): string {
   if (v === null || v === undefined) return '-'
   if (v !== 0 && Math.abs(v) < 1e-4) return v.toExponential(4)
   return Number(v.toFixed(6)).toString()
 }
 
+/** 2 的幂形式（|v| 的 log2，ASCII 便于复制）；0/无效不显示。 */
+function pow2(v: number | null | undefined): string {
+  if (v === null || v === undefined || v === 0) return ''
+  const e = Math.log2(Math.abs(v))
+  if (!Number.isFinite(e)) return ''
+  return `2^${e.toFixed(2)}`
+}
+
 function prettyMask(hex8: string): string {
   const { x, y } = unpackHex(hex8)
   return `${x}/${y}`
 }
+
+/** 三切行按 |c| 降序（最优组合在前）；keyed top 按 |c_keyed| 降序。 */
+const sortedRows = computed(() =>
+  [...(r.value.rows ?? [])].sort((a: any, b: any) => Math.abs(b.c) - Math.abs(a.c)))
+const sortedKeyedRows = computed(() =>
+  [...(r.value.keyed?.top_rows ?? [])].sort((a: any, b: any) => Math.abs(b.c_keyed) - Math.abs(a.c_keyed)))
+
+/** 表格图例：按当前数据动态拼接（黄标/红字只在出现时说明，不空挂）。 */
+const tableNote = computed(() => {
+  const rows: any[] = r.value.rows ?? []
+  const parts = [`按 |c| 降序，共 ${rows.length} 组 δ×μ`]
+  if (rows.some((row) => row.p === 0 || row.q === 0)) {
+    parts.push('p/q 为 0（黄标）多为导入切点与切分不一致')
+  }
+  if (rows.some((row) => row.b < 0 || row.c < 0)) {
+    parts.push('红字为负相关')
+  }
+  return parts.join('；') + '。'
+})
 </script>
 
 <style scoped lang="scss">
 .mono {
   font-family: var(--font-mono, monospace);
   font-variant-numeric: tabular-nums;
+  // 掩码/hex 组合不断行（δ、μ、λ 等列在窄视口下最先折行）
+  white-space: nowrap;
 }
 
 .neg-corr {
   color: #b42318;
-  background: rgba(180, 35, 24, 0.06);
-  border-radius: 4px;
-  padding: 1px 5px;
 }
 
-.ctotal {
-  margin-bottom: 12px;
+// p/q 为 0：切点失配的典型症状，黄标而非隐藏
+.zero-val {
+  color: #b45309;
+  font-weight: 600;
+}
 
-  :deep(.el-alert__content) {
-    font-variant-numeric: tabular-nums;
+// 行内的 2^· 形式：次级信息，弱化；不换行，避免列内折行截断
+.pow {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--text-muted, #94a3b8);
+  white-space: nowrap;
+}
+
+.warn {
+  margin-bottom: 8px;
+}
+
+.mt-8 {
+  margin-top: 8px;
+}
+
+.meta {
+  margin-bottom: 8px;
+}
+
+.stat-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  background: #f6f5f1;
+  border: 1px solid rgba(20, 31, 29, 0.08);
+  border-radius: 6px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+
+  .stat-label {
+    color: #52605d;
   }
+
+  .stat-value {
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .stat-pow {
+    color: #52605d;
+  }
+
+  .stat-sep {
+    color: rgba(20, 31, 29, 0.25);
+  }
+
+  .stat-note {
+    font-size: 12px;
+    color: var(--text-muted, #94a3b8);
+  }
+}
+
+.sec-title {
+  margin: 12px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #52605d;
+}
+
+.table-note {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-muted, #94a3b8);
 }
 
 // 期刊式表格：小号大写表头 + 行悬浮洗色 + 紧凑密度

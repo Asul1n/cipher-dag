@@ -74,19 +74,22 @@
         </template>
       </el-table-column>
 
-      <el-table-column prop="rounds" label="轮数" width="80" />
+      <el-table-column label="轮数" width="80">
+        <template #default="{ row }">{{ displayRounds(row) }}</template>
+      </el-table-column>
 
-      <el-table-column prop="status" label="状态" width="100">
+      <el-table-column label="状态" width="100">
         <template #default="{ row }">
-          <el-tag :type="getStatusType(row.status)">
+          <el-tag v-if="row.dlResearch" type="success" size="small">完成</el-tag>
+          <el-tag v-else :type="getStatusType(row.status)">
             {{ row.status }}
           </el-tag>
         </template>
       </el-table-column>
 
-      <!-- DL 分解没有"路径"概念，显示 '-'；其 δ 族行数在详情里看 -->
+      <!-- DL 类结果没有"路径"概念，显示 '-'；组合数等在详情里看 -->
       <el-table-column prop="paths_count" label="路径数" width="100">
-        <template #default="{ row }">{{ row.dl ? '-' : row.paths_count }}</template>
+        <template #default="{ row }">{{ row.dl || row.dlResearch ? '-' : row.paths_count }}</template>
       </el-table-column>
 
       <el-table-column prop="execution_time" label="耗时" width="100">
@@ -124,7 +127,7 @@
     <el-dialog
       v-model="showDetailDialog"
       title="分析结果详情"
-      width="60%"
+      width="72%"
       append-to-body
     >
       <!-- 差分线性分解结果 -->
@@ -209,6 +212,14 @@ const getStatusType = (status: string) => {
   if (status === 'unsat') return 'warning'
   if (status === 'timeout') return 'danger'
   return 'info'
+}
+
+/** DL 研究行的轮数：新条目已带 rounds；旧条目（rounds=0）从 result.params 兜底推。 */
+const displayRounds = (row: ResultsHistory) => {
+  if (!row.dlResearch) return row.rounds
+  if (row.rounds) return row.rounds
+  const p = (row.dlResearch.result as { params?: { rounds?: number; r1?: number; rm?: number; r2?: number } }).params
+  return p ? (p.rounds ?? (p.r1 ?? 0) + (p.rm ?? 0) + (p.r2 ?? 0)) : '-'
 }
 
 const handleSelectionChange = (selection: ResultsHistory[]) => {

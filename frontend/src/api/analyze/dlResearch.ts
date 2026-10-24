@@ -23,6 +23,10 @@ export interface KeyedKey { i: number; corr: number }
 export interface CorrelateResult {
   type: 'result'
   mode: 'keyless' | 'keyed'
+  /** 触发本次计算的配置回显（引擎 result.params） */
+  params?: {
+    dx: string; dy: string; mx: string; my: string; rounds: number
+  }
   corr?: number
   power2?: string | null
   mean?: number
@@ -47,12 +51,21 @@ export interface ThreeCutRow {
 
 export interface ThreeCutResult {
   type: 'result'
+  /** 触发本次计算的配置回显（引擎 result.params） */
+  params?: {
+    dx: string; dy: string; lam: string
+    r1: number; rm: number; r2: number
+    mode: 'keyless' | 'keyed'
+  }
   c_total_keyless: number
   power2?: string | null
   rows: ThreeCutRow[]
+  /** 失配警告（如 p/q 全 0：δ/μ 来源切点与当前切分不一致） */
+  warnings?: string[]
   keyed?: {
     n: number
     c_total_mean: number
+    power2?: string | null
     std: number
     top_rows: { delta: string; mu: string; b_mean: number; b_std: number; c_keyed: number }[]
   }
@@ -63,6 +76,7 @@ export interface MaskRow { mask: string; c: number; power2?: string | null }
 
 export interface MaskScanResult {
   type: 'result'
+  params?: { dx: string; dy: string; rounds: number; extra_count: number }
   singles: MaskRow[]
   pairs: MaskRow[]
   extras: MaskRow[]

@@ -195,6 +195,33 @@ describe('DlResearchPanel', () => {
     expect(vm.form.r2).toBe(4)
   })
 
+  it('导入切点与当前切分不一致时给出内联警示（一致时不提示）', async () => {
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    vm.computeMode = 'three-cut'
+    await vm.applyDiffImport({
+      values: ['80008000'], weightOf: { '80008000': 5 }, meta: null, cut: 2,
+    })
+    await vm.applyLinImport({
+      values: ['00020000'], weightOf: { '00020000': 3 }, meta: null, cut: 2,
+    })
+    // 导入自动对齐 → 无警示
+    expect(vm.cutWarnings).toHaveLength(0)
+    // 手改 r₁/r₂ 偏离来源切点 → 两条警示，且 DOM 可见
+    vm.form.r1 = 4
+    vm.form.r2 = 3
+    await vm.$nextTick()
+    expect(vm.cutWarnings).toHaveLength(2)
+    expect(w.text()).toContain('当前 r₁=4')
+    expect(w.text()).toContain('当前 r₂=3')
+    // 改回一致 → 警示消失
+    vm.form.r1 = 2
+    vm.form.r2 = 2
+    await vm.$nextTick()
+    expect(vm.cutWarnings).toHaveLength(0)
+  })
+
   it('评测对比步骤展示文献基线表', async () => {
     const w = mountPanel()
     await flushPromises()

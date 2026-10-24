@@ -24,9 +24,11 @@ const correlate: CorrelateResult = {
 
 const threeCut: ThreeCutResult = {
   type: 'result', c_total_keyless: 8.7954e-6, power2: '2^-16.795',
+  params: { dx: '0211', dy: '0a04', lam: '60207020', r1: 3, rm: 6, r2: 2, mode: 'keyless' },
   rows: [
     { delta: '80008000', mu: '00020000', p: 0.015625, b: -0.000211, q: 0.5, c: -8.27e-7 },
   ],
+  warnings: ['所有 p(δ)=0：给定 δ 在第 r₁ 轮边界计数为 0——δ 可能来自其他切点（导入切点与当前 r₁ 不一致）'],
   elapsed_sec: 220.5,
 }
 
@@ -64,6 +66,29 @@ describe('DlResearchResult', () => {
     expect(rows[0]!.text()).toContain('80008000')
     expect(rows[0]!.text()).toContain('00020000')
     expect(rows[0]!.text()).toContain('-0.000211')
+  })
+
+  it('three-cut：配置回显（Δ_in/λ_out/切分）与失配警告渲染', () => {
+    const w = mountWith({ result: threeCut, kind: 'three-cut' })
+    expect(w.text()).toContain('0211/0a04')
+    expect(w.text()).toContain('7020/6020')
+    expect(w.text()).toContain('3+6+2')
+    expect(w.text()).toContain('所有 p(δ)=0')
+  })
+
+  it('three-cut：行按 |c| 降序排列（最优组合在前）', () => {
+    const mixed: ThreeCutResult = {
+      ...threeCut, warnings: undefined,
+      rows: [
+        { delta: '00000001', mu: '00000001', p: 0.5, b: 0.25, q: 0.5, c: 0.03125 },
+        { delta: '80008000', mu: '00020000', p: 0.015625, b: -0.000211, q: 0.5, c: -8.27e-7 },
+      ],
+    }
+    const w = mountWith({ result: mixed, kind: 'three-cut' })
+    const rows = w.findAll('.row-stub')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.text()).toContain('00000001')
+    expect(rows[1]!.text()).toContain('80008000')
   })
 
   it('mask-scan：两比特/单比特掩码行与 |C| 渲染', () => {

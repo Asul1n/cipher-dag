@@ -130,10 +130,16 @@ func runCorrelate(w *eventWriter, p correlateParams) {
 		p.Mode = "keyless"
 	}
 	t0 := time.Now()
+	corrParams := map[string]any{
+		"dx": fmt.Sprintf("%04x", dx), "dy": fmt.Sprintf("%04x", dy),
+		"mx": fmt.Sprintf("%04x", mx), "my": fmt.Sprintf("%04x", my),
+		"rounds": p.Rounds,
+	}
 	if p.Mode == "keyless" {
 		w.emit(map[string]any{"type": "stage", "name": "scan"})
 		c := speck.DlCorrelationKeylessChunked(dx, dy, mx, my, p.Rounds, w.progress())
 		w.emit(map[string]any{"type": "result", "mode": "keyless", "corr": c,
+			"params": corrParams,
 			"power2": power2(c), "elapsed_sec": time.Since(t0).Seconds()})
 		return
 	}
@@ -183,6 +189,7 @@ func runCorrelate(w *eventWriter, p correlateParams) {
 		keyRows[i] = map[string]any{"i": i, "corr": c}
 	}
 	w.emit(map[string]any{"type": "result", "mode": "keyed", "n": p.N, "seed": p.Seed,
+		"params": corrParams,
 		"keys": keyRows, "mean": mean, "power2": power2(mean), "std": std,
 		"se": std / math.Sqrt(float64(p.N)), "min": lo, "max": hi,
 		"elapsed_sec": time.Since(t0).Seconds()})
@@ -301,6 +308,10 @@ func runMaskScan(w *eventWriter, p maskScanParams) {
 		return out
 	}
 	w.emit(map[string]any{"type": "result",
+		"params": map[string]any{
+			"dx": fmt.Sprintf("%04x", dx), "dy": fmt.Sprintf("%04x", dy),
+			"rounds": p.Rounds, "extra_count": len(extras),
+		},
 		"singles": mk(singles), "pairs": mk(pairs), "extras": mk(extras),
 		"elapsed_sec": time.Since(t0).Seconds()})
 }
@@ -449,14 +460,41 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 		}
 	}
 
+	// 失配警告：p/q 全 0 几乎总是「δ/μ 的来源切点与当前切分不一致」，
+	// 在引擎侧点名，前端据此显式提示（而不是让用户对着全 0 的表猜）。
+	warnings := make([]string, 0, 2)
+	if len(rows) > 0 {
+		allPZero, allQZero := true, true
+		for _, r := range rows {
+			if r.P != 0 {
+				allPZero = false
+			}
+			if r.Q != 0 {
+				allQZero = false
+			}
+		}
+		if allPZero {
+			warnings = append(warnings, "所有 p(δ)=0：给定 δ 在第 r₁ 轮边界计数为 0——δ 可能来自其他切点（导入切点与当前 r₁ 不一致）")
+		}
+		if allQZero {
+			warnings = append(warnings, "所有 q(μ)=0：μ→λ 在 r₂ 轮上相关度为 0——λ_out 或 r₂ 可能与 μ 的来源不匹配")
+		}
+	}
+
 	// 阶段 c_total：整段 keyless 真值（分块并行，带进度）
 	w.emit(map[string]any{"type": "stage", "name": "c_total"})
 	lamX, lamY := dl.Unpack(lam)
 	cTotal := speck.DlCorrelationKeylessChunked(dx, dy, lamX, lamY, total, w.progress())
 
 	result := map[string]any{
+		"params": map[string]any{
+			"dx": fmt.Sprintf("%04x", dx), "dy": fmt.Sprintf("%04x", dy),
+			"lam": hex32(lam),
+			"r1": p.R1, "rm": p.Rm, "r2": p.R2, "mode": p.Mode,
+		},
 		"c_total_keyless": cTotal, "power2": power2(cTotal),
-		"rows": rows, "elapsed_sec": time.Since(t0).Seconds(),
+		"rows": rows, "warnings": warnings,
+		"elapsed_sec": time.Since(t0).Seconds(),
 	}
 
 	// 阶段 keyed：按 |c| 预选 topK 对，只对这些对跑 keyed b；再跑 keyed C_total。

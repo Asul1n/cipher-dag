@@ -201,17 +201,22 @@ export const useResultsStore = defineStore('results', () => {
   /** 记录一次 DL 区分器研究结果到历史（correlate/three-cut/mask-scan）。 */
   const addDlResearch = (payload: {
     kind: 'correlate' | 'three-cut' | 'mask-scan'
+    /** 提交时定格的轮数（correlate=总轮数，three-cut=r1+rm+r2）；缺省时从 result.params 推 */
+    rounds?: number
     result: CorrelateResult | ThreeCutResult | MaskScanResult
   }) => {
+    const p = payload.result as { params?: { rounds?: number; r1?: number; rm?: number; r2?: number } }
+    const rounds = payload.rounds
+      ?? (p.params ? (p.params.rounds ?? ((p.params.r1 ?? 0) + (p.params.rm ?? 0) + (p.params.r2 ?? 0) || 0)) : 0)
     const historyItem: ResultsHistory = {
       id: generateId(),
       timestamp: new Date(),
       algorithm: 'Speck-32',
-      rounds: 0,
+      rounds,
       status: 'sat',
       paths_count: 0,
       execution_time: (payload.result as { elapsed_sec?: number }).elapsed_sec ?? 0,
-      dlResearch: payload,
+      dlResearch: { kind: payload.kind, result: payload.result },
     }
     historyResults.value.unshift(historyItem)
     if (historyResults.value.length > MAX_HISTORY) {
