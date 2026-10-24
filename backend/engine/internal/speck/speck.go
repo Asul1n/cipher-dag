@@ -1,0 +1,81 @@
+// Package speck 实现 Speck32 原语与 DL 相关度内核。
+// 移植自实验库 00-前史/speck（轮函数、密钥调度、全枚举相关度逐字保留，
+// 官方测试向量护航），数值口径与 keycal/*.csv 及全部复现报告一致。
+package speck
+
+import (
+	"math"
+	"math/bits"
+)
+
+func rol(x uint16, t int) uint16 { return (x << t) | (x >> (16 - t)) }
+func ror(x uint16, t int) uint16 { return (x >> t) | (x << (16 - t)) }
+
+// Round 无密钥单轮：t = ROTR(a,7) ⊞ b ; a' = t ; b' = ROTL(b,2) ⊕ t。
+func Round(a, b uint16) (uint16, uint16) {
+	t := uint16((uint32(ror(a, 7)) + uint32(b)) & 0xffff)
+	return t, rol(b, 2) ^ t
+}
+
+// KeySchedule 从 4 字 master key 派生 nsub 个轮密钥：
+// mid = (ror(l[i],7) + kk[i]) ^ i ; kk[i+1] = mid ^ rol(kk[i],2) ; l[i+3] = mid。
+func KeySchedule(master [4]uint16, nsub int) []uint16 {
+	kk := make([]uint16, nsub)
+	l := make([]uint16, nsub+3)
+	kk[0] = master[0]
+	l[0], l[1], l[2] = master[1], master[2], master[3]
+	for i := 0; i+1 < nsub; i++ {
+		mid := uint16((uint32(ror(l[i], 7))+uint32(kk[i]))&0xffff) ^ uint16(i)
+		kk[i+1] = mid ^ rol(kk[i], 2)
+		l[i+3] = mid
+	}
+	return kk
+}
+
+// Encrypt 以 kk 为轮密钥跑 r 轮（keyless 传全零表）。
+func Encrypt(a, b uint16, kk []uint16, r int) (uint16, uint16) {
+	for i := 0; i < r; i++ {
+		a = ror(a, 7)
+		a = uint16((uint32(a)+uint32(b))&0xffff) ^ kk[i]
+		b = rol(b, 2) ^ a
+	}
+	return a, b
+}
+
+func maskParity(value, mask uint16) int { return bits.OnesCount16(value&mask) & 1 }
+
+// DlCorrelationFull 全 2^32 精确 DL 相关度：
+// C = E_x[(-1)^{λ·(E_r(x) ⊕ E_r(x⊕Δ))}]。单核 9 轮实测约 62 s。
+func DlCorrelationFull(kk []uint16, da, db, ma, mb uint16, r int) float64 {
+	var eq uint64
+	for xa := 0; xa < 0x10000; xa++ {
+		ua := uint16(xa)
+		for xb := 0; xb < 0x10000; xb++ {
+			ub := uint16(xb)
+			a1, b1 := Encrypt(ua, ub, kk, r)
+			a2, b2 := Encrypt(ua^da, ub^db, kk, r)
+			if maskParity(a1^a2, ma)^maskParity(b1^b2, mb) == 0 {
+				eq++
+			}
+		}
+	}
+	return 2*float64(eq)/4294967296.0 - 1
+}
+
+// DlCorrelationKeyless 无密钥（轮密钥全 0，非物理变体，仅参照与三切中段用）。
+func DlCorrelationKeyless(da, db, ma, mb uint16, r int) float64 {
+	return DlCorrelationFull(make([]uint16, 22), da, db, ma, mb, r)
+}
+
+// MeanStd 返回均值与（总体）标准差。
+func MeanStd(xs []float64) (mean, std float64) {
+	for _, x := range xs {
+		mean += x
+	}
+	mean /= float64(len(xs))
+	for _, x := range xs {
+		std += (x - mean) * (x - mean)
+	}
+	std /= float64(len(xs))
+	return mean, math.Sqrt(std)
+}
