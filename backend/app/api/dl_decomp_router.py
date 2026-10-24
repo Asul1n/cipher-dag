@@ -11,7 +11,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Body, HTTPException
 from loguru import logger
 
-from services.dl_decomposition import jobs
+from services import job_registry as jobs
 from services.dl_decomposition.sweep import sweep
 from services.dl_decomposition.theory import dl_correlation
 
