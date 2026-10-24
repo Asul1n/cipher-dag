@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import AnalysisLayout from '@/layout/AnalysisLayout.vue'
+import { ANALYSIS_MODES, LEGACY_ANALYSIS_REDIRECTS } from '@/config/analysisModes'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -22,40 +23,20 @@ const router = createRouter({
           path: 'analysis',
           component: AnalysisLayout,
           children: [
-            {
-              path: 'auto',
-              name: 'analysis-auto',
-              component: () => import('@/views/analysis-modes/AutoModePanel.vue'),
-              meta: { title: '自动搜索' }
-            },
-            {
-              path: 'fixed',
-              name: 'analysis-fixed',
-              component: () => import('@/views/analysis-modes/FixedModePanel.vue'),
-              meta: { title: '固定路径验证' }
-            },
-            {
-              path: 'constraint',
-              name: 'analysis-constraint',
-              component: () => import('@/views/analysis-modes/ConstraintModePanel.vue'),
-              meta: { title: '约束挖掘' }
-            },
-            {
-              path: 'dlct',
-              name: 'analysis-dlct',
-              component: () => import('@/views/analysis-modes/DLCTModePanel.vue'),
-              meta: { title: 'DLCT 分析' }
-            },
-            {
-              path: 'dl-decomposition',
-              name: 'analysis-dl-decomposition',
-              component: () => import('@/views/analysis-modes/DlDecompositionPanel.vue'),
-              meta: { title: '差分线性分解' }
-            },
+            ...ANALYSIS_MODES.map((mode) => ({
+              path: mode.key,
+              name: `analysis-${mode.key}`,
+              component: mode.component,
+              meta: { title: mode.title },
+            })),
+            ...Object.entries(LEGACY_ANALYSIS_REDIRECTS).map(([from, to]) => ({
+              path: from,
+              redirect: `/analysis/${to}`,
+            })),
             {
               path: '',
-              redirect: '/analysis/auto'
-            }
+              redirect: `/analysis/${ANALYSIS_MODES[0]!.key}`,
+            },
           ]
         },
         {
