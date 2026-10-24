@@ -2,6 +2,29 @@
 
 本仓库所有值得记录的变更。
 
+## 2026-10-24
+
+### 新增：DL 区分器研究引擎与 API（Phase 2）
+
+SPECK32 差分-线性研究计算整合进平台：Go 引擎（`backend/engine/`）+ `/analyze/dl-research/*` API。
+
+- **Go 引擎**（`./build.sh` 构建 `bin/engine`）：`correlate`（keyless/keyed 全枚举精确相关度）、
+  `delta-dist`（δ 分布精确计数，两阶段：2^20 抽样定候选 + 全量精确统计）、`lin-corr`（μ→λ 线性
+  相关，一趟 2^32 多 μ）、`mask-scan`（Gram 技巧一趟算全部 weight≤2 掩码）、`three-cut`
+  （p·b·q² 三切组装，keyed 按 keyless |c| 预选 top-K 对补 100-key）。stdin JSON / stdout NDJSON。
+- **口径**：keyed 默认 100 key、seed=20261008，与实验库 keycal 同批密钥可直接对拍；
+  打包约定 packed=(y<<16)|x；keyless=轮密钥全 0（非物理变体，仅参照）。
+- **后端**：`services/dl_engine/runner.py` 子进程封装（错误事件/非零退出/stderr 尾部/缺二进制引导）；
+  作业表泛化 `job_registry`（DL 分解走兼容 re-export，单槽约束不变）；
+  `/analyze/dl-research/{correlate,delta-dist,lin-corr,mask-scan,three-cut,jobs/{id},baselines}`，
+  含 409 忙拒、(δ×μ)≤500 组合上限、n≤1000、rounds 1..12 校验。
+- **验收**（`pytest -m slow`，9 项全过，与研究数据逐位一致）：keyless 8/9/10 轮
+  2^-4.8276 / 2^-6.8295 / 2^-10.7868；keyed 100-key 均值 2^-4.8916；keyindep C1 r=3
+  0.968994141（任一 key）；δ=8100/8102 精确计数 33552896（=branches_threshold.json；
+  论文 2^-7 为 trail 估计）；q(0000/0002→7020/6020, r=2)=0.5 精确（lin_fixout 的
+  0.503906 是 2^12 抽样值）；C11 keyless 2^-16.7948；8 轮最优掩码 (0008,0008) 2^-6.649。
+- **基线**：`app/api/dl_baselines.json` 内置文献（LJC/Bellini/Niu/Gong）与我方已发表配置。
+
 ## 2026-08-15
 
 ### 新增：固定路径差分验证（Fixed-Path Differential Validation）
