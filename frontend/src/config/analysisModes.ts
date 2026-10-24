@@ -1,6 +1,6 @@
 // frontend/src/config/analysisModes.ts
 import type { Component } from 'vue'
-import { GitCompare, Route } from 'lucide-vue-next'
+import { FlaskConical, GitCompare, Route } from 'lucide-vue-next'
 
 export interface AnalysisMode {
   /** 路由 key：/analysis/<key> */
@@ -22,6 +22,13 @@ export const ANALYSIS_MODES: AnalysisMode[] = [
     title: '路径搜索',
     icon: Route,
     component: () => import('@/views/analysis-modes/PathSearchPanel.vue'),
+  },
+  {
+    key: 'dl-research',
+    label: 'DL 区分器研究',
+    title: 'DL 区分器研究',
+    icon: FlaskConical,
+    component: () => import('@/views/analysis-modes/DlResearchPanel.vue'),
   },
   {
     key: 'dl-decomposition',

@@ -1,0 +1,478 @@
+<!-- frontend/src/views/analysis-modes/DlResearchPanel.vue -->
+<template>
+  <ConfigPageLayout
+    title="DL 区分器研究"
+    subtitle="差分候选 → 线性候选 → 组合计算 → 评测对比（引擎全枚举，keyed 与文献同口径）"
+  >
+    <template #content>
+      <nav class="step-nav">
+        <button
+          v-for="s in steps"
+          :key="s.n"
+          type="button"
+          class="step-btn"
+          :class="{ 'is-active': activeStep === s.n, 'is-done': activeStep > s.n }"
+          @click="activeStep = s.n"
+        >
+          {{ s.label }}
+        </button>
+      </nav>
+
+      <!-- ① 差分候选 -->
+      <ConfigCard v-show="activeStep === 1" title="① 差分候选 δ" card-id="dlr-delta" :index="1">
+        <ParamCard label="输入差分 Δ_in" hint="两个 16 位字（十六进制）">
+          <div class="xy-row">
+            <el-input v-model="form.dx" maxlength="4" placeholder="0211" />
+            <span class="xy-sep">/</span>
+            <el-input v-model="form.dy" maxlength="4" placeholder="0a04" />
+          </div>
+        </ParamCard>
+        <ParamCard label="切点轮数 r₁" hint="δ 在第 r₁ 轮边界取">
+          <el-input-number v-model="form.r1" :min="1" :max="8" />
+        </ParamCard>
+        <ParamCard label="概率阈值" hint="只列 Pr ≥ 2^-该值的 δ">
+          <el-input-number v-model="deltaThreshold" :min="4" :max="20" />
+        </ParamCard>
+        <el-button :loading="deltaRunning" @click="submitDeltaDist">枚举 δ 候选</el-button>
+        <el-alert v-if="deltaError" :title="deltaError" type="error" :closable="false" />
+        <el-table v-if="deltaRows.length" :data="deltaRows" size="small" max-height="300">
+          <el-table-column label="δ (x/y)">
+            <template #default="{ row }"><span class="mono">{{ pretty(row.delta) }}</span></template>
+          </el-table-column>
+          <el-table-column label="Pr[δ]" prop="prob" />
+        </el-table>
+        <div class="selected-note mono" v-if="selectedDeltas.length">
+          已选 δ：{{ selectedDeltas.join(' ') }}
+        </div>
+        <ParamCard label="或手填 δ 列表" hint="hex8 空格分隔（(y<<16)|x 打包），填了优先于勾选">
+          <el-input v-model="deltaManual" placeholder="81028100 80008000" />
+        </ParamCard>
+      </ConfigCard>
+
+      <!-- ② 线性候选 -->
+      <ConfigCard v-show="activeStep === 2" title="② 线性候选 μ" card-id="dlr-mu" :index="2">
+        <ParamCard label="输出掩码 λ_out" hint="两字十六进制；内部打包 (y<<16)|x">
+          <div class="xy-row">
+            <el-input v-model="form.lamX" maxlength="4" placeholder="7020" />
+            <span class="xy-sep">/</span>
+            <el-input v-model="form.lamY" maxlength="4" placeholder="6020" />
+          </div>
+        </ParamCard>
+        <ParamCard label="末段轮数 r₂" hint="q(μ) 在最后 r₂ 轮上取">
+          <el-input-number v-model="form.r2" :min="1" :max="6" />
+        </ParamCard>
+        <ParamCard label="μ 候选列表" hint="hex8 空格分隔；「精确补全 q」按当前 λ/r₂ 算精确相关度">
+          <el-input v-model="muManual" placeholder="00020000 60008000" />
+        </ParamCard>
+        <el-button :loading="linRunning" @click="submitLinCorr">精确补全 q</el-button>
+        <el-alert v-if="linError" :title="linError" type="error" :closable="false" />
+        <el-table v-if="linRows.length" :data="linRows" size="small" max-height="300">
+          <el-table-column label="μ (x/y)">
+            <template #default="{ row }"><span class="mono">{{ pretty(row.mu) }}</span></template>
+          </el-table-column>
+          <el-table-column label="q" prop="q" />
+        </el-table>
+      </ConfigCard>
+
+      <!-- ③ 组合计算 -->
+      <ConfigCard v-show="activeStep === 3" title="③ 组合计算" card-id="dlr-compute" :index="3">
+        <el-radio-group v-model="computeMode" class="mode-switch">
+          <el-radio-button value="correlate">直算相关度</el-radio-button>
+          <el-radio-button value="three-cut">三切拼接</el-radio-button>
+        </el-radio-group>
+
+        <template v-if="computeMode === 'correlate'">
+          <ParamCard label="Δ_in 与输出掩码 λ" hint="①② 的值带过来；也可直接改">
+            <div class="xy-row">
+              <el-input v-model="form.dx" maxlength="4" placeholder="0211" />
+              <span class="xy-sep">/</span>
+              <el-input v-model="form.dy" maxlength="4" placeholder="0a04" />
+              <span class="xy-gap">→</span>
+              <el-input v-model="form.mx" maxlength="4" placeholder="7020" />
+              <span class="xy-sep">/</span>
+              <el-input v-model="form.my" maxlength="4" placeholder="6020" />
+            </div>
+          </ParamCard>
+          <ParamCard label="总轮数">
+            <el-input-number v-model="form.rounds" :min="1" :max="12" />
+          </ParamCard>
+          <ParamCard label="口径" hint="keyed=N 个随机 master key 精确均值（与文献同口径）；keyless 仅参照">
+            <el-radio-group v-model="form.mode">
+              <el-radio value="keyless">keyless</el-radio>
+              <el-radio value="keyed">keyed</el-radio>
+            </el-radio-group>
+          </ParamCard>
+          <ParamCard v-if="form.mode === 'keyed'" label="key 数（默认 100，seed 固定可复现）">
+            <el-input-number v-model="form.n" :min="1" :max="1000" />
+          </ParamCard>
+          <el-button type="primary" :loading="running" data-testid="dlr-correlate" @click="submitCorrelate">
+            计算相关度（附理论值）
+          </el-button>
+        </template>
+
+        <template v-else>
+          <ParamCard label="切分 r₁+r_m+r₂" hint="总和 = 总轮数，≤12">
+            <div class="xy-row">
+              <el-input-number v-model="form.r1" :min="1" :max="8" />
+              <span class="xy-sep">+</span>
+              <el-input-number v-model="form.rm" :min="1" :max="8" />
+              <span class="xy-sep">+</span>
+              <el-input-number v-model="form.r2" :min="1" :max="6" />
+            </div>
+          </ParamCard>
+          <ParamCard label="口径">
+            <el-radio-group v-model="form.mode">
+              <el-radio value="keyless">keyless（快）</el-radio>
+              <el-radio value="keyed">keyed（top-K 对补 N-key）</el-radio>
+            </el-radio-group>
+          </ParamCard>
+          <div class="combo-note mono">
+            已选 δ {{ parsedDeltas.length }} 个 × μ {{ parsedMus.length }} 个 = {{ parsedDeltas.length * parsedMus.length }} 组合
+          </div>
+          <el-button type="primary" :loading="running" data-testid="dlr-threecut" @click="submitThreeCut">
+            三切计算 p·b·q²
+          </el-button>
+        </template>
+
+        <template v-if="running">
+          <el-progress :percentage="Math.round(progress * 100)" :stroke-width="14" class="prog" />
+          <div class="progress-note">已耗时 {{ elapsed.toFixed(0) }}s（全枚举作业，分钟级）</div>
+        </template>
+        <el-alert v-if="jobError" :title="jobError" type="error" :closable="false" />
+        <DlResearchResult v-if="result" :result="result" :kind="resultKind" />
+      </ConfigCard>
+
+      <!-- ④ 评测对比 -->
+      <ConfigCard v-show="activeStep === 4" title="④ 评测对比（文献基线）" card-id="dlr-baseline" :index="4">
+        <el-table :data="baselines" size="small">
+          <el-table-column prop="rounds" label="轮数" width="60" />
+          <el-table-column label="类别" width="90">
+            <template #default="{ row }">
+              <el-tag :type="(row.kind === 'ours' ? 'success' : row.kind === 'literature' ? 'info' : 'warning') as any" size="small">
+                {{ ({ ours: '我方', literature: '文献', calibration: '校准' } as Record<string, string>)[row.kind] }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="source" label="来源" min-width="160" />
+          <el-table-column label="配置 (Δ + λ)">
+            <template #default="{ row }">
+              <span class="mono">
+                {{ row.config.dx ? `${row.config.dx}/${row.config.dy} + ${row.config.mx}/${row.config.my}` : '—' }}
+              </span>
+            </template>
+          </el-table-column>
+          <el-table-column label="|C|" width="110">
+            <template #default="{ row }"><span class="mono">2^{{ row.value_power2 }}</span></template>
+          </el-table-column>
+          <el-table-column prop="note" label="备注" min-width="200" show-overflow-tooltip />
+        </el-table>
+      </ConfigCard>
+    </template>
+
+    <template #summary>
+      <SummaryPanel :items="summaryItems" />
+    </template>
+  </ConfigPageLayout>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import ConfigPageLayout from '@/components/analysis/ConfigPageLayout.vue'
+import ConfigCard from '@/components/analysis/ConfigCard.vue'
+import ParamCard from '@/components/analysis/ParamCard.vue'
+import SummaryPanel from '@/components/analysis/SummaryPanel.vue'
+import DlResearchResult from '@/components/results/DlResearchResult.vue'
+import {
+  getBaselines, getJob, packHex, unpackHex,
+  startCorrelate, startDeltaDist, startLinCorr, startThreeCut,
+  type BaselineEntry, type CorrelateResult, type DeltaRowFE,
+  type DlResearchJobStatus, type LinRowFE, type MaskScanResult, type ThreeCutResult,
+} from '@/api/analyze/dlResearch'
+import { useResultsStore } from '@/stores/useResultsStore'
+
+const POLL_MS = 2000
+const HEX4 = /^[0-9a-fA-F]{1,4}$/
+
+const steps = [
+  { n: 1, label: '① 差分候选' },
+  { n: 2, label: '② 线性候选' },
+  { n: 3, label: '③ 组合计算' },
+  { n: 4, label: '④ 评测对比' },
+] as const
+
+// 组合计算是主入口（直算=跳过①②）；①②为三切供料（规格 §3）
+const activeStep = ref(3)
+const computeMode = ref<'correlate' | 'three-cut'>('correlate')
+
+const form = reactive({
+  dx: '0211', dy: '0a04',
+  mx: '7020', my: '6020',
+  lamX: '7020', lamY: '6020',
+  r1: 3, rm: 6, r2: 2,
+  rounds: 8,
+  mode: 'keyless' as 'keyless' | 'keyed',
+  n: 100,
+})
+
+const deltaThreshold = ref(10)
+const deltaManual = ref('')
+const muManual = ref('')
+const deltaRows = ref<DeltaRowFE[]>([])
+const linRows = ref<LinRowFE[]>([])
+const selectedDeltas = ref<string[]>([])
+const selectedMus = ref<string[]>([])
+const baselines = ref<BaselineEntry[]>([])
+
+const deltaRunning = ref(false)
+const linRunning = ref(false)
+const running = ref(false)
+const progress = ref(0)
+const elapsed = ref(0)
+const deltaError = ref('')
+const linError = ref('')
+const jobError = ref('')
+const result = ref<CorrelateResult | ThreeCutResult | MaskScanResult | null>(null)
+const resultKind = ref<'correlate' | 'three-cut' | 'mask-scan'>('correlate')
+
+let timer: ReturnType<typeof setInterval> | null = null
+let startedAt = 0
+
+function stopPolling() {
+  if (timer !== null) { clearInterval(timer); timer = null }
+}
+onBeforeUnmount(stopPolling)
+
+onMounted(async () => {
+  try {
+    baselines.value = (await getBaselines()).entries
+  } catch { /* 基线加载失败不阻塞页面 */ }
+})
+
+function pretty(hex8: string): string {
+  const { x, y } = unpackHex(hex8)
+  return `${x}/${y}`
+}
+
+const parsedDeltas = computed(() =>
+  deltaManual.value.trim() ? deltaManual.value.trim().split(/\s+/) : selectedDeltas.value)
+const parsedMus = computed(() =>
+  muManual.value.trim() ? muManual.value.trim().split(/\s+/) : selectedMus.value)
+
+const summaryItems = computed(() => [
+  { label: '算法', value: 'Speck-32' },
+  { label: 'λ_out', value: `${form.lamX}/${form.lamY}` },
+  { label: '口径', value: form.mode },
+  { label: '已选 δ×μ', value: `${parsedDeltas.value.length}×${parsedMus.value.length}` },
+])
+
+async function poll(jobId: string, kind: 'correlate' | 'three-cut') {
+  const st: DlResearchJobStatus = await getJob(jobId)
+  progress.value = st.progress
+  elapsed.value = (Date.now() - startedAt) / 1000
+  if (st.status === 'done') {
+    stopPolling()
+    running.value = false
+    resultKind.value = kind
+    result.value = st.result as unknown as CorrelateResult
+    useResultsStore().addDlResearch({ kind, result: st.result as unknown as CorrelateResult })
+  } else if (st.status === 'error') {
+    stopPolling()
+    running.value = false
+    jobError.value = st.error || '作业失败'
+  }
+}
+
+function startPolling(jobId: string, kind: 'correlate' | 'three-cut') {
+  stopPolling()
+  startedAt = Date.now()
+  elapsed.value = 0
+  timer = setInterval(() => void poll(jobId, kind).catch((e) => {
+    stopPolling(); running.value = false
+    jobError.value = e instanceof Error ? e.message : '查询作业失败'
+  }), POLL_MS)
+  void poll(jobId, kind)
+}
+
+function apiError(e: unknown): string {
+  return (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail
+    || (e instanceof Error ? e.message : '启动作业失败')
+}
+
+async function submitCorrelate() {
+  jobError.value = ''
+  if (!HEX4.test(form.dx) || !HEX4.test(form.dy) || !HEX4.test(form.mx) || !HEX4.test(form.my)) {
+    jobError.value = '差分/掩码必须是 1-4 位十六进制'
+    return
+  }
+  running.value = true
+  progress.value = 0
+  result.value = null
+  try {
+    const jobId = await startCorrelate({
+      inputDiff: { x: form.dx, y: form.dy },
+      mask: { x: form.mx, y: form.my },
+      rounds: form.rounds, mode: form.mode,
+      n: form.mode === 'keyed' ? form.n : undefined,
+      includeTheory: true,
+    })
+    startPolling(jobId, 'correlate')
+  } catch (e) {
+    running.value = false
+    jobError.value = apiError(e)
+  }
+}
+
+async function submitThreeCut() {
+  jobError.value = ''
+  const mus = parsedMus.value
+  if (!mus.length) { jobError.value = 'μ 列表为空（先在②填或选）'; return }
+  if (!HEX4.test(form.dx) || !HEX4.test(form.dy)) { jobError.value = 'Δ_in 非法'; return }
+  if (!HEX4.test(form.lamX) || !HEX4.test(form.lamY)) { jobError.value = 'λ_out 非法'; return }
+  if (form.r1 + form.rm + form.r2 > 12) { jobError.value = 'r1+rm+r2 超过 12'; return }
+  running.value = true
+  progress.value = 0
+  result.value = null
+  try {
+    const jobId = await startThreeCut({
+      inputDiff: { x: form.dx, y: form.dy },
+      lam: packHex(form.lamX, form.lamY),
+      r1: form.r1, rm: form.rm, r2: form.r2,
+      deltas: parsedDeltas.value.length ? parsedDeltas.value : undefined,
+      mus,
+      mode: form.mode,
+      n: form.mode === 'keyed' ? form.n : undefined,
+    })
+    startPolling(jobId, 'three-cut')
+  } catch (e) {
+    running.value = false
+    jobError.value = apiError(e)
+  }
+}
+
+async function submitDeltaDist() {
+  deltaError.value = ''
+  if (!HEX4.test(form.dx) || !HEX4.test(form.dy)) { deltaError.value = 'Δ_in 非法'; return }
+  deltaRunning.value = true
+  deltaRows.value = []
+  try {
+    const jobId = await startDeltaDist({ x: form.dx, y: form.dy }, form.r1, 64, deltaThreshold.value)
+    const done = await waitFor(jobId)
+    deltaRows.value = (done.result as { rows?: DeltaRowFE[] })?.rows ?? []
+    selectedDeltas.value = deltaRows.value.slice(0, 8).map((r) => r.delta)
+  } catch (e) {
+    deltaError.value = e instanceof Error ? e.message : 'δ 枚举失败'
+  } finally {
+    deltaRunning.value = false
+  }
+}
+
+async function submitLinCorr() {
+  linError.value = ''
+  const mus = parsedMus.value
+  if (!mus.length) { linError.value = 'μ 列表为空（先在上面填写）'; return }
+  if (!HEX4.test(form.lamX) || !HEX4.test(form.lamY)) { linError.value = 'λ_out 非法'; return }
+  linRunning.value = true
+  linRows.value = []
+  try {
+    const jobId = await startLinCorr(mus, packHex(form.lamX, form.lamY), form.r2)
+    const done = await waitFor(jobId)
+    linRows.value = (done.result as { rows?: LinRowFE[] })?.rows ?? []
+    selectedMus.value = mus
+  } catch (e) {
+    linError.value = e instanceof Error ? e.message : 'q 补全失败'
+  } finally {
+    linRunning.value = false
+  }
+}
+
+/** ①②的小作业同步等待（分钟级，与③共用同一个作业槽）。 */
+function waitFor(jobId: string): Promise<DlResearchJobStatus> {
+  return new Promise((resolve, reject) => {
+    const t = setInterval(async () => {
+      try {
+        const st = await getJob(jobId)
+        if (st.status === 'done') { clearInterval(t); resolve(st) }
+        else if (st.status === 'error') { clearInterval(t); reject(new Error(st.error || '作业失败')) }
+      } catch (e) { clearInterval(t); reject(e as Error) }
+    }, POLL_MS)
+  })
+}
+
+defineExpose({
+  activeStep, form, selectedDeltas, selectedMus,
+  submitCorrelate, submitThreeCut,
+})
+</script>
+
+<style scoped lang="scss">
+.step-nav {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+
+  .step-btn {
+    padding: 8px 16px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-card);
+    color: var(--text-secondary);
+    cursor: pointer;
+
+    &.is-active {
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    &.is-done {
+      color: var(--text-primary);
+    }
+  }
+}
+
+.xy-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.xy-sep {
+  color: var(--text-secondary);
+}
+
+.xy-gap {
+  margin: 0 8px;
+  color: var(--text-secondary);
+}
+
+.mode-switch {
+  margin-bottom: 16px;
+}
+
+.mono {
+  font-family: var(--font-mono, monospace);
+}
+
+.combo-note {
+  margin: 8px 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.selected-note {
+  margin: 8px 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+  word-break: break-all;
+}
+
+.prog {
+  margin-top: 16px;
+}
+
+.progress-note {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+</style>

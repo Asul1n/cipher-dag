@@ -1,0 +1,131 @@
+// frontend/src/views/analysis-modes/DlResearchPanel.test.ts
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+
+// 清理面板内轮询定时器，避免测试结束后 poll 再触发（unhandled rejection）
+enableAutoUnmount(afterEach)
+
+vi.mock('@/components/analysis/ConfigPageLayout.vue', () => ({
+  default: { template: '<div><slot name="content" /><slot name="summary" /></div>' },
+}))
+vi.mock('@/components/analysis/ConfigCard.vue', () => ({
+  default: { props: ['title', 'cardId', 'index'], template: '<div><slot /></div>' },
+}))
+vi.mock('@/components/analysis/ParamCard.vue', () => ({
+  default: { props: ['label', 'hint'], template: '<div><span>{{ label }}</span><slot /></div>' },
+}))
+vi.mock('@/components/analysis/SummaryPanel.vue', () => ({
+  default: { template: '<div><slot name="actions" /></div>' },
+}))
+vi.mock('@/components/results/DlResearchResult.vue', () => ({
+  default: { template: '<div data-testid="dl-research-result" />' },
+}))
+
+const { startCorrelateSpy, startThreeCutSpy, getBaselinesSpy, getJobSpy } = vi.hoisted(() => ({
+  startCorrelateSpy: vi.fn(),
+  startThreeCutSpy: vi.fn(),
+  getBaselinesSpy: vi.fn(),
+  getJobSpy: vi.fn(),
+}))
+
+vi.mock('@/api/analyze/dlResearch', async (importOriginal) => {
+  const orig = await importOriginal<typeof import('@/api/analyze/dlResearch')>()
+  return {
+    ...orig,
+    startCorrelate: startCorrelateSpy,
+    startThreeCut: startThreeCutSpy,
+    getBaselines: getBaselinesSpy,
+    getJob: getJobSpy,
+  }
+})
+
+import DlResearchPanel from './DlResearchPanel.vue'
+
+/* happy-dom 下 el-table 主体不渲染（缺 ResizeObserver）——JSON 行 stub（组件测试先例）。 */
+const elTableStub = {
+  props: ['data'],
+  template: '<div class="tbl-stub"><div v-for="row in data" :key="JSON.stringify(row)" class="row-stub">{{ JSON.stringify(row) }}</div></div>',
+}
+
+function mountPanel() {
+  return mount(DlResearchPanel, {
+    global: { stubs: { 'el-table': elTableStub } },
+  })
+}
+
+describe('DlResearchPanel', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    startCorrelateSpy.mockReset().mockResolvedValue('job-1')
+    startThreeCutSpy.mockReset().mockResolvedValue('job-2')
+    getBaselinesSpy.mockReset().mockResolvedValue({
+      cipher: 'Speck-32', note: '', entries: [
+        { rounds: 8, kind: 'literature', source: 'LJC', config: { dx: '0040', dy: '0000', mx: '7020', my: '6020' }, value_power2: -5.4865, note: '文献最强 8 轮' },
+      ],
+    })
+    getJobSpy.mockReset().mockResolvedValue({
+      status: 'done', progress: 1,
+      result: { type: 'result', mode: 'keyless', corr: 0.25, elapsed_sec: 1.2 },
+      error: null,
+    })
+  })
+
+  it('四步步骤条渲染，默认第 3 步（组合计算）', async () => {
+    const w = mountPanel()
+    await flushPromises()
+    const steps = w.findAll('.step-btn')
+    expect(steps.map((s) => s.text())).toEqual(['① 差分候选', '② 线性候选', '③ 组合计算', '④ 评测对比'])
+    expect((w.vm as any).activeStep).toBe(3)
+  })
+
+  it('直算模式：POST correlate，参数含 includeTheory 与 mode', async () => {
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    vm.form.dx = '2800'
+    vm.form.dy = '0010'
+    vm.form.mx = '5820'
+    vm.form.my = '4020'
+    vm.form.rounds = 8
+    vm.form.mode = 'keyed'
+    await vm.submitCorrelate()
+    await flushPromises()
+    expect(startCorrelateSpy).toHaveBeenCalledWith(expect.objectContaining({
+      inputDiff: { x: '2800', y: '0010' },
+      mask: { x: '5820', y: '4020' },
+      rounds: 8, mode: 'keyed', includeTheory: true,
+    }))
+  })
+
+  it('三切模式：勾选的 δ×μ 与切分传给 three-cut，λ 打包为 hex8', async () => {
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    vm.selectedDeltas = ['81028100']
+    vm.selectedMus = ['00020000']
+    vm.form.lamX = '7020'
+    vm.form.lamY = '6020'
+    vm.form.r1 = 4; vm.form.rm = 5; vm.form.r2 = 2
+    await vm.submitThreeCut()
+    await flushPromises()
+    expect(startThreeCutSpy).toHaveBeenCalledWith(expect.objectContaining({
+      lam: '60207020',
+      deltas: ['81028100'],
+      mus: ['00020000'],
+      r1: 4, rm: 5, r2: 2,
+      mode: 'keyless',
+    }))
+  })
+
+  it('评测对比步骤展示文献基线表', async () => {
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    vm.activeStep = 4
+    await vm.$nextTick()
+    await flushPromises()
+    expect(w.text()).toContain('LJC')
+    expect(w.text()).toContain('-5.4865')
+  })
+})
