@@ -100,30 +100,6 @@ frontend/src/views/analysis-modes/AutoModePanel.vue
             </div>
           </transition>
         </ConfigCard>
-
-        <ConfigCard title="方法论说明" cardId="auto-methodology" :index="4" :defaultCollapsed="true">
-          <div class="methodology-content">
-            <p v-if="store.autoParams.analysisType === 'diff'">
-              自动差分分析通过搜索所有可能的输入差分，找到概率最高的差分路径。
-            </p>
-            <p v-else>
-              自动线性分析通过搜索所有可能的线性掩码，找到偏差最显著的线性特征。
-            </p>
-            <div class="formula-box">
-              <span v-if="store.autoParams.analysisType === 'diff'">
-                $$ \max_{\Delta X, \Delta Y} Pr[\Delta X \to \Delta Y] $$
-              </span>
-              <span v-else>
-                $$ \max_{\Gamma X, \Gamma Y} |Bias(\Gamma X \cdot X \oplus \Gamma Y \cdot Y)| $$
-              </span>
-            </div>
-            <ul class="doc-notes">
-              <li>自动探索最佳传播路径</li>
-              <li>支持 ARX 和 SPN 类算法</li>
-              <li>可结合用户约束进行定向搜索</li>
-            </ul>
-          </div>
-        </ConfigCard>
       </template>
 
       <template #summary>
@@ -280,35 +256,6 @@ async function submitAnalysis() {
 
 .param-row {
   margin-bottom: $spacing-lg;
-}
-
-.methodology-content {
-  font-size: $font-size-base;
-  color: $color-text-secondary-dark;
-  line-height: $line-height-base;
-
-  p {
-    margin-bottom: $spacing-md;
-  }
-}
-
-.formula-box {
-  background: var(--bg-subtle);
-  padding: $spacing-lg;
-  margin: $spacing-md 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  text-align: center;
-  font-family: $font-family-mono;
-}
-
-.doc-notes {
-  padding-left: $spacing-lg;
-  margin: $spacing-md 0 0;
-
-  li {
-    margin-bottom: $spacing-sm;
-  }
 }
 
 .primary-action,

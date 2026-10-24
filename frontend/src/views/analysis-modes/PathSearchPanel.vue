@@ -49,24 +49,24 @@ const active = ref<ScenarioKey>('auto')
 .scenario-nav {
   display: inline-flex;
   gap: 2px;
-  padding: 3px;
-  margin: $spacing-sm var(--page-padding, 32px) $spacing-md;
+  padding: 2px;
+  margin: 8px var(--page-padding, 26px) 10px;
   background: #edece7;
   border: 1px solid rgba(20, 31, 29, 0.1);
-  border-radius: 10px;
+  border-radius: 8px;
   box-shadow: inset 0 1px 2px rgba(20, 31, 29, 0.05);
 
   .scenario-tab {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    padding: 7px 16px;
+    gap: 6px;
+    padding: 5px 13px;
     border: none;
     background: transparent;
     color: $color-text-secondary-dark;
-    font-size: $font-size-base;
+    font-size: 12.5px;
     cursor: pointer;
-    border-radius: 8px;
+    border-radius: 6px;
     transition:
       color $transition-fast,
       background-color $transition-fast,

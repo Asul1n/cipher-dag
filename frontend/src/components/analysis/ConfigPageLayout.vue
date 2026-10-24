@@ -39,30 +39,29 @@ defineProps<Props>()
 
 .config-page-layout {
   min-height: 100%;
-  padding: var(--page-padding, 32px);
+  padding: 18px 26px 26px;
   overflow-y: auto;
   background: var(--bg-page);
 }
 
-/* ========== 标题区域 ========== */
+/* ========== 标题区域（工业式：小型标题行 + 细线） ========== */
 .page-header {
   max-width: 1300px;
-  margin: 0 auto 30px;
+  margin: 0 auto 14px;
   position: relative;
 
-  // 期刊式渐隐分隔线：左实右散
   &::after {
     content: '';
     position: absolute;
-    bottom: -14px;
+    bottom: -8px;
     left: 0;
     width: 100%;
     height: 1px;
     background: linear-gradient(
       90deg,
-      rgba(13, 148, 136, 0.45) 0%,
-      rgba(13, 148, 136, 0.12) 34%,
-      var(--border) 68%,
+      rgba(13, 148, 136, 0.5) 0%,
+      rgba(13, 148, 136, 0.12) 30%,
+      var(--border) 62%,
       transparent 100%
     );
   }
@@ -71,111 +70,111 @@ defineProps<Props>()
 .header-inner {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 2px;
 }
 
 .title-block {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
 }
 
 .page-title {
-  font-family: $font-family-display;
-  font-size: 27px;
+  font-family: $font-family-base;
+  font-size: 17px;
   font-weight: $font-weight-bold;
   color: $color-text-primary-dark;
   margin: 0;
-  letter-spacing: -0.4px;
-  line-height: 1.2;
+  letter-spacing: -0.2px;
+  line-height: 1.25;
 }
 
 .title-accent {
-  width: 4px;
-  height: 26px;
+  width: 3px;
+  height: 16px;
   border-radius: 2px;
-  background: linear-gradient(180deg, #0d9488, #5eead4 88%);
+  background: linear-gradient(180deg, #0d9488, #5eead4 90%);
   flex-shrink: 0;
 }
 
 .page-subtitle {
-  font-size: $font-size-base;
+  font-size: $font-size-sm;
   color: $color-text-secondary-dark;
-  margin: 0 0 0 18px;
-  line-height: 1.55;
-  max-width: 660px;
+  margin: 0 0 0 13px;
+  line-height: 1.5;
+  max-width: 720px;
 }
 
 /* ========== 主体内容 ========== */
 .page-body {
   max-width: 1300px;
-  margin: 0 auto;
+  margin: 16px auto 0;
   display: grid;
-  grid-template-columns: 1fr 340px;
-  gap: 28px;
+  grid-template-columns: 1fr 264px;
+  gap: 22px;
   align-items: start;
 }
 
 .content-col {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 10px;
   min-width: 0; // 防止 flex item 溢出
 }
 
-/* ========== 侧边栏 ========== */
+/* ========== 侧边栏（工业式右侧动作栏：唯一的箱体） ========== */
 .summary-col {
   min-width: 0;
 }
 
 .summary-sticky {
   position: sticky;
-  top: calc(var(--page-padding, 32px) + 8px);
+  top: 12px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 10px;
 
-  // 侧边栏内容通常由 SummaryPanel 提供，这里增加容器级样式
+  // 右侧动作栏是页面里唯一的箱体——工业面板惯例
   :deep(> *) {
-    background: var(--bg-card, var(--bg-subtle));
+    background: var(--bg-card, #fff);
     border: 1px solid var(--border);
-    border-radius: var(--radius-lg, 12px);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    border-radius: 8px;
+    box-shadow: 0 1px 2px rgba(20, 31, 29, 0.05);
   }
 }
 
 /* ========== 响应式 ========== */
 @media (max-width: 1100px) {
   .page-body {
-    grid-template-columns: 1fr 300px;
-    gap: 24px;
+    grid-template-columns: 1fr 240px;
+    gap: 18px;
   }
 }
 
 @media (max-width: 900px) {
   .config-page-layout {
-    padding: 24px 20px;
+    padding: 14px 16px 20px;
   }
 
   .page-header {
-    margin-bottom: 24px;
+    margin-bottom: 10px;
 
     &::after {
-      bottom: -12px;
+      bottom: -6px;
     }
   }
 
   .page-title {
-    font-size: 24px;
+    font-size: 16px;
   }
 
   .title-accent {
-    height: 24px;
+    height: 14px;
   }
 
   .page-body {
     grid-template-columns: 1fr;
-    gap: 20px;
+    gap: 14px;
   }
 
   .summary-col {
@@ -186,44 +185,30 @@ defineProps<Props>()
     position: static;
     display: grid;
     grid-template-columns: 1fr;
-    gap: 12px;
+    gap: 10px;
 
     :deep(> *) {
-      border-radius: var(--radius-md, 8px);
+      border-radius: 8px;
     }
   }
 }
 
 @media (max-width: 480px) {
   .config-page-layout {
-    padding: 16px;
-  }
-
-  .page-header {
-    margin-bottom: 20px;
+    padding: 12px;
   }
 
   .title-block {
-    gap: 12px;
-  }
-
-  .page-title {
-    font-size: 22px;
-    letter-spacing: -0.3px;
-  }
-
-  .title-accent {
-    width: 3px;
-    height: 22px;
+    gap: 8px;
   }
 
   .page-subtitle {
-    margin-left: 15px;
-    font-size: $font-size-sm;
+    margin-left: 11px;
+    font-size: $font-size-xs;
   }
 
   .content-col {
-    gap: 16px;
+    gap: 8px;
   }
 }
 </style>

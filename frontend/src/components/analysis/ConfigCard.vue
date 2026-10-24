@@ -87,46 +87,35 @@ onMounted(() => {
 <style scoped lang="scss">
 @use '@/styles/analysis' as *;
 
+// 工业式扁平段落：无外框，段落头 = 索引 + 标题 + 右延细线；内容紧贴其下。
 .config-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  overflow: hidden;
-  transition:
-    border-color $transition-fast,
-    box-shadow $transition-base;
-
-  &:hover {
-    border-color: rgba(13, 148, 136, 0.35);
-    box-shadow: 0 6px 20px -10px rgba(17, 60, 54, 0.18);
-  }
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  overflow: visible;
 }
 
 .card-header {
-  padding: $spacing-lg $spacing-xl;
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  gap: $spacing-md;
+  padding: 10px 0 7px;
   cursor: default;
   user-select: none;
-  background: linear-gradient(180deg, rgba(245, 245, 244, 0.6), transparent 80%);
 
   &.collapsible {
     cursor: pointer;
 
-    &:hover {
-      background: rgba(13, 148, 136, 0.05);
-
-      .card-title {
-        color: #0f3d37;
-      }
+    &:hover .card-title {
+      color: #0f3d37;
     }
   }
 
   .header-title {
     display: flex;
     align-items: baseline;
-    gap: $spacing-md;
+    gap: $spacing-sm;
+    white-space: nowrap;
   }
 
   .section-index {
@@ -134,7 +123,7 @@ onMounted(() => {
     font-size: $font-size-xs;
     font-weight: $font-weight-bold;
     color: $color-primary;
-    letter-spacing: 1.5px;
+    letter-spacing: 1px;
   }
 
   .card-title {
@@ -143,6 +132,14 @@ onMounted(() => {
     font-weight: $font-weight-semibold;
     color: $color-text-primary-dark;
     transition: color $transition-fast;
+  }
+
+  // 标题右侧的延展细线（工业面板的段落分隔）
+  &::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, var(--border-strong), transparent 82%);
   }
 
   .collapse-icon {
@@ -160,7 +157,7 @@ onMounted(() => {
 .card-content {
   display: grid;
   grid-template-rows: 1fr;
-  padding: 0 $spacing-xl $spacing-xl;
+  padding: 0 0 6px 2px;
   opacity: 1;
   transition:
     grid-template-rows $transition-base ease-out,

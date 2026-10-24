@@ -58,41 +58,39 @@ function select(value: string) {
 <style scoped lang="scss">
 @use '@/styles/analysis' as *;
 
+// 工业式紧凑分段选项：内联胶囊，指示点与标题同行，描述为小字注脚
 .option-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: $spacing-md;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 
   &.vertical {
-    grid-template-columns: 1fr;
+    flex-direction: column;
   }
 }
 
 .option-card {
-  position: relative;
-  padding: $spacing-lg;
-  background: var(--bg-card);
-  border: 2px solid var(--border);
-  border-radius: var(--radius-lg);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px 5px 9px;
+  background: #fff;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
   cursor: pointer;
-  transition: all $transition-base;
-  box-shadow: $shadow-sm;
+  transition:
+    border-color $transition-fast,
+    background-color $transition-fast,
+    box-shadow $transition-fast;
 
   &:hover {
-    border-color: var(--border-strong);
-    transform: translateY(-2px);
-    box-shadow: $shadow-md;
+    border-color: rgba(13, 148, 136, 0.45);
   }
 
   &.active {
     border-color: $color-primary;
-    border-width: 2px;
-    background: linear-gradient(135deg, rgba(16, 185, 129, 0.08), rgba(16, 185, 129, 0.03));
-    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.15), $shadow-md;
-
-    .option-header {
-      opacity: 1;
-    }
+    background: rgba(13, 148, 136, 0.06);
+    box-shadow: 0 0 0 1px rgba(13, 148, 136, 0.35) inset;
 
     .option-indicator {
       background: $color-primary;
@@ -100,69 +98,66 @@ function select(value: string) {
     }
 
     .option-title {
-      color: $color-primary;
+      color: #0f3d37;
       font-weight: $font-weight-bold;
-    }
-
-    .option-desc {
-      color: #059669; // darker shade of primary color
     }
   }
 
   &.disabled {
     cursor: not-allowed;
     opacity: 0.45;
+    background: var(--bg-subtle);
 
     &:hover {
-      border-color: var(--border);
-      transform: none;
-      box-shadow: $shadow-sm;
+      border-color: var(--border-strong);
     }
   }
 }
 
 .option-header {
   display: flex;
-  justify-content: flex-end;
-  margin-bottom: $spacing-sm;
-  opacity: 0;
-  transition: opacity $transition-base;
+  align-items: center;
+  margin: 0;
 }
 
 .option-indicator {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: transparent;
-  border: 2px solid var(--border);
-  transition: all $transition-base;
+  border: 1.5px solid var(--border-strong);
+  transition: all $transition-fast;
 
   .check-icon {
-    color: white;
-    font-size: 14px;
+    color: #fff;
+    font-size: 10px;
     font-weight: bold;
   }
 }
 
 .option-body {
-  min-height: 40px;
+  min-height: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
 }
 
 .option-title {
-  font-size: $font-size-md;
-  font-weight: $font-weight-semibold;
+  font-size: $font-size-base;
+  font-weight: $font-weight-medium;
   color: $color-text-primary-dark;
-  margin-bottom: $spacing-xs;
   transition: color $transition-fast;
+  white-space: nowrap;
 }
 
 .option-desc {
-  font-size: $font-size-sm;
-  color: $color-text-secondary-dark;
-  line-height: $line-height-base;
+  font-size: $font-size-xs;
+  color: $color-text-muted;
+  line-height: 1.4;
   transition: color $transition-fast;
+  white-space: nowrap;
 }
 </style>

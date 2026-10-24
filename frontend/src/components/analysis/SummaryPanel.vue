@@ -41,12 +41,12 @@ defineProps<Props>()
 .summary-panel {
   background: var(--bg-card);
   border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
+  border-radius: 8px;
   overflow: hidden;
 }
 
 .panel-section {
-  padding: $spacing-lg $spacing-xl;
+  padding: 10px 14px;
 
   & + .panel-section {
     border-top: 1px solid var(--border);
@@ -56,9 +56,8 @@ defineProps<Props>()
 .actions-section {
   display: flex;
   flex-direction: column;
-  gap: $spacing-md;
-  background: linear-gradient(180deg, #f0efea 0%, var(--bg-subtle) 100%);
-  border-bottom: 1px solid var(--border);
+  gap: 8px;
+  background: var(--bg-subtle);
 }
 
 .panel-title {
@@ -67,7 +66,7 @@ defineProps<Props>()
   color: $color-text-muted;
   text-transform: uppercase;
   letter-spacing: 1.2px;
-  margin: 0 0 $spacing-md;
+  margin: 0 0 6px;
 }
 
 .summary-list {
@@ -78,15 +77,17 @@ defineProps<Props>()
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  padding: $spacing-sm 0;
-  font-size: $font-size-base;
+  gap: 10px;
+  padding: 4px 0;
+  font-size: $font-size-sm;
 
   & + .summary-item {
-    border-top: 1px solid var(--border);
+    border-top: 1px dashed var(--border);
   }
 
   dt {
     color: $color-text-secondary-dark;
+    white-space: nowrap;
   }
 
   dd {
@@ -94,6 +95,8 @@ defineProps<Props>()
     color: $color-text-primary-dark;
     font-weight: $font-weight-medium;
     font-family: $font-family-mono;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
   }
 }
 

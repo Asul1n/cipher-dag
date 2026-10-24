@@ -412,22 +412,22 @@ defineExpose({
 .step-nav {
   display: inline-flex;
   gap: 2px;
-  padding: 3px;
-  margin-bottom: 16px;
+  padding: 2px;
+  margin-bottom: 10px;
   background: #edece7;
   border: 1px solid rgba(20, 31, 29, 0.1);
-  border-radius: 10px;
+  border-radius: 8px;
   box-shadow: inset 0 1px 2px rgba(20, 31, 29, 0.05);
 
   .step-btn {
     display: inline-flex;
     align-items: center;
-    padding: 7px 15px;
+    padding: 5px 12px;
     border: none;
-    border-radius: 8px;
+    border-radius: 6px;
     background: transparent;
     color: var(--text-secondary);
-    font-size: var(--font-size, 13px);
+    font-size: 12.5px;
     cursor: pointer;
     transition:
       color 150ms ease,
@@ -477,14 +477,24 @@ defineExpose({
   font-variant-numeric: tabular-nums;
 }
 
-// 数字输入与 hex 输入定宽：避免 stepper 拉伸整行、hex 框宽窄不一
+// 数字输入与 hex 输入定宽：紧凑工业式；步进按钮隐藏（直接键入）
 :deep(.el-input-number) {
-  width: 150px;
+  width: 120px;
   flex: none;
+
+  .el-input-number__decrease,
+  .el-input-number__increase {
+    display: none;
+  }
+
+  .el-input__inner {
+    text-align: left;
+    font-variant-numeric: tabular-nums;
+  }
 }
 
 .xy-row :deep(.el-input) {
-  width: 92px;
+  width: 86px;
   flex: none;
 }
 
