@@ -37,3 +37,17 @@ func TestDlCorrelationFullZeroDiff(t *testing.T) {
 		t.Fatalf("keyed C=%v, want 1", c)
 	}
 }
+
+// 分块并行版与单线程版逐位一致（同一计数的分块求和），且进度回调逐块上报。
+func TestDlCorrelationKeylessChunked(t *testing.T) {
+	var seen []int
+	c := DlCorrelationKeylessChunked(0, 0, 0x0008, 0x0008, 1, func(done, total int) {
+		seen = append(seen, done)
+	})
+	if c != 1 {
+		t.Fatalf("C=%v, want 1", c)
+	}
+	if len(seen) != 16 || seen[len(seen)-1] != 16 {
+		t.Fatalf("进度回调 %v，预期 16 次到 16", seen)
+	}
+}

@@ -75,6 +75,12 @@ export interface LinRowFE { mu: string; q: number }
 export interface DlResearchJobStatus {
   status: 'running' | 'done' | 'error'
   progress: number
+  /** 引擎阶段：sample|count|scan|p|q|b|c_total|keyed */
+  stage?: string | null
+  /** 阶段明细（如「密钥 12」） */
+  note?: string | null
+  /** 作业事件日志文件（NDJSON，服务端路径） */
+  log_file?: string | null
   result: Record<string, unknown> | null
   error: string | null
 }

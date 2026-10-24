@@ -1,5 +1,6 @@
 # backend/tests/test_dl_engine_runner.py
-"""runner：子进程封装的 NDJSON 协议解析 / 错误传播 / 缺二进制引导。"""
+"""runner：子进程封装的 NDJSON 协议解析 / 错误传播 / 缺二进制引导 / 事件落盘。"""
+import json
 import stat
 import textwrap
 
@@ -56,3 +57,15 @@ def test_missing_binary_raises_not_built(tmp_path, monkeypatch):
     monkeypatch.setenv("CRYPT_ENGINE_BIN", str(tmp_path / "nope"))
     with pytest.raises(runner.EngineNotBuiltError, match="build.sh"):
         runner.run_engine("correlate", {})
+
+
+def test_log_path_tees_events_to_ndjson(stub_engine, tmp_path):
+    log = tmp_path / "jobs" / "j1.ndjson"
+    events = []
+    res = runner.run_engine("correlate", {}, on_event=events.append, log_path=log)
+    assert res["corr"] == 0.5
+    lines = [json.loads(line) for line in log.read_text().splitlines()]
+    types = [e["type"] for e in lines]
+    assert "progress" in types
+    assert "result" in types
+    assert len(lines) == len(events)

@@ -131,7 +131,8 @@ func runCorrelate(w *eventWriter, p correlateParams) {
 	}
 	t0 := time.Now()
 	if p.Mode == "keyless" {
-		c := speck.DlCorrelationKeyless(dx, dy, mx, my, p.Rounds)
+		w.emit(map[string]any{"type": "stage", "name": "scan"})
+		c := speck.DlCorrelationKeylessChunked(dx, dy, mx, my, p.Rounds, w.progress())
 		w.emit(map[string]any{"type": "result", "mode": "keyless", "corr": c,
 			"power2": power2(c), "elapsed_sec": time.Since(t0).Seconds()})
 		return
@@ -448,10 +449,10 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 		}
 	}
 
-	// 阶段 c_total：整段 keyless 真值
+	// 阶段 c_total：整段 keyless 真值（分块并行，带进度）
 	w.emit(map[string]any{"type": "stage", "name": "c_total"})
 	lamX, lamY := dl.Unpack(lam)
-	cTotal := speck.DlCorrelationKeyless(dx, dy, lamX, lamY, total)
+	cTotal := speck.DlCorrelationKeylessChunked(dx, dy, lamX, lamY, total, w.progress())
 
 	result := map[string]any{
 		"c_total_keyless": cTotal, "power2": power2(cTotal),

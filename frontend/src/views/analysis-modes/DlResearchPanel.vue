@@ -136,7 +136,12 @@
 
         <template v-if="running">
           <el-progress :percentage="Math.round(progress * 100)" :stroke-width="14" class="prog" />
-          <div class="progress-note">已耗时 {{ elapsed.toFixed(0) }}s（全枚举作业，分钟级）</div>
+          <div class="progress-note">
+            <template v-if="stageLabel">「{{ stageLabel }}」<template v-if="currentNote"> · {{ currentNote }}</template> · </template>
+            已耗时 {{ elapsed.toFixed(0) }}s
+            <template v-if="etaSec !== null">，预计还需 ~{{ etaSec }}s</template>
+            <template v-else-if="elapsed > 8">，估算中…</template>
+          </div>
         </template>
         <el-alert v-if="jobError" :title="jobError" type="error" :closable="false" />
         <DlResearchResult v-if="result" :result="result" :kind="resultKind" />
@@ -232,11 +237,36 @@ const linRunning = ref(false)
 const running = ref(false)
 const progress = ref(0)
 const elapsed = ref(0)
+const currentStage = ref<string | null>(null)
+const currentNote = ref<string | null>(null)
 const deltaError = ref('')
 const linError = ref('')
 const jobError = ref('')
 const result = ref<CorrelateResult | ThreeCutResult | MaskScanResult | null>(null)
 const resultKind = ref<'correlate' | 'three-cut' | 'mask-scan'>('correlate')
+
+/** 引擎 stage 事件 → 中文阶段名（与 backend/engine cmd 注释一致）。 */
+const STAGE_LABELS: Record<string, string> = {
+  sample: '抽样定候选',
+  count: '全量精确计数',
+  scan: '全枚举扫描',
+  p: '差分层计数',
+  q: '线性层相关',
+  b: '中段相关度',
+  c_total: '整段真值',
+  keyed: '密钥批次',
+}
+
+const stageLabel = computed(() =>
+  currentStage.value ? (STAGE_LABELS[currentStage.value] ?? currentStage.value) : null)
+
+/** 进度 >0 后按当前速率外推；尚未有进度事件时返回 null（显示「估算中…」）。 */
+const etaSec = computed(() => {
+  if (progress.value > 0.02) {
+    return Math.max(1, Math.round((elapsed.value * (1 - progress.value)) / progress.value))
+  }
+  return null
+})
 
 let timer: ReturnType<typeof setInterval> | null = null
 let startedAt = 0
@@ -273,6 +303,8 @@ async function poll(jobId: string, kind: 'correlate' | 'three-cut') {
   const st: DlResearchJobStatus = await getJob(jobId)
   progress.value = st.progress
   elapsed.value = (Date.now() - startedAt) / 1000
+  currentStage.value = st.stage ?? null
+  currentNote.value = st.note ?? null
   if (st.status === 'done') {
     stopPolling()
     running.value = false
@@ -290,6 +322,9 @@ function startPolling(jobId: string, kind: 'correlate' | 'three-cut') {
   stopPolling()
   startedAt = Date.now()
   elapsed.value = 0
+  progress.value = 0
+  currentStage.value = null
+  currentNote.value = null
   timer = setInterval(() => void poll(jobId, kind).catch((e) => {
     stopPolling(); running.value = false
     jobError.value = e instanceof Error ? e.message : '查询作业失败'

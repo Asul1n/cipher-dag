@@ -118,6 +118,21 @@ describe('DlResearchPanel', () => {
     }))
   })
 
+  it('作业进行中显示阶段标签 / 明细 / ETA', async () => {
+    getJobSpy.mockResolvedValue({
+      status: 'running', progress: 0.5, stage: 'b', note: '密钥 12',
+      result: null, error: null,
+    })
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    await vm.submitCorrelate()
+    await flushPromises()
+    expect(w.text()).toContain('中段相关度')
+    expect(w.text()).toContain('密钥 12')
+    expect(w.text()).toContain('预计还需')
+  })
+
   it('评测对比步骤展示文献基线表', async () => {
     const w = mountPanel()
     await flushPromises()

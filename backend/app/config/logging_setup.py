@@ -1,6 +1,6 @@
 import sys
 from loguru import logger
-from config import settings # 导入你的配置对象
+from config.config import settings  # 实例在 config.config（config 包 __init__ 不导出）
 
 def configure_logging():
     logger.remove()     # 移除默认配置

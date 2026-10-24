@@ -1,5 +1,6 @@
 # backend/tests/test_dl_research_api.py
 """/analyze/dl-research/*：参数校验、作业启动/查询、基线端点。引擎被 stub 掉（不依赖 Go）。"""
+import json
 import time
 
 import pytest
@@ -75,7 +76,7 @@ def test_three_cut_rejects_combo_over_500(monkeypatch):
 def test_correlate_job_roundtrip(monkeypatch):
     from app.api import dl_research_router as router
 
-    def fake_run(subcommand, params, on_event=None, timeout_s=None):
+    def fake_run(subcommand, params, on_event=None, timeout_s=None, log_path=None):
         if on_event:
             on_event({"type": "progress", "done": 1, "total": 2})
         return {"type": "result", "corr": 0.25, "power2": "2^-2.0"}
@@ -100,7 +101,7 @@ def test_correlate_theory_attached(monkeypatch):
 
     captured = {}
 
-    def fake_run(subcommand, params, on_event=None, timeout_s=None):
+    def fake_run(subcommand, params, on_event=None, timeout_s=None, log_path=None):
         captured.update(params)
         return {"type": "result", "corr": 0.25}
 
@@ -117,3 +118,36 @@ def test_correlate_theory_attached(monkeypatch):
     assert st["result"]["theory"]["correlation"] == pytest.approx(
         0.4250835451, abs=1e-6)  # Niu 4 轮 DL 中间层复现基准（Δ=8100/8102, λ=0008/0008）
     assert captured["dx"] == "8100"
+
+
+def test_job_exposes_stage_note_and_log_file(monkeypatch, tmp_path):
+    from app.api import dl_research_router as router
+
+    monkeypatch.setattr(router, "_JOBS_LOG_DIR", tmp_path)
+    events = [
+        {"type": "stage", "name": "b"},
+        {"type": "progress", "done": 3, "total": 24},
+        {"type": "key_done", "i": 11, "corr": 0.1},
+        {"type": "result", "corr": 0.5},
+    ]
+
+    def fake_run(subcommand, params, on_event=None, timeout_s=None, log_path=None):
+        # 日志文件必须被创建并逐事件落盘（router 负责传 log_path）
+        assert log_path is not None and str(log_path).startswith(str(tmp_path))
+        with open(log_path, "w", encoding="utf-8") as f:
+            for e in events:
+                f.write(json.dumps(e) + "\n")
+                if on_event:
+                    on_event(e)
+        return events[-1]
+
+    monkeypatch.setattr(router, "run_engine", fake_run)
+    res = client.post("/analyze/dl-research/correlate", json={
+        "inputDiff": {"x": "0211", "y": "0a04"},
+        "mask": {"x": "0008", "y": "0008"}, "rounds": 4})
+    assert res.status_code == 200
+    st = _wait_done(res.json()["job_id"])
+    assert st["status"] == "done"
+    assert st["stage"] == "b"           # stage 事件透传到作业记录
+    assert st["note"] == "密钥 12"       # key_done → note
+    assert st["log_file"] and st["log_file"].endswith(".ndjson")

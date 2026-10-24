@@ -22,6 +22,23 @@ _LOCK = threading.Lock()
 _SEM = threading.Semaphore(1)
 
 
+class _ProgressCB:
+    """进度回调：`cb(done, total)` 兼容旧用法；`cb.stage(name)` / `cb.note(text)`
+    供新 runner 上报阶段与明细（如「密钥 12/100」）。"""
+
+    def __init__(self, job_id: str):
+        self.job_id = job_id
+
+    def __call__(self, done: int, total: int) -> None:
+        _set(self.job_id, progress=(done / total) if total else 0.0)
+
+    def stage(self, name: str) -> None:
+        _set(self.job_id, stage=name)
+
+    def note(self, text: str) -> None:
+        _set(self.job_id, note=text)
+
+
 def reset() -> None:
     """清空作业表**并重置信号量**（仅供测试使用）。
 
@@ -58,10 +75,10 @@ def start(runner: Callable[[Callable[[int, int], None]], dict],
     job_id = str(uuid.uuid4())
     with _LOCK:
         _JOBS[job_id] = {"status": "running", "progress": 0.0,
+                         "stage": None, "note": None,
                          "result": None, "error": None, "params": params}
 
-    def progress_cb(done: int, total: int) -> None:
-        _set(job_id, progress=(done / total) if total else 0.0)
+    progress_cb = _ProgressCB(job_id)
 
     def worker() -> None:
         try:

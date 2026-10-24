@@ -18,7 +18,6 @@ from typing import Any, Callable, Dict, Optional
 _DEFAULT_BIN = Path(__file__).resolve().parents[3] / "engine" / "bin" / "engine"
 _STDERR_TAIL = 2048
 
-
 class EngineError(RuntimeError):
     """引擎执行失败（error 事件 / 非零退出 / 输出无 result）。"""
 
@@ -37,12 +36,29 @@ def engine_available() -> bool:
 
 def run_engine(subcommand: str, params: Dict[str, Any],
                on_event: Optional[Callable[[Dict[str, Any]], None]] = None,
-               timeout_s: Optional[float] = None) -> Dict[str, Any]:
-    """同步跑一个引擎子命令，返回 result 事件的负载。"""
+               timeout_s: Optional[float] = None,
+               log_path: Optional[Path] = None) -> Dict[str, Any]:
+    """同步跑一个引擎子命令，返回 result 事件的负载。
+
+    log_path 给定时，引擎的每个事件（进度/阶段/逐 key/结果）逐行落盘为 NDJSON，
+    作业出问题时可整段回放。
+    """
     bin_path = engine_bin()
     if not os.access(bin_path, os.X_OK):
         raise EngineNotBuiltError(
             f"计算引擎未构建（{bin_path} 不存在）：请在 backend/engine/ 下执行 ./build.sh")
+
+    log_file = None
+    if log_path is not None:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_file = open(log_path, "a", encoding="utf-8")
+
+    def _handle(evt: Dict[str, Any]) -> None:
+        if log_file is not None:
+            log_file.write(json.dumps(evt, ensure_ascii=False) + "\n")
+            log_file.flush()
+        if on_event is not None:
+            on_event(evt)
 
     proc = subprocess.Popen(
         [bin_path, subcommand],
@@ -62,9 +78,11 @@ def run_engine(subcommand: str, params: Dict[str, Any],
             try:
                 evt = json.loads(line)
             except json.JSONDecodeError:
-                continue  # 引擎的非 JSON 输出一律忽略
-            if on_event is not None:
-                on_event(evt)
+                if log_file is not None:
+                    log_file.write(json.dumps({"type": "stdout", "line": line},
+                                              ensure_ascii=False) + "\n")
+                continue  # 引擎的非 JSON 输出一律忽略（但留档）
+            _handle(evt)
             etype = evt.get("type")
             if etype == "result":
                 result = evt
@@ -76,6 +94,11 @@ def run_engine(subcommand: str, params: Dict[str, Any],
         if proc.poll() is None:
             proc.kill()
         stderr_tail = (proc.stderr.read()[-_STDERR_TAIL:] if proc.stderr else "")
+        if stderr_tail and log_file is not None:
+            log_file.write(json.dumps({"type": "stderr_tail", "text": stderr_tail},
+                                      ensure_ascii=False) + "\n")
+        if log_file is not None:
+            log_file.close()
 
     if rc != 0:
         raise EngineError(f"引擎退出码 {rc}：{stderr_tail or '（无 stderr）'}")

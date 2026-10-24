@@ -3,7 +3,12 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from config.middlewar import register_cors
+from config.logging_setup import configure_logging
 from api.main_router import api_router
+
+# 日志先于一切初始化：控制台 + logs/app.log（每日轮转，保留 10 天）。
+# 此前该函数从未被调用，文件日志一直没生效。
+configure_logging()
 
 app = FastAPI(title="CryptoPlatform Analysis API")
 

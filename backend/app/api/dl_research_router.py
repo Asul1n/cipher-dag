@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import os
 import sys
+import uuid
 from pathlib import Path
 from typing import Any, Dict
 
 from fastapi import APIRouter, Body, HTTPException
+from loguru import logger
 
 from services import job_registry as jobs
 from services.dl_decomposition.theory import dl_correlation
@@ -33,6 +35,8 @@ else:
 router = APIRouter(tags=["dl-research"])
 
 _BASELINES_PATH = Path(__file__).resolve().parent / "dl_baselines.json"
+# 每个作业一份 NDJSON 事件日志（进度/阶段/逐 key/结果），出问题可整段回放。
+_JOBS_LOG_DIR = Path(__file__).resolve().parents[2] / "logs" / "jobs"
 MAX_COMBOS = 500
 MAX_N_KEYS = 1000
 _HEX8_LEN = 8
@@ -68,19 +72,32 @@ def _parse_rounds(value: Any, lo: int = 1, hi: int = 12) -> int:
     return value
 
 
-def _start_job(subcommand: str, params: Dict[str, Any]) -> Dict[str, str]:
+def _start_job(subcommand: str, params: Dict[str, Any],
+               post_process=None) -> Dict[str, str]:
+    run_id = str(uuid.uuid4())
+    log_path = _JOBS_LOG_DIR / f"{run_id}.ndjson"
+
     def runner_cb(progress_cb):
         def on_event(evt: Dict[str, Any]) -> None:
-            if evt.get("type") == "progress":
-                done, total = evt.get("done", 0), evt.get("total", 1)
-                progress_cb(done, total)
+            etype = evt.get("type")
+            if etype == "progress":
+                progress_cb(evt.get("done", 0), evt.get("total", 1))
+            elif etype == "stage":
+                progress_cb.stage(str(evt.get("name", "")))
+            elif etype == "key_done":
+                progress_cb.note(f"密钥 {int(evt.get('i', 0)) + 1}")
 
-        return run_engine(subcommand, params, on_event=on_event)
+        result = run_engine(subcommand, params, on_event=on_event, log_path=log_path)
+        if post_process is not None:
+            result = post_process(result)
+        return result
 
     try:
-        job_id = jobs.start(runner_cb, {"subcommand": subcommand, **params})
+        job_id = jobs.start(runner_cb, {"subcommand": subcommand,
+                                        "log_file": str(log_path), **params})
     except jobs.BusyError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    logger.info(f"DL 研究作业已启动: {job_id} {subcommand} {params} log={log_path}")
     return {"job_id": job_id}
 
 
@@ -96,6 +113,8 @@ async def get_job(job_id: str):
     if st is None:
         raise HTTPException(status_code=404, detail="作业不存在或已随进程重启丢失")
     return {"status": st["status"], "progress": st["progress"],
+            "stage": st.get("stage"), "note": st.get("note"),
+            "log_file": (st.get("params") or {}).get("log_file"),
             "result": st["result"], "error": st["error"]}
 
 
@@ -122,21 +141,12 @@ async def start_correlate(payload: dict = Body(...)):
     # 理论侧（论文矩阵法）毫秒级：includeTheory 时随结果附带，便于直算模式并排对比
     include_theory = bool(payload.get("includeTheory"))
 
-    def runner_cb(progress_cb):
-        def on_event(evt: Dict[str, Any]) -> None:
-            if evt.get("type") == "progress":
-                progress_cb(evt.get("done", 0), evt.get("total", 1))
-
-        result = run_engine("correlate", params, on_event=on_event)
+    def add_theory(result: Dict[str, Any]) -> Dict[str, Any]:
         if include_theory:
             result["theory"] = {"correlation": dl_correlation(dx, dy, mx, my, rounds)}
         return result
 
-    try:
-        job_id = jobs.start(runner_cb, {"subcommand": "correlate", **params})
-    except jobs.BusyError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return {"job_id": job_id}
+    return _start_job("correlate", params, post_process=add_theory)
 
 
 @router.post("/dl-research/delta-dist")
