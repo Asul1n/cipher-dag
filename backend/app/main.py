@@ -2,12 +2,13 @@ from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from loguru import logger
 from config.middlewar import register_cors
 from config.logging_setup import configure_logging
 from api.main_router import api_router
 
-# 日志先于一切初始化：控制台 + logs/app.log（每日轮转，保留 10 天）。
-# 此前该函数从未被调用，文件日志一直没生效。
+# 日志先于一切初始化：控制台 + logs/app.log（每日轮转，保留 10 天），并拦截
+# uvicorn/fastapi 的标准库日志到统一格式。此前该函数从未被调用，文件日志一直没生效。
 configure_logging()
 
 app = FastAPI(title="CryptoPlatform Analysis API")
@@ -50,11 +51,17 @@ async def validation_exception_handler(request, exc):
 
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
-    # 仅针对分析接口记录
+    # 请求级访问日志：方法 路径 → 状态码 + 耗时；/health 之类的探活不打，避免刷屏
+    import time
+    if request.url.path in ("/health", "/") or request.url.path.startswith("/docs"):
+        return await call_next(request)
+    t0 = time.perf_counter()
+    response = await call_next(request)
+    dur_ms = (time.perf_counter() - t0) * 1000
+    logger.info(f"{request.method} {request.url.path} -> {response.status_code} ({dur_ms:.0f}ms)")
     if "/analyze/algebric" in request.url.path:
         body = await request.body()
-        print(f"DEBUG: 接收到的原始 Body: {body.decode()}")
-    response = await call_next(request)
+        logger.debug(f"原始 Body: {body.decode(errors='replace')[:500]}")
     return response
 
 if __name__ == "__main__":

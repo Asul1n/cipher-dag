@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Dict
@@ -72,24 +73,62 @@ def _parse_rounds(value: Any, lo: int = 1, hi: int = 12) -> int:
     return value
 
 
+def _result_summary(result: Dict[str, Any]) -> str:
+    """done 时的结果摘要（一行能看懂的）。"""
+    if not isinstance(result, dict):
+        return str(result)[:120]
+    if "corr" in result or "mean" in result:
+        corr = result.get("mean", result.get("corr"))
+        parts = [f"C={corr:+.6g}", f"|C|={result.get('power2') or '-'}"]
+        if "theory" in result:
+            parts.append(f"理论={result['theory'].get('correlation', '-'):+.6g}")
+        if "std" in result:
+            parts.append(f"σ={result['std']:.4g} n={result.get('n')}")
+        return " ".join(parts)
+    if "c_total_keyless" in result:
+        parts = [f"C_keyless={result['c_total_keyless']:+.6g}",
+                 f"rows={len(result.get('rows') or [])}"]
+        if isinstance(result.get("keyed"), dict):
+            parts.append(f"C_keyed均值={result['keyed'].get('c_total_mean', '-'):+.6g}")
+        return " ".join(parts)
+    if "pairs" in result:
+        best = (result.get("pairs") or [{}])[0]
+        return f"最优掩码={best.get('mask')} |C|={best.get('power2')}"
+    if "rows" in result:
+        return f"rows={len(result['rows'])}"
+    return str(result)[:120]
+
+
 def _start_job(subcommand: str, params: Dict[str, Any],
                post_process=None) -> Dict[str, str]:
     run_id = str(uuid.uuid4())
     log_path = _JOBS_LOG_DIR / f"{run_id}.ndjson"
+    state = {"last_milestone": -1}  # 每 10% 打一条里程碑，避免逐块刷屏
 
     def runner_cb(progress_cb):
+        job_id = progress_cb.job_id
+
         def on_event(evt: Dict[str, Any]) -> None:
             etype = evt.get("type")
             if etype == "progress":
-                progress_cb(evt.get("done", 0), evt.get("total", 1))
+                done, total = evt.get("done", 0), evt.get("total", 1)
+                progress_cb(done, total)
+                if total:
+                    milestone = int(done * 10 // total)
+                    if milestone > state["last_milestone"]:
+                        state["last_milestone"] = milestone
+                        logger.info(f"[{job_id[:8]}] 进度 {done}/{total}（{done * 100 // total}%）")
             elif etype == "stage":
                 progress_cb.stage(str(evt.get("name", "")))
+                logger.info(f"[{job_id[:8]}] 阶段 → {evt.get('name')}")
             elif etype == "key_done":
                 progress_cb.note(f"密钥 {int(evt.get('i', 0)) + 1}")
 
+        t0 = time.time()
         result = run_engine(subcommand, params, on_event=on_event, log_path=log_path)
         if post_process is not None:
             result = post_process(result)
+        logger.info(f"[{job_id[:8]}] 完成，耗时 {time.time() - t0:.1f}s：{_result_summary(result)}")
         return result
 
     try:

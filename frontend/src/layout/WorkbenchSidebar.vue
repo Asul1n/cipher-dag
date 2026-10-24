@@ -57,7 +57,9 @@
     <main class="main-content">
       <router-view v-slot="{ Component }">
         <transition name="page-fade">
-          <keep-alive :include="['FlowCanvas']">
+          <!-- AnalysisLayout 整树缓存：离开分析页去编辑器/结果页，
+               已填表单、导入候选、步骤状态全部保留 -->
+          <keep-alive :include="['FlowCanvas', 'AnalysisLayout']">
             <component :is="Component" />
           </keep-alive>
         </transition>

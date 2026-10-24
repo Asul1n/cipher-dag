@@ -36,6 +36,10 @@
 
 <script setup lang="ts">
 import { ANALYSIS_MODES } from '@/config/analysisModes'
+
+// 顶层 keep-alive（WorkbenchSidebar）按名缓存整个分析区，
+// 离开 /analysis 去编辑器/结果页再回来，各面板的表单与候选状态不丢。
+defineOptions({ name: 'AnalysisLayout' })
 </script>
 
 <style lang="scss" scoped>

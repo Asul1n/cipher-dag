@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import threading
+import time
 import uuid
 from typing import Callable, Dict, Optional
 
@@ -81,11 +82,13 @@ def start(runner: Callable[[Callable[[int, int], None]], dict],
     progress_cb = _ProgressCB(job_id)
 
     def worker() -> None:
+        t0 = time.time()
         try:
             result = runner(progress_cb)
             _set(job_id, status="done", progress=1.0, result=result)
+            logger.info(f"作业 {job_id} 完成，耗时 {time.time() - t0:.1f}s")
         except Exception as exc:                      # noqa: BLE001 - 作业边界
-            logger.exception(f"DL 分解作业 {job_id} 失败")
+            logger.exception(f"作业 {job_id} 失败（耗时 {time.time() - t0:.1f}s）")
             _set(job_id, status="error", error=str(exc))
         finally:
             _SEM.release()

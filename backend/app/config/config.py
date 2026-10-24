@@ -1,16 +1,23 @@
+from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Literal
 
 # 定义 Log Level 的类型，限制配置值的范围
 LogLevel = Literal["TRACE", "DEBUG", "INFO", "SUCCESS", "WARNING", "ERROR", "CRITICAL"]
 
+# 日志锚定到 backend/logs/，与启动 cwd 无关。此前用相对路径 "logs/app.log"：
+# 从 backend/app 启动服务时写进 backend/app/logs/，从 backend/ 跑 pytest 又写
+# backend/logs/，两处分裂还互相覆盖轮转。
+_BACKEND_ROOT = Path(__file__).resolve().parents[2]
+
 class Settings(BaseSettings):
-    BACKEND_CORS_ORIGINS: list[str] = ["http://127.0.0.1:5173", "http://localhost:5173"]    # 配置 CORS（跨域资源共享） 的允许来源列表
+    BACKEND_CORS_ORIGINS: list[str] = ["http://127.0.0.1:5173", "http://localhost:5173"]    # 配置 CORS（跨域资源共享）的允许来源列表
 
     # --- 日志配置 ---
     LOG_LEVEL: LogLevel = "INFO" # 控制台和 Uvicorn/App 的默认级别
     LOG_FILE_ENABLED: bool = True # 是否启用文件日志
-    LOG_FILE_PATH: str = "logs/app.log" # 日志文件路径
+    LOG_FILE_PATH: str = str(_BACKEND_ROOT / "logs" / "app.log") # 日志文件路径（绝对，恒为 backend/logs/app.log）
     LOG_RETENTION_DAYS: str = "10 days" # 日志保留时间
     
     # Pydantic Settings 配置
