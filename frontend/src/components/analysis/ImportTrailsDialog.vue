@@ -39,6 +39,11 @@
         <el-table-column label="权重" width="80">
           <template #default="{ row }"><span class="mono">{{ row.weight }}</span></template>
         </el-table-column>
+        <el-table-column :label="domain === 'differential' ? '初始差分 Δ_in (x/y)' : '输出掩码 λ_out (x/y)'">
+          <template #default="{ row }">
+            <span class="mono" :class="{ 'na': !row.src }">{{ row.src ? `${row.src.x}/${row.src.y}` : '—' }}</span>
+          </template>
+        </el-table-column>
         <el-table-column :label="domain === 'differential' ? '边界差分 δ (x/y)' : '边界掩码 μ (x/y)'">
           <template #default="{ row }">
             <span class="mono">{{ row.x }}/{{ row.y }}</span>
@@ -50,7 +55,7 @@
       </el-table>
       <div class="note mono">
         已选 {{ picked.length }} 条 → 去重后 {{ deduped.length }} 个候选；
-        {{ domain === 'differential' ? 'Δ_in 将取所选 trail 的初始差分' : 'λ_out 将取所选 trail 的输出掩码' }}
+        {{ domain === 'differential' ? 'Δ_in 取各 trail 自身的初始差分' : 'λ_out 取各 trail 自身的输出掩码' }}（全部一致时自动带参）
       </div>
     </template>
 
@@ -80,9 +85,13 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'update:modelValue', v: boolean): void
   (e: 'confirm', payload: {
-    values: string[]                       // 去重后的打包候选（hex8）
-    weightOf: Record<string, number>       // 候选 → 最小 trail 权重
-    meta: { x: string; y: string } | null  // 差分→Δ_in；线性→λ_out（所选 trail 一致时）
+    values: string[]                       // 去重后的打包候选唯一列表（hex8）
+    candidates: {                          // 逐候选溯源：同一 packed 可因来源端不同而有多条
+      packed: string
+      weight: number
+      src: { x: string; y: string } | null // 差分→该 trail 的 Δ_in；线性→该 trail 的 λ_out
+    }[]
+    meta: { x: string; y: string } | null  // 所选 trail 初始端一致时的公共值（供表单自动带参）
     cut: number
   }): void
 }>()
@@ -93,7 +102,10 @@ const cut = ref(1)
 const picked = ref<TrailRow[]>([])
 
 interface EntryMeta { id: string; time: string; algorithm: string; rounds: number; trailCount: number; item: ResultsHistory }
-interface TrailRow { index: number; weight: number; x: string; y: string; packed: string }
+interface TrailRow {
+  index: number; weight: number; x: string; y: string; packed: string
+  src: { x: string; y: string } | null
+}
 
 const entries = computed<EntryMeta[]>(() =>
   store.historyResults
@@ -126,20 +138,35 @@ const cutChoices = computed(() => {
 const trailRows = computed<TrailRow[]>(() => {
   const t = trails.value
   if (!t.length) return []
+  // 边界取值：差分在第 cut 轮，线性在第 R−cut 轮；
+  // 溯源端：差分 = 初始差分（第 0 列），线性 = 输出掩码（第 R 列）——逐 trail 各自携带
   const r = props.domain === 'differential' ? cut.value : R.value - cut.value
+  const sr = props.domain === 'differential' ? 0 : R.value
   return t.map(tr => {
     const x = word(tr.branchValues[0]?.[r])
     const y = word(tr.branchValues[1]?.[r])
-    return { index: tr.index, weight: tr.weight, x, y, packed: packHex(x, y) }
+    const rawX = tr.branchValues[0]?.[sr]
+    const rawY = tr.branchValues[1]?.[sr]
+    const src = rawX && rawY && rawX !== 'N/A' && rawY !== 'N/A'
+      ? { x: word(rawX), y: word(rawY) }
+      : null
+    return { index: tr.index, weight: tr.weight, x, y, packed: packHex(x, y), src }
   })
 })
 
+const srcK = (s: { x: string; y: string } | null) => (s ? `${s.x}/${s.y}` : '—')
+
+/** 按（来源端 | 打包值）去重，同键取最小权重——同一 δ 来自不同 Δ_in/λ_out 是不同候选 */
 const deduped = computed(() => {
-  const best = new Map<string, number>()
+  const best = new Map<string, { packed: string; weight: number; src: { x: string; y: string } | null }>()
   for (const row of picked.value) {
-    best.set(row.packed, Math.min(best.get(row.packed) ?? Infinity, row.weight))
+    const k = `${srcK(row.src)}|${row.packed}`
+    const cur = best.get(k)
+    if (!cur || row.weight < cur.weight) {
+      best.set(k, { packed: row.packed, weight: Math.min(cur?.weight ?? Infinity, row.weight), src: row.src })
+    }
   }
-  return [...best.entries()].map(([packed, weight]) => ({ packed, weight }))
+  return [...best.values()]
 })
 
 function word(v: string | undefined): string {
@@ -177,11 +204,9 @@ watch(() => props.modelValue, open => {
 watch(trailRows, rows => { picked.value = rows.slice(0, 64) })
 
 function confirm() {
-  const weightOf: Record<string, number> = {}
-  for (const { packed, weight } of deduped.value) weightOf[packed] = weight
   emit('confirm', {
-    values: deduped.value.map(d => d.packed),
-    weightOf,
+    values: [...new Set(deduped.value.map(d => d.packed))],
+    candidates: deduped.value,
     meta: meta.value,
     cut: cut.value,
   })
@@ -210,6 +235,10 @@ function confirm() {
 .mono {
   font-family: var(--font-mono, monospace);
   font-variant-numeric: tabular-nums;
+}
+
+.na {
+  color: var(--text-muted);
 }
 
 .note {

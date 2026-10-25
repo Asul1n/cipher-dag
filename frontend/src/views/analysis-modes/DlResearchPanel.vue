@@ -633,19 +633,19 @@ function waitFor(jobId: string): Promise<DlResearchJobStatus> {
   })
 }
 
-/** 差分结果导入：δ 候选 + trail 初始差分自动带成 Δ_in + 切点对齐 */
+/** 差分结果导入：候选逐条携带来源 trail 的 Δ_in；切点对齐 r₁，初始端一致时自动带 Δ_in */
 function applyDiffImport(payload: {
   values: string[]
-  weightOf: Record<string, number>
+  candidates: { packed: string; weight: number; src: { x: string; y: string } | null }[]
   meta: { x: string; y: string } | null
   cut: number
 }) {
   deltaManual.value = '' // 导入优先于手填
-  const incoming = payload.values
-    .map(v => ({ delta: v, weight: payload.weightOf[v] ?? 0, cut: payload.cut, src: payload.meta }))
-  // 同来源（同 Δ_in）重导替换、异来源追加——支持多个差分结果并排比较
-  const k = srcKey(payload.meta)
-  importedDeltas.value = [...importedDeltas.value.filter((r) => srcKey(r.src) !== k), ...incoming]
+  const incoming = payload.candidates
+    .map(c => ({ delta: c.packed, weight: c.weight, cut: payload.cut, src: c.src }))
+  // 同来源端（同 Δ_in）重导替换、异来源端追加——支持多个差分结果并排比较
+  const ks = new Set(incoming.map(r => srcKey(r.src)))
+  importedDeltas.value = [...importedDeltas.value.filter((r) => !ks.has(srcKey(r.src))), ...incoming]
   selectedDeltas.value = payload.values
   form.r1 = payload.cut
   if (payload.meta) {
@@ -654,18 +654,18 @@ function applyDiffImport(payload: {
   }
 }
 
-/** 线性结果导入：μ 候选 + trail 输出掩码自动带成 λ_out + r₂ 对齐 */
+/** 线性结果导入：候选逐条携带来源 trail 的 λ_out；r₂ 对齐，一致时自动带 λ_out */
 function applyLinImport(payload: {
   values: string[]
-  weightOf: Record<string, number>
+  candidates: { packed: string; weight: number; src: { x: string; y: string } | null }[]
   meta: { x: string; y: string } | null
   cut: number
 }) {
   muManual.value = ''
-  const incoming = payload.values
-    .map(v => ({ mu: v, weight: payload.weightOf[v] ?? 0, cut: payload.cut, src: payload.meta }))
-  const k = srcKey(payload.meta)
-  importedMus.value = [...importedMus.value.filter((r) => srcKey(r.src) !== k), ...incoming]
+  const incoming = payload.candidates
+    .map(c => ({ mu: c.packed, weight: c.weight, cut: payload.cut, src: c.src }))
+  const ks = new Set(incoming.map(r => srcKey(r.src)))
+  importedMus.value = [...importedMus.value.filter((r) => !ks.has(srcKey(r.src))), ...incoming]
   selectedMus.value = payload.values
   form.r2 = payload.cut
   if (payload.meta) {

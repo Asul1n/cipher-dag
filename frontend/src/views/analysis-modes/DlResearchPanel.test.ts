@@ -46,6 +46,21 @@ vi.mock('@/api/analyze/dlResearch', async (importOriginal) => {
 
 import DlResearchPanel from './DlResearchPanel.vue'
 
+/** 构造 ImportTrailsDialog 的 confirm 载荷（candidates 逐条携带来源端） */
+function importPayload(
+  values: string[],
+  weightOf: Record<string, number>,
+  meta: { x: string; y: string } | null,
+  cut: number,
+) {
+  return {
+    values,
+    candidates: values.map(v => ({ packed: v, weight: weightOf[v] ?? 0, src: meta })),
+    meta,
+    cut,
+  }
+}
+
 /* happy-dom 下 el-table 主体不渲染（缺 ResizeObserver）——JSON 行 stub（组件测试先例）。 */
 const elTableStub = {
   props: ['data'],
@@ -141,12 +156,12 @@ describe('DlResearchPanel', () => {
     const w = mountPanel()
     await flushPromises()
     const vm = w.vm as any
-    await vm.applyDiffImport({
-      values: ['80008000', '81028100'],
-      weightOf: { '80008000': 5, '81028100': 7 },
-      meta: { x: '2800', y: '0010' },
-      cut: 2,
-    })
+    await vm.applyDiffImport(importPayload(
+      ['80008000', '81028100'],
+      { '80008000': 5, '81028100': 7 },
+      { x: '2800', y: '0010' },
+      2,
+    ))
     expect(vm.selectedDeltas).toEqual(['80008000', '81028100'])
     expect(vm.form.dx).toBe('2800')
     expect(vm.form.dy).toBe('0010')
@@ -159,12 +174,7 @@ describe('DlResearchPanel', () => {
     const w = mountPanel()
     await flushPromises()
     const vm = w.vm as any
-    await vm.applyLinImport({
-      values: ['00020000'],
-      weightOf: { '00020000': 3 },
-      meta: { x: '7020', y: '6020' },
-      cut: 2,
-    })
+    await vm.applyLinImport(importPayload(['00020000'], { '00020000': 3 }, { x: '7020', y: '6020' }, 2))
     expect(vm.selectedMus).toEqual(['00020000'])
     expect(vm.form.lamX).toBe('7020')
     expect(vm.form.lamY).toBe('6020')
@@ -175,16 +185,12 @@ describe('DlResearchPanel', () => {
     const w = mountPanel()
     await flushPromises()
     const vm = w.vm as any
-    await vm.applyDiffImport({
-      values: ['80008000', '81028100'],
-      weightOf: { '80008000': 5, '81028100': 7 },
-      meta: null, cut: 4,
-    })
-    await vm.applyLinImport({
-      values: ['00020000'],
-      weightOf: { '00020000': 3 },
-      meta: null, cut: 4,
-    })
+    await vm.applyDiffImport(importPayload(
+      ['80008000', '81028100'],
+      { '80008000': 5, '81028100': 7 },
+      null, 4,
+    ))
+    await vm.applyLinImport(importPayload(['00020000'], { '00020000': 3 }, null, 4))
     vm.computeMode = 'three-cut'
     await vm.$nextTick()
     // 预览 = 2 δ × 1 μ，权重溯源保留
@@ -204,12 +210,8 @@ describe('DlResearchPanel', () => {
     await flushPromises()
     const vm = w.vm as any
     vm.computeMode = 'three-cut'
-    await vm.applyDiffImport({
-      values: ['80008000'], weightOf: { '80008000': 5 }, meta: null, cut: 2,
-    })
-    await vm.applyLinImport({
-      values: ['00020000'], weightOf: { '00020000': 3 }, meta: null, cut: 2,
-    })
+    await vm.applyDiffImport(importPayload(['80008000'], { '80008000': 5 }, null, 2))
+    await vm.applyLinImport(importPayload(['00020000'], { '00020000': 3 }, null, 2))
     // 导入自动对齐 → 无警示
     expect(vm.cutWarnings).toHaveLength(0)
     // 手改 r₁/r₂ 偏离来源切点 → 两条警示，且 DOM 可见
@@ -290,12 +292,12 @@ describe('DlResearchPanel 候选表来源分组', () => {
     await flushPromises()
 
     // 导入与枚举同源（Δ_in 相同）：重叠 δ 合并（prob+weight 都在），新 δ 追加
-    await vm.applyDiffImport({
-      values: ['80008000', 'aabbccdd'],
-      weightOf: { '80008000': 5, 'aabbccdd': 3 },
-      meta: { x: '0211', y: '0a04' },
-      cut: 4,
-    })
+    await vm.applyDiffImport(importPayload(
+      ['80008000', 'aabbccdd'],
+      { '80008000': 5, 'aabbccdd': 3 },
+      { x: '0211', y: '0a04' },
+      4,
+    ))
     expect(vm.deltaCandidates).toEqual([
       { delta: '80008000', src: { x: '0211', y: '0a04' }, prob: 0.5, weight: 5 },
       { delta: '81028100', src: { x: '0211', y: '0a04' }, prob: 0.25 },
@@ -303,12 +305,7 @@ describe('DlResearchPanel 候选表来源分组', () => {
     ])
 
     // 再导入异源（Δ_in 不同）：追加为独立组，不与同 δ 的枚举行混并
-    await vm.applyDiffImport({
-      values: ['80008000'],
-      weightOf: { '80008000': 7 },
-      meta: { x: '2800', y: '0010' },
-      cut: 2,
-    })
+    await vm.applyDiffImport(importPayload(['80008000'], { '80008000': 7 }, { x: '2800', y: '0010' }, 2))
     expect(vm.deltaCandidates).toEqual([
       { delta: '80008000', src: { x: '0211', y: '0a04' }, prob: 0.5, weight: 5 },
       { delta: '81028100', src: { x: '0211', y: '0a04' }, prob: 0.25 },
@@ -328,9 +325,7 @@ describe('DlResearchPanel 候选表来源分组', () => {
     const vm = w.vm as any
     await vm.submitDeltaDist()
     await flushPromises()
-    await vm.applyDiffImport({
-      values: ['aabbccdd'], weightOf: { aabbccdd: 3 }, meta: null, cut: 4,
-    })
+    await vm.applyDiffImport(importPayload(['aabbccdd'], { aabbccdd: 3 }, null, 4))
 
     expect(vm.weightCell({ prob: 0.5 })).toBe('枚举')
     expect(vm.weightCell({ weight: 3 })).toBe('2^-3')
