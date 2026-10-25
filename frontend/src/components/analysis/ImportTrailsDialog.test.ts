@@ -93,7 +93,7 @@ describe('ImportTrailsDialog', () => {
     const [payload] = emitted![0] as [{
       values: string[]
       candidates: { packed: string; weight: number; src: { x: string; y: string } | null }[]
-      meta: { x: string; y: string } | null; cut: number
+      meta: { x: string; y: string } | null; cut: number; rounds: number
     }]
     expect(payload.values).toEqual(['80008000'])
     expect(payload.candidates).toEqual([
@@ -101,6 +101,7 @@ describe('ImportTrailsDialog', () => {
     ])
     expect(payload.meta).toEqual({ x: '2800', y: '0010' })
     expect(payload.cut).toBe(1)
+    expect(payload.rounds).toBe(2)   // 来源结果整段轮数
   })
 
   it('差分：各 trail 初始差分不同时仍逐条携带各自 Δ_in（meta 为 null）', async () => {

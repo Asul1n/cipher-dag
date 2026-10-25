@@ -52,12 +52,14 @@ function importPayload(
   weightOf: Record<string, number>,
   meta: { x: string; y: string } | null,
   cut: number,
+  rounds = cut,
 ) {
   return {
     values,
     candidates: values.map(v => ({ packed: v, weight: weightOf[v] ?? 0, src: meta })),
     meta,
     cut,
+    rounds,
   }
 }
 
@@ -160,12 +162,16 @@ describe('DlResearchPanel', () => {
       ['80008000', '81028100'],
       { '80008000': 5, '81028100': 7 },
       { x: '2800', y: '0010' },
-      2,
+      2, 4,   // 切点 r₁=2，来源结果 4 轮
     ))
     expect(vm.selectedDeltas).toEqual(['80008000', '81028100'])
     expect(vm.form.dx).toBe('2800')
     expect(vm.form.dy).toBe('0010')
     expect(vm.form.r1).toBe(2)
+    // 导入切到导入模式，记住来源轮数/权重范围，阈值记忆 = 最小 trail 权重
+    expect(vm.deltaSource).toBe('import')
+    expect(vm.deltaImportMeta).toEqual({ rounds: 4, count: 2, weightMin: 5, weightMax: 7 })
+    expect(vm.deltaThreshold).toBe(5)
     // 手填列表被导入覆盖清空 → parsedDeltas 走导入值
     expect(vm.parsedDeltas).toHaveLength(2)
   })
@@ -348,8 +354,9 @@ describe('DlResearchPanel 候选表来源分组', () => {
 
     await vm.submitDeltaDist()
     await flushPromises()
+    // 导入记住阈值（=最小 trail 权重 5）随请求下传
     expect(startDeltaDistSpy).toHaveBeenCalledWith(
-      { x: '0211', y: '0a04' }, 1, 64, 10,
+      { x: '0211', y: '0a04' }, 1, 64, 5,
       { items: [
         { dx: '2800', dy: '0010', delta: '00000040' },  // 导入候选 → 其来源 Δ_in
       ] },

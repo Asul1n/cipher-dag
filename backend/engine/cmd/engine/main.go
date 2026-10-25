@@ -346,33 +346,85 @@ func runDeltaDist(w *eventWriter, p deltaDistParams) {
 
 // ---------- lin-corr ----------
 
+type linItem struct {
+	Lam string `json:"lam"` // hex8
+	Mu  string `json:"mu"`  // hex8
+}
+
 type linCorrParams struct {
-	Mus    []string `json:"mus"` // hex8 打包列表
-	Lam    string   `json:"lam"` // hex8
-	Rounds int      `json:"rounds"`
+	Mus    []string  `json:"mus"`  // hex8 打包列表（统一 lam）
+	Lam    string    `json:"lam"`  // hex8
+	Rounds int       `json:"rounds"`
+	Items  []linItem `json:"items"` // 逐候选携带来源 λ_out：各按其自己的 lam 计算
 }
 
 func runLinCorr(w *eventWriter, p linCorrParams) {
-	if len(p.Mus) == 0 || len(p.Mus) > 256 {
-		fatalf(w, "mus 数量须在 1..256")
-	}
-	lam, err := parseHex32(p.Lam)
-	if err != nil {
-		fatalf(w, "lam 必须是 1-8 位十六进制")
-	}
-	mus, err := parseHex32List(p.Mus)
-	if err != nil {
-		fatalf(w, "mus 含非法 hex8")
-	}
 	if p.Rounds < 1 || p.Rounds > 12 {
 		fatalf(w, "rounds 必须在 1..12")
 	}
 	t0 := time.Now()
 	w.emit(map[string]any{"type": "stage", "name": "scan"})
-	rows := dl.LinCorr(mus, lam, p.Rounds, w.progress())
-	out := make([]map[string]any, len(rows))
-	for i, r := range rows {
-		out[i] = map[string]any{"mu": hex32(r.Mu), "q": r.Q}
+
+	type outRowT struct {
+		mu  string
+		q   float64
+		lam string
+	}
+	var outRows []outRowT
+	if len(p.Items) > 0 {
+		// items 模式：按 lam 分组，各组一次 LinCorr；行回显 lam
+		if len(p.Items) > 256 {
+			fatalf(w, "items 最多 256 个")
+		}
+		type lkey struct{ lam uint32 }
+		groups := map[lkey][]uint32{}
+		order := []lkey{}
+		seen := map[lkey]map[uint32]struct{}{}
+		for _, it := range p.Items {
+			l, e1 := parseHex32(it.Lam)
+			m, e2 := parseHex32(it.Mu)
+			if e1 != nil || e2 != nil {
+				fatalf(w, "items 含非法 hex8（lam/mu）")
+			}
+			k := lkey{l}
+			if _, ok := groups[k]; !ok {
+				groups[k] = nil
+				order = append(order, k)
+				seen[k] = map[uint32]struct{}{}
+			}
+			if _, dup := seen[k][m]; dup {
+				continue
+			}
+			seen[k][m] = struct{}{}
+			groups[k] = append(groups[k], m)
+		}
+		for _, k := range order {
+			rs := dl.LinCorr(groups[k], k.lam, p.Rounds, w.progress())
+			for _, r := range rs {
+				outRows = append(outRows, outRowT{mu: hex32(r.Mu), q: r.Q, lam: hex32(k.lam)})
+			}
+		}
+	} else {
+		if len(p.Mus) == 0 || len(p.Mus) > 256 {
+			fatalf(w, "mus 数量须在 1..256")
+		}
+		lam, err := parseHex32(p.Lam)
+		if err != nil {
+			fatalf(w, "lam 必须是 1-8 位十六进制")
+		}
+		mus, err := parseHex32List(p.Mus)
+		if err != nil {
+			fatalf(w, "mus 含非法 hex8")
+		}
+		rs := dl.LinCorr(mus, lam, p.Rounds, w.progress())
+		for _, r := range rs {
+			outRows = append(outRows, outRowT{mu: hex32(r.Mu), q: r.Q, lam: hex32(lam)})
+		}
+	}
+
+	out := make([]map[string]any, len(outRows))
+	for i, r := range outRows {
+		out[i] = map[string]any{"mu": r.mu, "q": r.q, "lam": r.lam}
 	}
 	w.emit(map[string]any{"type": "result", "rows": out, "elapsed_sec": time.Since(t0).Seconds()})
 }

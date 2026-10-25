@@ -162,6 +162,37 @@ def test_delta_dist_passes_items_with_own_sources(monkeypatch):
     assert res.status_code == 400
 
 
+def test_lin_corr_passes_items_with_own_lams(monkeypatch):
+    """items 模式：逐候选携带来源 λ_out（导入 μ 各按其 trail 的 λ_out 计算）。"""
+    from app.api import dl_research_router as router
+
+    captured = {}
+
+    def fake_run(subcommand, params, on_event=None, timeout_s=None, log_path=None):
+        captured.update(params)
+        return {"type": "result", "rows": []}
+
+    monkeypatch.setattr(router, "run_engine", fake_run)
+    res = client.post("/analyze/dl-research/lin-corr", json={
+        "rounds": 2,
+        "items": [
+            {"lam": "00080008", "mu": "00020000"},
+            {"lam": "60207020", "mu": "00020000"},
+        ]})
+    assert res.status_code == 200
+    _wait_done(res.json()["job_id"])
+    assert captured["items"] == [
+        {"lam": "00080008", "mu": "00020000"},
+        {"lam": "60207020", "mu": "00020000"},
+    ]
+    assert "mus" not in captured
+
+    # 非法 lam 拒绝
+    res = client.post("/analyze/dl-research/lin-corr", json={
+        "rounds": 2, "items": [{"lam": "zz", "mu": "00020000"}]})
+    assert res.status_code == 400
+
+
 def test_correlate_theory_attached(monkeypatch):
     from app.api import dl_research_router as router
 

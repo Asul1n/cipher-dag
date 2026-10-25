@@ -151,9 +151,18 @@ export async function startDeltaDist(
   return data.job_id
 }
 
-export async function startLinCorr(mus: string[], lam: string, rounds: number) {
+export async function startLinCorr(
+  mus: string[],
+  lam: string,
+  rounds: number,
+  opts?: {
+    /** 逐候选携带来源 λ_out：各按其自己的 lam 计算精确相关度 */
+    items?: { lam: string; mu: string }[]
+  },
+) {
   const { data } = await apiClient.post<{ job_id: string }>('/analyze/dl-research/lin-corr', {
     mus, lam, rounds,
+    ...(opts?.items?.length ? { items: opts.items } : {}),
   })
   return data.job_id
 }

@@ -20,28 +20,60 @@
 
       <!-- ① 差分候选 -->
       <ConfigCard v-show="activeStep === 1" title="① 差分候选 δ" card-id="dlr-delta" :index="1">
-        <ParamCard
-          label="输入差分 Δ_in（自定义基准）"
-          hint="两个来源并列：手填 δ 与抽样枚举按此 Δ_in 计数；导入候选各按其来源 trail 的 Δ_in 计数"
-        >
-          <div class="xy-row">
-            <el-input v-model="form.dx" maxlength="4" placeholder="0211" />
-            <span class="xy-sep">/</span>
-            <el-input v-model="form.dy" maxlength="4" placeholder="0a04" />
-          </div>
-        </ParamCard>
-        <ParamCard label="切点轮数 r₁" hint="δ 在第 r₁ 轮边界取">
-          <el-input-number v-model="form.r1" :min="1" :max="8" />
-        </ParamCard>
-        <ParamCard label="概率阈值" hint="只列 Pr ≥ 2^-该值的 δ（仅“无勾选/手填”的抽样枚举时生效）">
-          <el-input-number v-model="deltaThreshold" :min="1" :max="30" />
-        </ParamCard>
-        <div class="btn-row">
-          <el-button :loading="deltaRunning" data-testid="enum-delta" @click="submitDeltaDist">
-            {{ explicitDeltas.length ? `精确计数 ${explicitDeltas.length} 个 δ` : '精确枚举 δ' }}
-          </el-button>
-          <el-button data-testid="import-delta" @click="diffImportOpen = true">从结果历史导入</el-button>
+        <div class="source-row">
+          <span class="source-lbl">候选来源</span>
+          <el-radio-group v-model="deltaSource" class="mode-switch">
+            <el-radio-button value="custom">自定义输入</el-radio-button>
+            <el-radio-button value="import">从结果历史导入</el-radio-button>
+          </el-radio-group>
         </div>
+
+        <!-- 来源 A：自定义输入 -->
+        <template v-if="deltaSource === 'custom'">
+          <ParamCard label="输入差分 Δ_in" hint="手填 δ 与抽样枚举的计数基准">
+            <div class="xy-row">
+              <el-input v-model="form.dx" maxlength="4" placeholder="0211" />
+              <span class="xy-sep">/</span>
+              <el-input v-model="form.dy" maxlength="4" placeholder="0a04" />
+            </div>
+          </ParamCard>
+          <ParamCard label="切点轮数 r₁" hint="δ 在第 r₁ 轮边界取">
+            <el-input-number v-model="form.r1" :min="1" :max="8" />
+          </ParamCard>
+          <ParamCard label="概率阈值" hint="仅抽样枚举时生效">
+            <el-input-number v-model="deltaThreshold" :min="1" :max="30" />
+          </ParamCard>
+          <div class="btn-row">
+            <el-button :loading="deltaRunning" data-testid="enum-delta" @click="submitDeltaDist">
+              {{ explicitDeltas.length ? `精确计数 ${explicitDeltas.length} 个 δ` : '精确枚举 δ' }}
+            </el-button>
+          </div>
+          <ParamCard label="手填 δ 列表" hint="hex8 空格分隔（(y<<16)|x 打包），填了优先于勾选">
+            <el-input v-model="deltaManual" placeholder="81028100 80008000" />
+          </ParamCard>
+        </template>
+
+        <!-- 来源 B：结果历史导入（自定义输入项隐藏，轮数/切点随导入带参） -->
+        <template v-else>
+          <div class="btn-row">
+            <el-button data-testid="import-delta" @click="diffImportOpen = true">
+              {{ deltaImportMeta ? '重新导入' : '从结果历史导入' }}
+            </el-button>
+            <el-button
+              :loading="deltaRunning" data-testid="count-delta"
+              :disabled="!explicitDeltas.length" @click="submitDeltaDist"
+            >
+              精确计数 {{ explicitDeltas.length }} 个 δ
+            </el-button>
+          </div>
+          <div v-if="deltaImportMeta" class="import-context mono">
+            来源 {{ deltaImportMeta.rounds }} 轮 · 切点 r₁={{ form.r1 }} ·
+            候选 {{ deltaImportMeta.count }} 个 · 权重 2^-{{ deltaImportMeta.weightMin }}…2^-{{ deltaImportMeta.weightMax }}
+            · 阈值记忆 2^-{{ deltaThreshold }}
+          </div>
+          <div class="table-note">各候选按其来源 trail 的 Δ_in 计数，与 STP 权重并排。</div>
+        </template>
+
         <el-alert v-if="deltaError" :title="deltaError" type="error" :closable="false" />
         <div v-if="deltaEnumCaption" class="enum-note mono">{{ deltaEnumCaption }}</div>
         <el-table
@@ -74,30 +106,60 @@
         <div class="selected-note mono" v-if="selectedDeltas.length">
           已选 δ：{{ selectedDeltas.join(' ') }}
         </div>
-        <ParamCard label="或手填 δ 列表" hint="hex8 空格分隔（(y<<16)|x 打包），填了优先于勾选">
-          <el-input v-model="deltaManual" placeholder="81028100 80008000" />
-        </ParamCard>
       </ConfigCard>
 
       <!-- ② 线性候选 -->
       <ConfigCard v-show="activeStep === 2" title="② 线性候选 μ" card-id="dlr-mu" :index="2">
-        <ParamCard label="输出掩码 λ_out" hint="两字十六进制；内部打包 (y<<16)|x">
-          <div class="xy-row">
-            <el-input v-model="form.lamX" maxlength="4" placeholder="7020" />
-            <span class="xy-sep">/</span>
-            <el-input v-model="form.lamY" maxlength="4" placeholder="6020" />
-          </div>
-        </ParamCard>
-        <ParamCard label="末段轮数 r₂" hint="q(μ) 在最后 r₂ 轮上取">
-          <el-input-number v-model="form.r2" :min="1" :max="6" />
-        </ParamCard>
-        <ParamCard label="μ 候选列表" hint="hex8 空格分隔；「精确补全 q」按当前 λ/r₂ 算精确相关度">
-          <el-input v-model="muManual" placeholder="00020000 60008000" />
-        </ParamCard>
-        <div class="btn-row">
-          <el-button :loading="linRunning" @click="submitLinCorr">精确补全 q</el-button>
-          <el-button data-testid="import-mu" @click="linImportOpen = true">从结果历史导入</el-button>
+        <div class="source-row">
+          <span class="source-lbl">候选来源</span>
+          <el-radio-group v-model="muSource" class="mode-switch">
+            <el-radio-button value="custom">自定义输入</el-radio-button>
+            <el-radio-button value="import">从结果历史导入</el-radio-button>
+          </el-radio-group>
         </div>
+
+        <!-- 来源 A：自定义输入 -->
+        <template v-if="muSource === 'custom'">
+          <ParamCard label="输出掩码 λ_out" hint="两字十六进制；内部打包 (y<<16)|x">
+            <div class="xy-row">
+              <el-input v-model="form.lamX" maxlength="4" placeholder="7020" />
+              <span class="xy-sep">/</span>
+              <el-input v-model="form.lamY" maxlength="4" placeholder="6020" />
+            </div>
+          </ParamCard>
+          <ParamCard label="末段轮数 r₂" hint="q(μ) 在最后 r₂ 轮上取">
+            <el-input-number v-model="form.r2" :min="1" :max="6" />
+          </ParamCard>
+          <div class="btn-row">
+            <el-button :loading="linRunning" data-testid="enum-mu" @click="submitLinCorr">
+              {{ explicitMus.length ? `精确补全 ${explicitMus.length} 个 μ` : '精确补全 q' }}
+            </el-button>
+          </div>
+          <ParamCard label="手填 μ 列表" hint="hex8 空格分隔；按当前 λ/r₂ 算精确相关度">
+            <el-input v-model="muManual" placeholder="00020000 60008000" />
+          </ParamCard>
+        </template>
+
+        <!-- 来源 B：结果历史导入 -->
+        <template v-else>
+          <div class="btn-row">
+            <el-button data-testid="import-mu" @click="linImportOpen = true">
+              {{ muImportMeta ? '重新导入' : '从结果历史导入' }}
+            </el-button>
+            <el-button
+              :loading="linRunning" data-testid="count-mu"
+              :disabled="!explicitMus.length" @click="submitLinCorr"
+            >
+              精确补全 {{ explicitMus.length }} 个 μ
+            </el-button>
+          </div>
+          <div v-if="muImportMeta" class="import-context mono">
+            来源 {{ muImportMeta.rounds }} 轮 · 末段 r₂={{ form.r2 }} ·
+            候选 {{ muImportMeta.count }} 个 · 权重 2^-{{ muImportMeta.weightMin }}…2^-{{ muImportMeta.weightMax }}
+          </div>
+          <div class="table-note">各候选按其来源 trail 的 λ_out 计算 q，与 STP 权重并排。</div>
+        </template>
+
         <el-alert v-if="linError" :title="linError" type="error" :closable="false" />
         <div v-if="linEnumCaption" class="enum-note mono">{{ linEnumCaption }}</div>
         <el-table
@@ -307,6 +369,14 @@ const form = reactive({
   mode: 'keyless' as 'keyless' | 'keyed',
   n: 100,
 })
+
+/** 候选来源两模式并列：自定义输入（表单基准） / 结果历史导入（来源端随 trail） */
+const deltaSource = ref<'custom' | 'import'>('custom')
+const muSource = ref<'custom' | 'import'>('custom')
+
+/** 导入上下文（记住来源轮数/切点/权重范围；阈值记忆进 deltaThreshold） */
+const deltaImportMeta = ref<null | { rounds: number; count: number; weightMin: number; weightMax: number }>(null)
+const muImportMeta = ref<null | { rounds: number; count: number; weightMin: number; weightMax: number }>(null)
 
 const deltaThreshold = ref(10)
 const deltaManual = ref('')
@@ -659,20 +729,53 @@ async function submitDeltaDist() {
   }
 }
 
+/** 手填 μ（优先）或勾选/导入的 μ；空列表 = 无显式候选 */
+const explicitMus = computed(() => {
+  const manual = muManual.value.trim()
+  if (manual) return manual.split(/\s+/)
+  return selectedMus.value
+})
+
 async function submitLinCorr() {
   linError.value = ''
-  const mus = parsedMus.value
-  if (!mus.length) { linError.value = 'μ 列表为空（先在上面填写）'; return }
   if (!HEX4.test(form.lamX) || !HEX4.test(form.lamY)) { linError.value = 'λ_out 非法'; return }
+  const mus = explicitMus.value
+  if (!mus.length) { linError.value = 'μ 列表为空（手填或从结果历史导入）'; return }
   linRunning.value = true
   linRows.value = []
   try {
-    const jobId = await startLinCorr(mus, packHex(form.lamX, form.lamY), form.r2)
+    // 逐候选取其来源 λ_out（导入行自带；手填 μ 用表单 λ）
+    const wanted = new Set(mus)
+    const byMu = new Map<string, { src: SrcMeta }[]>()
+    for (const r of muCandidates.value) {
+      if (!wanted.has(r.mu)) continue
+      const list = byMu.get(r.mu) ?? []
+      list.push(r)
+      byMu.set(r.mu, list)
+    }
+    const items: { lam: string; mu: string }[] = []
+    for (const m of mus) {
+      const rows = byMu.get(m)
+      if (!rows?.length) {
+        items.push({ lam: packHex(form.lamX, form.lamY), mu: m })
+        continue
+      }
+      for (const r of rows) {
+        items.push({ lam: r.src ? packHex(r.src.x, r.src.y) : packHex(form.lamX, form.lamY), mu: m })
+      }
+    }
+    const jobId = await startLinCorr(mus, packHex(form.lamX, form.lamY), form.r2, { items })
+    const ownSrc = items.every(it => it.lam === packHex(form.lamX, form.lamY))
+    linEnumCaption.value = ownSrc
+      ? `精确补全：λ_out ${form.lamX}/${form.lamY} · r₂=${form.r2} · 指定 μ ${items.length} 个（与 STP 权重并排）`
+      : `精确补全：r₂=${form.r2} · ${items.length} 个 μ 各按其来源 λ_out 计算（与 STP 权重并排）`
     const done = await waitFor(jobId)
-    linRows.value = ((done.result as { rows?: LinRowFE[] })?.rows ?? [])
-      .map((r) => ({ ...r, src: { x: form.lamX, y: form.lamY } }))
-    linEnumCaption.value = `补全配置：λ_out ${form.lamX}/${form.lamY} · r₂=${form.r2}`
-    selectedMus.value = mus
+    linRows.value = ((done.result as { rows?: (LinRowFE & { lam?: string })[] })?.rows ?? [])
+      .map(({ lam, ...rest }) => ({
+        ...rest,
+        // 引擎逐行回显 λ_out；旧引擎结果回退表单快照
+        src: lam ? unpackHex(lam) : { x: form.lamX, y: form.lamY },
+      }))
   } catch (e) {
     linError.value = e instanceof Error ? e.message : 'q 补全失败'
   } finally {
@@ -693,12 +796,14 @@ function waitFor(jobId: string): Promise<DlResearchJobStatus> {
   })
 }
 
-/** 差分结果导入：候选逐条携带来源 trail 的 Δ_in；切点对齐 r₁，初始端一致时自动带 Δ_in */
+/** 差分结果导入：切到导入模式（隐藏自定义输入项），记住来源轮数/切点/权重范围，
+ *  阈值记忆 = 最小 trail 权重（研究口径 Pr ≥ 2^-w）；初始端一致时自动带 Δ_in */
 function applyDiffImport(payload: {
   values: string[]
   candidates: { packed: string; weight: number; src: { x: string; y: string } | null }[]
   meta: { x: string; y: string } | null
   cut: number
+  rounds: number
 }) {
   deltaManual.value = '' // 导入优先于手填
   const incoming = payload.candidates
@@ -707,19 +812,29 @@ function applyDiffImport(payload: {
   const ks = new Set(incoming.map(r => srcKey(r.src)))
   importedDeltas.value = [...importedDeltas.value.filter((r) => !ks.has(srcKey(r.src))), ...incoming]
   selectedDeltas.value = payload.values
+  deltaSource.value = 'import'
   form.r1 = payload.cut
+  const ws = incoming.map(r => r.weight)
+  deltaImportMeta.value = {
+    rounds: payload.rounds,
+    count: incoming.length,
+    weightMin: Math.min(...ws),
+    weightMax: Math.max(...ws),
+  }
+  deltaThreshold.value = Math.min(...ws)
   if (payload.meta) {
     form.dx = payload.meta.x
     form.dy = payload.meta.y
   }
 }
 
-/** 线性结果导入：候选逐条携带来源 trail 的 λ_out；r₂ 对齐，一致时自动带 λ_out */
+/** 线性结果导入：切到导入模式，记住来源轮数/末段 r₂/权重范围；一致时自动带 λ_out */
 function applyLinImport(payload: {
   values: string[]
   candidates: { packed: string; weight: number; src: { x: string; y: string } | null }[]
   meta: { x: string; y: string } | null
   cut: number
+  rounds: number
 }) {
   muManual.value = ''
   const incoming = payload.candidates
@@ -727,7 +842,15 @@ function applyLinImport(payload: {
   const ks = new Set(incoming.map(r => srcKey(r.src)))
   importedMus.value = [...importedMus.value.filter((r) => !ks.has(srcKey(r.src))), ...incoming]
   selectedMus.value = payload.values
+  muSource.value = 'import'
   form.r2 = payload.cut
+  const ws = incoming.map(r => r.weight)
+  muImportMeta.value = {
+    rounds: payload.rounds,
+    count: incoming.length,
+    weightMin: Math.min(...ws),
+    weightMax: Math.max(...ws),
+  }
   if (payload.meta) {
     form.lamX = payload.meta.x
     form.lamY = payload.meta.y
@@ -850,7 +973,35 @@ defineExpose({
   word-break: break-all;
 }
 
+// ①② 候选来源模式行：并列选择（自定义输入 / 结果历史导入）
+.source-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+
+  .source-lbl {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #52605d;
+    white-space: nowrap;
+  }
+}
+
+// 导入上下文行：状态条（明显区别于注释的弱化灰）
+.import-context {
+  display: inline-block;
+  padding: 5px 10px;
+  margin: 2px 0 8px;
+  background: #eef4f2;
+  border: 1px solid rgba(13, 148, 136, 0.28);
+  border-radius: 6px;
+  font-size: 12px;
+  color: #0f3d37;
+}
+
 // ①② 候选表：枚举配置快照 + 图例说明 + 无来源占位
+// 层级：状态行(enum-note) 深于 说明(table-note/selected-note) 弱灰
 .enum-note,
 .table-note {
   margin: 6px 0;
@@ -859,7 +1010,13 @@ defineExpose({
 }
 
 .enum-note {
-  color: #52605d;
+  color: #3d4a47;
+  font-weight: 500;
+}
+
+.table-note {
+  font-size: 11.5px;
+  color: var(--text-muted, #94a3b8);
 }
 
 .src-null {

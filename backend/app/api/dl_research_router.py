@@ -225,9 +225,23 @@ async def start_delta_dist(payload: dict = Body(...)):
 
 @router.post("/dl-research/lin-corr")
 async def start_lin_corr(payload: dict = Body(...)):
+    rounds = _parse_rounds(payload.get("rounds"))
+    # items 模式：逐候选携带来源 λ_out（导入 μ 各按其 trail 的 λ_out 计算）
+    if payload.get("items"):
+        items = payload["items"]
+        if not isinstance(items, list) or len(items) > 256:
+            raise HTTPException(status_code=400, detail="items 必须是 ≤256 的列表")
+        norm = []
+        for it in items:
+            if not isinstance(it, dict):
+                raise HTTPException(status_code=400, detail="items 元素必须是 {lam,mu}")
+            norm.append({
+                "lam": _parse_hex8(it.get("lam"), "items.lam"),
+                "mu": _parse_hex8(it.get("mu"), "items.mu"),
+            })
+        return _start_job("lin-corr", {"items": norm, "rounds": rounds})
     mus = _parse_hex8_list(payload.get("mus"), "mus", required=True)
     lam = _parse_hex8(payload.get("lam"), "lam")
-    rounds = _parse_rounds(payload.get("rounds"))
     return _start_job("lin-corr", {"mus": mus, "lam": lam, "rounds": rounds})
 
 

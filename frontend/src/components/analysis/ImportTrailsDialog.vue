@@ -92,7 +92,8 @@ const emit = defineEmits<{
       src: { x: string; y: string } | null // 差分→该 trail 的 Δ_in；线性→该 trail 的 λ_out
     }[]
     meta: { x: string; y: string } | null  // 所选 trail 初始端一致时的公共值（供表单自动带参）
-    cut: number
+    cut: number                            // 切点（差分 r₁ / 线性 r₂）
+    rounds: number                         // 来源结果的整段轮数 R
   }): void
 }>()
 
@@ -209,6 +210,7 @@ function confirm() {
     candidates: deduped.value,
     meta: meta.value,
     cut: cut.value,
+    rounds: R.value,
   })
   emit('update:modelValue', false)
 }
