@@ -46,19 +46,17 @@ vi.mock('@/api/analyze/dlResearch', async (importOriginal) => {
 
 import DlResearchPanel from './DlResearchPanel.vue'
 
-/** 构造 ImportTrailsDialog 的 confirm 载荷（candidates 逐条携带来源端） */
+/** 构造 ImportTrailsDialog 的 confirm 载荷（candidates 逐条携带来源端；rounds = 来源轮数） */
 function importPayload(
   values: string[],
   weightOf: Record<string, number>,
   meta: { x: string; y: string } | null,
-  cut: number,
-  rounds = cut,
+  rounds: number,
 ) {
   return {
     values,
     candidates: values.map(v => ({ packed: v, weight: weightOf[v] ?? 0, src: meta })),
     meta,
-    cut,
     rounds,
   }
 }
@@ -154,7 +152,7 @@ describe('DlResearchPanel', () => {
     expect(w.text()).toContain('预计还需')
   })
 
-  it('导入差分结果：δ 候选带权重、Δ_in 与切点自动对齐', async () => {
+  it('导入差分结果：δ 候选带权重、r₁ 对齐来源轮数', async () => {
     const w = mountPanel()
     await flushPromises()
     const vm = w.vm as any
@@ -162,12 +160,12 @@ describe('DlResearchPanel', () => {
       ['80008000', '81028100'],
       { '80008000': 5, '81028100': 7 },
       { x: '2800', y: '0010' },
-      2, 4,   // 切点 r₁=2，来源结果 4 轮
+      4,   // 来源结果 4 轮 → r₁ = 4（无切点概念）
     ))
     expect(vm.selectedDeltas).toEqual(['80008000', '81028100'])
     expect(vm.form.dx).toBe('2800')
     expect(vm.form.dy).toBe('0010')
-    expect(vm.form.r1).toBe(2)
+    expect(vm.form.r1).toBe(4)
     // 导入切到导入模式，记住来源轮数/权重范围，阈值记忆 = 最小 trail 权重
     expect(vm.deltaSource).toBe('import')
     expect(vm.deltaImportMeta).toEqual({ rounds: 4, count: 2, weightMin: 5, weightMax: 7 })

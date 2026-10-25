@@ -76,15 +76,15 @@ describe('ImportTrailsDialog', () => {
     expect(bodyText()).toContain('没有差分分析结果')
   })
 
-  it('差分：按切点提取 δ、去重取最小权重、逐候选携带 Δ_in', async () => {
+  it('差分：δ 取 trail 末轮输出、逐候选携带 Δ_in 与来源轮数', async () => {
     seedStore('differential')
-    const w = mountDialog({ defaultCut: 1 })
+    const w = mountDialog({})
     await flushPromises()
 
-    // 切点 r1=1 → 两条 trail 边界同为 (8000,8000)，Δ_in 也相同 → 去重 1 个候选，权重取 5
-    expect(bodyText()).toContain('8000/8000')
+    // δ = 末轮输出（R=2）：两条 trail 的末轮输出不同（840a/840a、8001/8000）
+    expect(bodyText()).toContain('840a/840a')
+    expect(bodyText()).toContain('8001/8000')
     expect(bodyText()).toContain('2800/0010')
-    expect(bodyText()).toContain('去重后 1 个候选')
 
     clickConfirm()
     await flushPromises()
@@ -93,15 +93,16 @@ describe('ImportTrailsDialog', () => {
     const [payload] = emitted![0] as [{
       values: string[]
       candidates: { packed: string; weight: number; src: { x: string; y: string } | null }[]
-      meta: { x: string; y: string } | null; cut: number; rounds: number
+      meta: { x: string; y: string } | null; rounds: number
     }]
-    expect(payload.values).toEqual(['80008000'])
+    // 同 Δ_in 不同末轮输出 → 2 个候选，各自带 Δ_in
     expect(payload.candidates).toEqual([
-      { packed: '80008000', weight: 5, src: { x: '2800', y: '0010' } },
+      { packed: '840a840a', weight: 5, src: { x: '2800', y: '0010' } },
+      { packed: '80008001', weight: 7, src: { x: '2800', y: '0010' } },
     ])
+    expect(payload.values).toEqual(['840a840a', '80008001'])
     expect(payload.meta).toEqual({ x: '2800', y: '0010' })
-    expect(payload.cut).toBe(1)
-    expect(payload.rounds).toBe(2)   // 来源结果整段轮数
+    expect(payload.rounds).toBe(2)   // 轮数即来源结果的轮数，无切点概念
   })
 
   it('差分：各 trail 初始差分不同时仍逐条携带各自 Δ_in（meta 为 null）', async () => {
@@ -111,7 +112,7 @@ describe('ImportTrailsDialog', () => {
       input1_r1: i === 0 ? '0x2800' : '0x0040',
     }))
     seedStore('differential', mixed)
-    const w = mountDialog({ defaultCut: 1 })
+    const w = mountDialog({})
     await flushPromises()
 
     clickConfirm()
@@ -119,21 +120,20 @@ describe('ImportTrailsDialog', () => {
     const [payload] = w.emitted('confirm')![0] as [{
       values: string[]
       candidates: { packed: string; weight: number; src: { x: string; y: string } | null }[]
-      meta: { x: string; y: string } | null; cut: number
+      meta: { x: string; y: string } | null; rounds: number
     }]
     // 初始差分不同 → 不自动带参，但候选各自携带来源 Δ_in
     expect(payload.meta).toBeNull()
     expect(payload.candidates).toEqual([
-      { packed: '80008000', weight: 5, src: { x: '2800', y: '0010' } },
-      { packed: '80008000', weight: 7, src: { x: '0040', y: '0010' } },
+      { packed: '840a840a', weight: 5, src: { x: '2800', y: '0010' } },
+      { packed: '80008001', weight: 7, src: { x: '0040', y: '0010' } },
     ])
-    // packed 唯一列表去重（相同 δ 只进一次勾选）
-    expect(payload.values).toEqual(['80008000'])
+    expect(payload.values).toEqual(['840a840a', '80008001'])
   })
 
-  it('线性：r₂=1 取第 R−1 轮边界为 μ，逐候选携带各自 λ_out', async () => {
+  it('线性：μ 取 trail 输入掩码，逐候选携带各自 λ_out', async () => {
     seedStore('linear')
-    const w = mountDialog({ domain: 'linear', defaultCut: 1 })
+    const w = mountDialog({ domain: 'linear' })
     await flushPromises()
     clickConfirm()
     await flushPromises()
@@ -143,15 +143,16 @@ describe('ImportTrailsDialog', () => {
     const [payload] = emitted![0] as [{
       values: string[]
       candidates: { packed: string; weight: number; src: { x: string; y: string } | null }[]
-      meta: { x: string; y: string } | null; cut: number
+      meta: { x: string; y: string } | null; rounds: number
     }]
-    // r2=1 → 边界 = 第 1 轮输出（两条 trail 同为 8000/8000）；
-    // λ_out = 各 trail 输出掩码（第 2 轮）不同 → 按来源端分成 2 个候选
+    // μ = trail 输入掩码（两条同为 2800/0010）；λ_out = 各 trail 输出掩码（不同）
+    // → 按（λ_out|packed）分成 2 个候选
     expect(payload.candidates).toEqual([
-      { packed: '80008000', weight: 5, src: { x: '840a', y: '840a' } },
-      { packed: '80008000', weight: 7, src: { x: '8001', y: '8000' } },
+      { packed: '00102800', weight: 5, src: { x: '840a', y: '840a' } },
+      { packed: '00102800', weight: 7, src: { x: '8001', y: '8000' } },
     ])
-    expect(payload.values).toEqual(['80008000'])
+    expect(payload.values).toEqual(['00102800'])
     expect(payload.meta).toBeNull()
+    expect(payload.rounds).toBe(2)
   })
 })

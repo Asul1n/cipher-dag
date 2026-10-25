@@ -22,14 +22,11 @@
           <el-option v-for="e in entries" :key="e.id" :value="e.id"
             :label="`${e.time} · ${e.algorithm} · ${e.rounds}轮 · ${e.trailCount}条轨迹`" />
         </el-select>
-        <span class="lbl cut-lbl">{{ domain === 'differential' ? '切点 r₁' : '末段 r₂' }}</span>
-        <el-select v-model="cut" style="width: 90px" size="small">
-          <el-option v-for="c in cutChoices" :key="c" :value="c" :label="String(c)" />
-        </el-select>
       </div>
       <div class="hint">
-        默认取整段（{{ domain === 'differential' ? 'r₁=轮数：δ 取 trail 末轮输出差分' : 'r₂=轮数：μ 取 trail 输入掩码' }}）；
-        调小切点则在对应轮边界取值。
+        {{ domain === 'differential'
+          ? 'δ 取每条 trail 的末轮输出差分，轮数即来源结果的轮数（无切点概念）'
+          : 'μ 取每条 trail 的输入掩码，末段 r₂ 即来源结果的轮数' }}
       </div>
 
       <el-table :data="trailRows" size="small" max-height="320"
@@ -78,8 +75,6 @@ import { useResultsStore, type ResultsHistory } from '@/stores/useResultsStore'
 const props = defineProps<{
   modelValue: boolean
   domain: 'differential' | 'linear'
-  /** 打开时的默认切点 */
-  defaultCut?: number
 }>()
 
 const emit = defineEmits<{
@@ -92,14 +87,12 @@ const emit = defineEmits<{
       src: { x: string; y: string } | null // 差分→该 trail 的 Δ_in；线性→该 trail 的 λ_out
     }[]
     meta: { x: string; y: string } | null  // 所选 trail 初始端一致时的公共值（供表单自动带参）
-    cut: number                            // 切点（差分 r₁ / 线性 r₂）
-    rounds: number                         // 来源结果的整段轮数 R
+    rounds: number                         // 来源结果的整段轮数 R（δ/μ 的边界由它唯一决定，无切点概念）
   }): void
 }>()
 
 const store = useResultsStore()
 const entryId = ref<string>('')
-const cut = ref(1)
 const picked = ref<TrailRow[]>([])
 
 interface EntryMeta { id: string; time: string; algorithm: string; rounds: number; trailCount: number; item: ResultsHistory }
@@ -122,7 +115,7 @@ const entries = computed<EntryMeta[]>(() =>
 
 const entry = computed(() => entries.value.find(e => e.id === entryId.value) ?? null)
 
-/** trail 列表（buildTrails 的分支序列 → cut 边界的 x/y 字） */
+/** trail 列表（buildTrails 的分支序列 → 边界的 x/y 字） */
 const trails = computed(() => {
   const sols = entry.value?.item.data?.data?.solutions
   if (!sols?.length) return []
@@ -131,17 +124,12 @@ const trails = computed(() => {
 
 const R = computed(() => (trails.value[0]?.branchValues[0]?.length ?? 1) - 1)
 
-const cutChoices = computed(() => {
-  // 差分：r₁ ∈ 1..R；线性：r₂ ∈ 1..R（R−r₂=0 即 trail 输入掩码）
-  return Array.from({ length: R.value }, (_, i) => i + 1)
-})
-
 const trailRows = computed<TrailRow[]>(() => {
   const t = trails.value
   if (!t.length) return []
-  // 边界取值：差分在第 cut 轮，线性在第 R−cut 轮；
+  // 边界由轮数唯一决定：差分 δ = trail 末轮输出（第 R 列），线性 μ = trail 输入掩码（第 0 列）；
   // 溯源端：差分 = 初始差分（第 0 列），线性 = 输出掩码（第 R 列）——逐 trail 各自携带
-  const r = props.domain === 'differential' ? cut.value : R.value - cut.value
+  const r = props.domain === 'differential' ? R.value : 0
   const sr = props.domain === 'differential' ? 0 : R.value
   return t.map(tr => {
     const x = word(tr.branchValues[0]?.[r])
@@ -193,12 +181,6 @@ const meta = computed<{ x: string; y: string } | null>(() => {
 watch(() => props.modelValue, open => {
   if (!open) return
   if (!entryId.value && entries.value.length) entryId.value = entries.value[0]!.id
-  // 默认切点 = 整段（差分 r₁=R：δ 取 trail 末轮输出；线性 r₂=R：μ 取 trail 输入掩码）。
-  // 显式传入且在范围内的 defaultCut 才生效。
-  const want = (props.defaultCut && props.defaultCut >= 1 && props.defaultCut <= R.value)
-    ? props.defaultCut
-    : R.value
-  cut.value = want
   picked.value = trailRows.value.slice(0, 64) // 默认勾选前 64 条（引擎候选同上限量级）
 }, { immediate: true })
 
@@ -209,7 +191,6 @@ function confirm() {
     values: [...new Set(deduped.value.map(d => d.packed))],
     candidates: deduped.value,
     meta: meta.value,
-    cut: cut.value,
     rounds: R.value,
   })
   emit('update:modelValue', false)

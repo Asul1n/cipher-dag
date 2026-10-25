@@ -67,8 +67,8 @@
             </el-button>
           </div>
           <div v-if="deltaImportMeta" class="import-context mono">
-            来源 {{ deltaImportMeta.rounds }} 轮 · 切点 r₁={{ form.r1 }} ·
-            候选 {{ deltaImportMeta.count }} 个 · 权重 2^-{{ deltaImportMeta.weightMin }}…2^-{{ deltaImportMeta.weightMax }}
+            来源 {{ deltaImportMeta.rounds }} 轮 · 候选 {{ deltaImportMeta.count }} 个 ·
+            权重 2^-{{ deltaImportMeta.weightMin }}…2^-{{ deltaImportMeta.weightMax }}
             · 阈值记忆 2^-{{ deltaThreshold }}
           </div>
           <div class="table-note">各候选按其来源 trail 的 Δ_in 计数，与 STP 权重并排。</div>
@@ -154,8 +154,8 @@
             </el-button>
           </div>
           <div v-if="muImportMeta" class="import-context mono">
-            来源 {{ muImportMeta.rounds }} 轮 · 末段 r₂={{ form.r2 }} ·
-            候选 {{ muImportMeta.count }} 个 · 权重 2^-{{ muImportMeta.weightMin }}…2^-{{ muImportMeta.weightMax }}
+            来源 {{ muImportMeta.rounds }} 轮 · 候选 {{ muImportMeta.count }} 个 ·
+            权重 2^-{{ muImportMeta.weightMin }}…2^-{{ muImportMeta.weightMax }}
           </div>
           <div class="table-note">各候选按其来源 trail 的 λ_out 计算 q，与 STP 权重并排。</div>
         </template>
@@ -548,17 +548,17 @@ const comboPreview = computed(() => {
   return out
 })
 
-/** 导入候选的来源切点与当前切分不一致 → p/q 大概率全 0（δ 是特定轮边界上的值）。
+/** 导入候选的来源轮数与当前切分不一致 → p/q 大概率全 0（δ 是特定轮边界上的值）。
  *  导入时会自动对齐 r₁/r₂，这里只拦「对齐之后又被手改」的情况。 */
 const cutWarnings = computed(() => {
   const out: string[] = []
   const dCut = new Set(importedDeltas.value.map((d) => d.cut))
   if (dCut.size && ![...dCut].includes(form.r1)) {
-    out.push(`导入的 δ 来自第 ${[...dCut].join('/')} 轮边界，当前 r₁=${form.r1}——不一致时这些 δ 在该边界计数为 0（p 全 0）`)
+    out.push(`导入的 δ 来自 ${[...dCut].join('/')} 轮的 trail，当前 r₁=${form.r1}——不一致时这些 δ 在该边界计数为 0（p 全 0）`)
   }
   const mCut = new Set(importedMus.value.map((m) => m.cut))
   if (mCut.size && ![...mCut].includes(form.r2)) {
-    out.push(`导入的 μ 来自第 ${[...mCut].join('/')} 轮边界，当前 r₂=${form.r2}——不一致时 μ→λ 相关度多为 0（q 全 0）`)
+    out.push(`导入的 μ 来自 ${[...mCut].join('/')} 轮的 trail，当前 r₂=${form.r2}——不一致时 μ→λ 相关度多为 0（q 全 0）`)
   }
   return out
 })
@@ -796,24 +796,23 @@ function waitFor(jobId: string): Promise<DlResearchJobStatus> {
   })
 }
 
-/** 差分结果导入：切到导入模式（隐藏自定义输入项），记住来源轮数/切点/权重范围，
- *  阈值记忆 = 最小 trail 权重（研究口径 Pr ≥ 2^-w）；初始端一致时自动带 Δ_in */
+/** 差分结果导入：切到导入模式，δ 边界 = 来源轮数（无切点概念），r₁ 对齐来源轮数，
+ *  阈值记忆 = 最小 trail 权重；初始端一致时自动带 Δ_in */
 function applyDiffImport(payload: {
   values: string[]
   candidates: { packed: string; weight: number; src: { x: string; y: string } | null }[]
   meta: { x: string; y: string } | null
-  cut: number
   rounds: number
 }) {
   deltaManual.value = '' // 导入优先于手填
   const incoming = payload.candidates
-    .map(c => ({ delta: c.packed, weight: c.weight, cut: payload.cut, src: c.src }))
+    .map(c => ({ delta: c.packed, weight: c.weight, cut: payload.rounds, src: c.src }))
   // 同来源端（同 Δ_in）重导替换、异来源端追加——支持多个差分结果并排比较
   const ks = new Set(incoming.map(r => srcKey(r.src)))
   importedDeltas.value = [...importedDeltas.value.filter((r) => !ks.has(srcKey(r.src))), ...incoming]
   selectedDeltas.value = payload.values
   deltaSource.value = 'import'
-  form.r1 = payload.cut
+  form.r1 = payload.rounds
   const ws = incoming.map(r => r.weight)
   deltaImportMeta.value = {
     rounds: payload.rounds,
@@ -828,22 +827,21 @@ function applyDiffImport(payload: {
   }
 }
 
-/** 线性结果导入：切到导入模式，记住来源轮数/末段 r₂/权重范围；一致时自动带 λ_out */
+/** 线性结果导入：μ 边界 = trail 输入掩码，r₂ 对齐来源轮数；一致时自动带 λ_out */
 function applyLinImport(payload: {
   values: string[]
   candidates: { packed: string; weight: number; src: { x: string; y: string } | null }[]
   meta: { x: string; y: string } | null
-  cut: number
   rounds: number
 }) {
   muManual.value = ''
   const incoming = payload.candidates
-    .map(c => ({ mu: c.packed, weight: c.weight, cut: payload.cut, src: c.src }))
+    .map(c => ({ mu: c.packed, weight: c.weight, cut: payload.rounds, src: c.src }))
   const ks = new Set(incoming.map(r => srcKey(r.src)))
   importedMus.value = [...importedMus.value.filter((r) => !ks.has(srcKey(r.src))), ...incoming]
   selectedMus.value = payload.values
   muSource.value = 'import'
-  form.r2 = payload.cut
+  form.r2 = payload.rounds
   const ws = incoming.map(r => r.weight)
   muImportMeta.value = {
     rounds: payload.rounds,
