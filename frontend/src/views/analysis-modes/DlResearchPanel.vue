@@ -1107,11 +1107,14 @@ defineExpose({
 }
 
 // ③ 切分行：r₁/r₂ 只读派生值（芯片），只有 r_m 可编辑
+// 芯片与输入框同高（32px）同视觉重量，值居中深色
 .split-chip {
-  display: inline-block;
-  min-width: 34px;
-  padding: 4px 8px;
-  text-align: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  min-width: 48px;
+  padding: 0 10px;
   background: #f6f5f1;
   border: 1px solid rgba(20, 31, 29, 0.14);
   border-radius: 6px;
@@ -1127,6 +1130,17 @@ defineExpose({
 
 .split-row {
   gap: 8px;
+
+  :deep(.el-input-number) {
+    width: 72px;
+    flex: none;
+  }
+
+  :deep(.el-input__inner) {
+    color: #14201d;
+    font-weight: 600;
+    text-align: center;
+  }
 }
 
 .prog {
