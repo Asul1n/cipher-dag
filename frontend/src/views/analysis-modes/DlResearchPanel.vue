@@ -38,7 +38,16 @@
           <el-button data-testid="import-delta" @click="diffImportOpen = true">从结果历史导入</el-button>
         </div>
         <el-alert v-if="deltaError" :title="deltaError" type="error" :closable="false" />
-        <el-table v-if="deltaCandidates.length" :data="deltaCandidates" size="small" max-height="300">
+        <div v-if="deltaEnumCaption" class="enum-note mono">{{ deltaEnumCaption }}</div>
+        <el-table
+          v-if="deltaCandidates.length" :data="deltaCandidates"
+          size="small" max-height="300" :span-method="deltaSpanMethod"
+        >
+          <el-table-column label="Δ_in" width="100">
+            <template #default="{ row }">
+              <span class="mono">{{ row.src ? `${row.src.x}/${row.src.y}` : '—' }}</span>
+            </template>
+          </el-table-column>
           <el-table-column label="δ (x/y)">
             <template #default="{ row }"><span class="mono">{{ pretty(row.delta) }}</span></template>
           </el-table-column>
@@ -49,10 +58,13 @@
           </el-table-column>
           <el-table-column label="来源权重（trail）" width="140">
             <template #default="{ row }">
-              <span class="mono">{{ row.weight !== undefined ? `2^-${row.weight}` : '—' }}</span>
+              <span class="mono" :class="{ 'src-null': row.weight === undefined }">{{ weightCell(row) }}</span>
             </template>
           </el-table-column>
         </el-table>
+        <div v-if="deltaCandidates.length" class="table-note">
+          Δ_in 相同的行合并显示；来源权重仅导入的 trail 行有值（2^-w），精确枚举行标「枚举」。
+        </div>
         <div class="selected-note mono" v-if="selectedDeltas.length">
           已选 δ：{{ selectedDeltas.join(' ') }}
         </div>
@@ -81,7 +93,16 @@
           <el-button data-testid="import-mu" @click="linImportOpen = true">从结果历史导入</el-button>
         </div>
         <el-alert v-if="linError" :title="linError" type="error" :closable="false" />
-        <el-table v-if="muCandidates.length" :data="muCandidates" size="small" max-height="300">
+        <div v-if="linEnumCaption" class="enum-note mono">{{ linEnumCaption }}</div>
+        <el-table
+          v-if="muCandidates.length" :data="muCandidates"
+          size="small" max-height="300" :span-method="muSpanMethod"
+        >
+          <el-table-column label="λ_out" width="100">
+            <template #default="{ row }">
+              <span class="mono">{{ row.src ? `${row.src.x}/${row.src.y}` : '—' }}</span>
+            </template>
+          </el-table-column>
           <el-table-column label="μ (x/y)">
             <template #default="{ row }"><span class="mono">{{ pretty(row.mu) }}</span></template>
           </el-table-column>
@@ -92,10 +113,13 @@
           </el-table-column>
           <el-table-column label="来源权重（trail）" width="140">
             <template #default="{ row }">
-              <span class="mono">{{ row.weight !== undefined ? `2^-${row.weight}` : '—' }}</span>
+              <span class="mono" :class="{ 'src-null': row.weight === undefined }">{{ weightCell(row) }}</span>
             </template>
           </el-table-column>
         </el-table>
+        <div v-if="muCandidates.length" class="table-note">
+          λ_out 相同的行合并显示；来源权重仅导入的 trail 行有值（2^-w），精确补全行标「枚举」。
+        </div>
       </ConfigCard>
 
       <!-- ③ 组合计算 -->
@@ -280,39 +304,89 @@ const form = reactive({
 const deltaThreshold = ref(10)
 const deltaManual = ref('')
 const muManual = ref('')
-const deltaRows = ref<DeltaRowFE[]>([])
-const linRows = ref<LinRowFE[]>([])
-/** 从结果历史导入的候选（带 trail 权重溯源 + 来源切点，用于切分失配提醒） */
-const importedDeltas = ref<{ delta: string; weight: number; cut: number }[]>([])
-const importedMus = ref<{ mu: string; weight: number; cut: number }[]>([])
+/** 引擎精确枚举行（src = 枚举时的 Δ_in/λ_out 快照，改表单不影响已得结果的溯源） */
+const deltaRows = ref<(DeltaRowFE & { src: { x: string; y: string } | null })[]>([])
+const linRows = ref<(LinRowFE & { src: { x: string; y: string } | null })[]>([])
+/** 枚举/补全时的配置快照（表格上方展示，回答「这些结果是怎么来的」） */
+const deltaEnumCaption = ref('')
+const linEnumCaption = ref('')
+/** 从结果历史导入的候选（trail 权重 + 来源切点 + 来源 Δ_in/λ_out） */
+const importedDeltas = ref<{ delta: string; weight: number; cut: number; src: { x: string; y: string } | null }[]>([])
+const importedMus = ref<{ mu: string; weight: number; cut: number; src: { x: string; y: string } | null }[]>([])
 const diffImportOpen = ref(false)
 const linImportOpen = ref(false)
 const selectedDeltas = ref<string[]>([])
 const selectedMus = ref<string[]>([])
 const baselines = ref<BaselineEntry[]>([])
 
-/** ① 的合并候选表：引擎精确枚举（Pr）∪ 历史导入（trail 权重），同一 δ 保留两列来源 */
+type SrcMeta = { x: string; y: string } | null
+
+const srcKey = (s: SrcMeta) => (s ? `${s.x}/${s.y}` : '—')
+
+/** ① 的合并候选表：引擎精确枚举（Pr）∪ 历史导入（trail 权重）。
+ *  行身份 = (来源 Δ_in, δ)：同源同 δ 合并两列取长；不同来源的分组连续排列，
+ *  供表格首列按 Δ_in 合并单元格（span-method 要求同组相邻）。 */
 const deltaCandidates = computed(() => {
-  const byKey = new Map<string, { delta: string; prob?: number; weight?: number }>()
-  for (const r of deltaRows.value) byKey.set(r.delta, { delta: r.delta, prob: r.prob })
-  for (const r of importedDeltas.value) {
-    const cur = byKey.get(r.delta) ?? { delta: r.delta }
-    cur.weight = r.weight
-    byKey.set(r.delta, cur)
+  const groups = new Map<string, { delta: string; src: SrcMeta; prob?: number; weight?: number }[]>()
+  const push = (key: string, row: { delta: string; src: SrcMeta; prob?: number; weight?: number }) => {
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key)!.push(row)
   }
-  return [...byKey.values()]
+  for (const r of deltaRows.value) {
+    push(`${srcKey(r.src)}|${r.delta}`, { delta: r.delta, src: r.src, prob: r.prob })
+  }
+  for (const r of importedDeltas.value) {
+    const key = `${srcKey(r.src)}|${r.delta}`
+    const g = groups.get(key)
+    if (g) g[0]!.weight = r.weight
+    else push(key, { delta: r.delta, src: r.src, weight: r.weight })
+  }
+  return [...groups.values()].flat()
 })
 
 const muCandidates = computed(() => {
-  const byKey = new Map<string, { mu: string; q?: number; weight?: number }>()
-  for (const r of linRows.value) byKey.set(r.mu, { mu: r.mu, q: r.q })
-  for (const r of importedMus.value) {
-    const cur = byKey.get(r.mu) ?? { mu: r.mu }
-    cur.weight = r.weight
-    byKey.set(r.mu, cur)
+  const groups = new Map<string, { mu: string; src: SrcMeta; q?: number; weight?: number }[]>()
+  const push = (key: string, row: { mu: string; src: SrcMeta; q?: number; weight?: number }) => {
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key)!.push(row)
   }
-  return [...byKey.values()]
+  for (const r of linRows.value) {
+    push(`${srcKey(r.src)}|${r.mu}`, { mu: r.mu, src: r.src, q: r.q })
+  }
+  for (const r of importedMus.value) {
+    const key = `${srcKey(r.src)}|${r.mu}`
+    const g = groups.get(key)
+    if (g) g[0]!.weight = r.weight
+    else push(key, { mu: r.mu, src: r.src, weight: r.weight })
+  }
+  return [...groups.values()].flat()
 })
+
+/** 首列（Δ_in/λ_out）按来源合并单元格：同组首行 rowspan=组大小，其余 0。
+ *  注意：Element Plus 对 spanMethod 返回 {} 会当作隐藏（rowspan undefined），
+ *  默认格必须显式返回 {rowspan:1, colspan:1}。 */
+const SPAN_DEFAULT = { rowspan: 1, colspan: 1 }
+
+function makeSrcSpan(rowsGetter: () => { src: SrcMeta }[]) {
+  return ({ rowIndex, columnIndex }: { rowIndex: number; columnIndex: number }) => {
+    if (columnIndex !== 0) return SPAN_DEFAULT
+    const rows = rowsGetter()
+    const same = (a: { src: SrcMeta }, b: { src: SrcMeta }) => srcKey(a.src) === srcKey(b.src)
+    if (rowIndex > 0 && same(rows[rowIndex - 1]!, rows[rowIndex]!)) return { rowspan: 0, colspan: 0 }
+    let span = 1
+    while (rowIndex + span < rows.length && same(rows[rowIndex + span]!, rows[rowIndex]!)) span++
+    return { rowspan: span, colspan: 1 }
+  }
+}
+const deltaSpanMethod = makeSrcSpan(() => deltaCandidates.value)
+const muSpanMethod = makeSrcSpan(() => muCandidates.value)
+
+/** 来源权重单元格：导入 trail → 2^-w；引擎枚举 → 「枚举」（无 trail 权重可言）。 */
+function weightCell(row: { weight?: number; prob?: number; q?: number }): string {
+  if (row.weight !== undefined) return `2^-${row.weight}`
+  if (row.prob !== undefined || row.q !== undefined) return '枚举'
+  return '—'
+}
 
 const deltaRunning = ref(false)
 const linRunning = ref(false)
@@ -514,7 +588,9 @@ async function submitDeltaDist() {
   try {
     const jobId = await startDeltaDist({ x: form.dx, y: form.dy }, form.r1, 64, deltaThreshold.value)
     const done = await waitFor(jobId)
-    deltaRows.value = (done.result as { rows?: DeltaRowFE[] })?.rows ?? []
+    deltaRows.value = ((done.result as { rows?: DeltaRowFE[] })?.rows ?? [])
+      .map((r) => ({ ...r, src: { x: form.dx, y: form.dy } }))
+    deltaEnumCaption.value = `枚举配置：Δ_in ${form.dx}/${form.dy} · r₁=${form.r1} · Pr ≥ 2^-${deltaThreshold.value}`
     selectedDeltas.value = deltaRows.value.slice(0, 8).map((r) => r.delta)
   } catch (e) {
     deltaError.value = e instanceof Error ? e.message : 'δ 枚举失败'
@@ -533,7 +609,9 @@ async function submitLinCorr() {
   try {
     const jobId = await startLinCorr(mus, packHex(form.lamX, form.lamY), form.r2)
     const done = await waitFor(jobId)
-    linRows.value = (done.result as { rows?: LinRowFE[] })?.rows ?? []
+    linRows.value = ((done.result as { rows?: LinRowFE[] })?.rows ?? [])
+      .map((r) => ({ ...r, src: { x: form.lamX, y: form.lamY } }))
+    linEnumCaption.value = `补全配置：λ_out ${form.lamX}/${form.lamY} · r₂=${form.r2}`
     selectedMus.value = mus
   } catch (e) {
     linError.value = e instanceof Error ? e.message : 'q 补全失败'
@@ -563,7 +641,11 @@ function applyDiffImport(payload: {
   cut: number
 }) {
   deltaManual.value = '' // 导入优先于手填
-  importedDeltas.value = payload.values.map(v => ({ delta: v, weight: payload.weightOf[v] ?? 0, cut: payload.cut }))
+  const incoming = payload.values
+    .map(v => ({ delta: v, weight: payload.weightOf[v] ?? 0, cut: payload.cut, src: payload.meta }))
+  // 同来源（同 Δ_in）重导替换、异来源追加——支持多个差分结果并排比较
+  const k = srcKey(payload.meta)
+  importedDeltas.value = [...importedDeltas.value.filter((r) => srcKey(r.src) !== k), ...incoming]
   selectedDeltas.value = payload.values
   form.r1 = payload.cut
   if (payload.meta) {
@@ -580,7 +662,10 @@ function applyLinImport(payload: {
   cut: number
 }) {
   muManual.value = ''
-  importedMus.value = payload.values.map(v => ({ mu: v, weight: payload.weightOf[v] ?? 0, cut: payload.cut }))
+  const incoming = payload.values
+    .map(v => ({ mu: v, weight: payload.weightOf[v] ?? 0, cut: payload.cut, src: payload.meta }))
+  const k = srcKey(payload.meta)
+  importedMus.value = [...importedMus.value.filter((r) => srcKey(r.src) !== k), ...incoming]
   selectedMus.value = payload.values
   form.r2 = payload.cut
   if (payload.meta) {
@@ -703,6 +788,22 @@ defineExpose({
   font-size: 12px;
   color: var(--text-secondary);
   word-break: break-all;
+}
+
+// ①② 候选表：枚举配置快照 + 图例说明 + 无来源占位
+.enum-note,
+.table-note {
+  margin: 6px 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.enum-note {
+  color: #52605d;
+}
+
+.src-null {
+  color: var(--text-muted, #94a3b8);
 }
 
 .prog {

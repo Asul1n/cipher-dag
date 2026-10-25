@@ -22,9 +22,11 @@ vi.mock('@/components/results/DlResearchResult.vue', () => ({
   default: { template: '<div data-testid="dl-research-result" />' },
 }))
 
-const { startCorrelateSpy, startThreeCutSpy, getBaselinesSpy, getJobSpy } = vi.hoisted(() => ({
+const { startCorrelateSpy, startThreeCutSpy, startDeltaDistSpy, startLinCorrSpy, getBaselinesSpy, getJobSpy } = vi.hoisted(() => ({
   startCorrelateSpy: vi.fn(),
   startThreeCutSpy: vi.fn(),
+  startDeltaDistSpy: vi.fn(),
+  startLinCorrSpy: vi.fn(),
   getBaselinesSpy: vi.fn(),
   getJobSpy: vi.fn(),
 }))
@@ -35,6 +37,8 @@ vi.mock('@/api/analyze/dlResearch', async (importOriginal) => {
     ...orig,
     startCorrelate: startCorrelateSpy,
     startThreeCut: startThreeCutSpy,
+    startDeltaDist: startDeltaDistSpy,
+    startLinCorr: startLinCorrSpy,
     getBaselines: getBaselinesSpy,
     getJob: getJobSpy,
   }
@@ -231,5 +235,136 @@ describe('DlResearchPanel', () => {
     await flushPromises()
     expect(w.text()).toContain('LJC')
     expect(w.text()).toContain('-5.4865')
+  })
+})
+
+describe('DlResearchPanel 候选表来源分组', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    startCorrelateSpy.mockReset().mockResolvedValue('job-1')
+    startThreeCutSpy.mockReset().mockResolvedValue('job-2')
+    startDeltaDistSpy.mockReset().mockResolvedValue('job-d')
+    startLinCorrSpy.mockReset().mockResolvedValue('job-l')
+    getBaselinesSpy.mockReset().mockResolvedValue({ cipher: 'Speck-32', note: '', entries: [] })
+    getJobSpy.mockReset().mockResolvedValue({ status: 'done', progress: 1, result: {}, error: null })
+  })
+
+  it('精确枚举行带 Δ_in 快照与枚举配置说明（改表单不影响已得结果）', async () => {
+    getJobSpy.mockResolvedValue({
+      status: 'done', progress: 1,
+      result: { rows: [{ delta: '80008000', count: 100, prob: 0.5 }] },
+      error: null,
+    })
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    vm.form.dx = '0211'
+    vm.form.dy = '0a04'
+    vm.form.r1 = 3
+    await vm.submitDeltaDist()
+    await flushPromises()
+    expect(vm.deltaRows).toEqual([
+      { delta: '80008000', count: 100, prob: 0.5, src: { x: '0211', y: '0a04' } },
+    ])
+    expect(vm.deltaEnumCaption).toBe('枚举配置：Δ_in 0211/0a04 · r₁=3 · Pr ≥ 2^-10')
+    // 改表单后快照不变
+    vm.form.dx = 'ffff'
+    expect(vm.deltaRows[0].src.x).toBe('0211')
+  })
+
+  it('deltaCandidates：同源同 δ 合并 prob+weight，异源追加为独立组（连续排列）', async () => {
+    getJobSpy.mockResolvedValue({
+      status: 'done', progress: 1,
+      result: {
+        rows: [
+          { delta: '80008000', count: 100, prob: 0.5 },
+          { delta: '81028100', count: 50, prob: 0.25 },
+        ],
+      },
+      error: null,
+    })
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    await vm.submitDeltaDist()
+    await flushPromises()
+
+    // 导入与枚举同源（Δ_in 相同）：重叠 δ 合并（prob+weight 都在），新 δ 追加
+    await vm.applyDiffImport({
+      values: ['80008000', 'aabbccdd'],
+      weightOf: { '80008000': 5, 'aabbccdd': 3 },
+      meta: { x: '0211', y: '0a04' },
+      cut: 4,
+    })
+    expect(vm.deltaCandidates).toEqual([
+      { delta: '80008000', src: { x: '0211', y: '0a04' }, prob: 0.5, weight: 5 },
+      { delta: '81028100', src: { x: '0211', y: '0a04' }, prob: 0.25 },
+      { delta: 'aabbccdd', src: { x: '0211', y: '0a04' }, weight: 3 },
+    ])
+
+    // 再导入异源（Δ_in 不同）：追加为独立组，不与同 δ 的枚举行混并
+    await vm.applyDiffImport({
+      values: ['80008000'],
+      weightOf: { '80008000': 7 },
+      meta: { x: '2800', y: '0010' },
+      cut: 2,
+    })
+    expect(vm.deltaCandidates).toEqual([
+      { delta: '80008000', src: { x: '0211', y: '0a04' }, prob: 0.5, weight: 5 },
+      { delta: '81028100', src: { x: '0211', y: '0a04' }, prob: 0.25 },
+      { delta: 'aabbccdd', src: { x: '0211', y: '0a04' }, weight: 3 },
+      { delta: '80008000', src: { x: '2800', y: '0010' }, weight: 7 },
+    ])
+  })
+
+  it('来源权重单元格：导入行 2^-w、枚举行「枚举」、两者皆无 —；首列 span 合并同源组', async () => {
+    getJobSpy.mockResolvedValue({
+      status: 'done', progress: 1,
+      result: { rows: [{ delta: '80008000', count: 100, prob: 0.5 }] },
+      error: null,
+    })
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    await vm.submitDeltaDist()
+    await flushPromises()
+    await vm.applyDiffImport({
+      values: ['aabbccdd'], weightOf: { aabbccdd: 3 }, meta: null, cut: 4,
+    })
+
+    expect(vm.weightCell({ prob: 0.5 })).toBe('枚举')
+    expect(vm.weightCell({ weight: 3 })).toBe('2^-3')
+    expect(vm.weightCell({})).toBe('—')
+
+    // 首列 span：第一行（同源组 1 行）+ 导入组（无 src，1 行）→ 各自 rowspan 1
+    const span0 = vm.deltaSpanMethod({ rowIndex: 0, columnIndex: 0 })
+    const span1 = vm.deltaSpanMethod({ rowIndex: 1, columnIndex: 0 })
+    expect(span0).toEqual({ rowspan: 1, colspan: 1 })
+    expect(span1).toEqual({ rowspan: 1, colspan: 1 })
+    // 非首列保持默认渲染（EP 对 {} 会隐藏单元格，必须显式 1×1）
+    expect(vm.deltaSpanMethod({ rowIndex: 0, columnIndex: 1 })).toEqual({ rowspan: 1, colspan: 1 })
+  })
+
+  it('同源多行首列 rowspan = 组大小，组内后续行 0', async () => {
+    getJobSpy.mockResolvedValue({
+      status: 'done', progress: 1,
+      result: {
+        rows: [
+          { delta: '80008000', count: 100, prob: 0.5 },
+          { delta: '81028100', count: 50, prob: 0.25 },
+          { delta: 'aabbccdd', count: 25, prob: 0.125 },
+        ],
+      },
+      error: null,
+    })
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    await vm.submitDeltaDist()
+    await flushPromises()
+
+    expect(vm.deltaSpanMethod({ rowIndex: 0, columnIndex: 0 })).toEqual({ rowspan: 3, colspan: 1 })
+    expect(vm.deltaSpanMethod({ rowIndex: 1, columnIndex: 0 })).toEqual({ rowspan: 0, colspan: 0 })
+    expect(vm.deltaSpanMethod({ rowIndex: 2, columnIndex: 0 })).toEqual({ rowspan: 0, colspan: 0 })
   })
 })
