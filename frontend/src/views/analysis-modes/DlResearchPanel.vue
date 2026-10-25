@@ -1136,6 +1136,16 @@ defineExpose({
     flex: none;
   }
 
+  // 覆盖 .xy-row 的 86px 定宽（该宽度会与 EP 步进按钮预留的 42px×2
+  // wrapper 内边距叠加，把原生输入区挤到 2px——字完全看不见）
+  :deep(.el-input) {
+    width: 100%;
+  }
+
+  :deep(.el-input__wrapper) {
+    padding: 0 8px; // 步进按钮已隐藏，EP 预留的 42px 边距收回
+  }
+
   :deep(.el-input__inner) {
     color: #14201d;
     font-weight: 600;
