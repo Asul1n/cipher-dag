@@ -30,11 +30,13 @@
         <ParamCard label="切点轮数 r₁" hint="δ 在第 r₁ 轮边界取">
           <el-input-number v-model="form.r1" :min="1" :max="8" />
         </ParamCard>
-        <ParamCard label="概率阈值" hint="只列 Pr ≥ 2^-该值的 δ">
-          <el-input-number v-model="deltaThreshold" :min="4" :max="20" />
+        <ParamCard label="概率阈值" hint="只列 Pr ≥ 2^-该值的 δ（仅“无勾选/手填”的抽样枚举时生效）">
+          <el-input-number v-model="deltaThreshold" :min="1" :max="30" />
         </ParamCard>
         <div class="btn-row">
-          <el-button :loading="deltaRunning" @click="submitDeltaDist">精确枚举 δ</el-button>
+          <el-button :loading="deltaRunning" data-testid="enum-delta" @click="submitDeltaDist">
+            {{ explicitDeltas.length ? `精确计数 ${explicitDeltas.length} 个 δ` : '精确枚举 δ' }}
+          </el-button>
           <el-button data-testid="import-delta" @click="diffImportOpen = true">从结果历史导入</el-button>
         </div>
         <el-alert v-if="deltaError" :title="deltaError" type="error" :closable="false" />
@@ -53,7 +55,8 @@
           </el-table-column>
           <el-table-column label="Pr[δ]（精确）">
             <template #default="{ row }">
-              <span class="mono">{{ row.prob !== undefined ? row.prob.toExponential(3) : '—' }}</span>
+              <span v-if="row.prob !== undefined" class="mono" :title="String(row.prob)">{{ pow2signed(row.prob) }}</span>
+              <span v-else class="mono src-null">—</span>
             </template>
           </el-table-column>
           <el-table-column label="来源权重（trail）" width="140">
@@ -108,7 +111,8 @@
           </el-table-column>
           <el-table-column label="q（精确）">
             <template #default="{ row }">
-              <span class="mono">{{ row.q !== undefined ? row.q.toFixed(6) : '—' }}</span>
+              <span v-if="row.q !== undefined" class="mono" :title="String(row.q)">{{ pow2signed(row.q) }}</span>
+              <span v-else class="mono src-null">—</span>
             </template>
           </el-table-column>
           <el-table-column label="来源权重（trail）" width="140">
@@ -388,6 +392,13 @@ function weightCell(row: { weight?: number; prob?: number; q?: number }): string
   return '—'
 }
 
+/** Pr/q 的 2 的幂形式（研究惯例，与 trail 权重 2^-w 同一口径）；原始值悬停可见。 */
+function pow2signed(v: number): string {
+  if (v === 0) return '0'
+  const sign = v < 0 ? '-' : ''
+  return `${sign}2^${Math.log2(Math.abs(v)).toFixed(2)}`
+}
+
 const deltaRunning = ref(false)
 const linRunning = ref(false)
 const running = ref(false)
@@ -580,18 +591,36 @@ async function submitThreeCut() {
   }
 }
 
+/** 手填 δ（优先）或勾选/导入的 δ；空列表 = 无显式候选 */
+const explicitDeltas = computed(() => {
+  const manual = deltaManual.value.trim()
+  if (manual) return manual.split(/\s+/)
+  return selectedDeltas.value
+})
+
 async function submitDeltaDist() {
   deltaError.value = ''
   if (!HEX4.test(form.dx) || !HEX4.test(form.dy)) { deltaError.value = 'Δ_in 非法'; return }
   deltaRunning.value = true
   deltaRows.value = []
   try {
-    const jobId = await startDeltaDist({ x: form.dx, y: form.dy }, form.r1, 64, deltaThreshold.value)
+    // 有勾选/手填 δ（如从 STP 结果导入）→ 只精确计数这些 δ，与 trail 权重并排对比；
+    // 无显式候选 → 抽样定候选 + 精确计数（引擎行为）
+    const deltas = explicitDeltas.value
+    const jobId = await startDeltaDist(
+      { x: form.dx, y: form.dy }, form.r1, 64, deltaThreshold.value,
+      deltas.length ? deltas : undefined,
+    )
     const done = await waitFor(jobId)
     deltaRows.value = ((done.result as { rows?: DeltaRowFE[] })?.rows ?? [])
       .map((r) => ({ ...r, src: { x: form.dx, y: form.dy } }))
-    deltaEnumCaption.value = `枚举配置：Δ_in ${form.dx}/${form.dy} · r₁=${form.r1} · Pr ≥ 2^-${deltaThreshold.value}`
-    selectedDeltas.value = deltaRows.value.slice(0, 8).map((r) => r.delta)
+    deltaEnumCaption.value = deltas.length
+      ? `精确计数：Δ_in ${form.dx}/${form.dy} · r₁=${form.r1} · 指定 δ ${deltas.length} 个（与 STP 权重并排）`
+      : `枚举配置：Δ_in ${form.dx}/${form.dy} · r₁=${form.r1} · Pr ≥ 2^-${deltaThreshold.value}`
+    if (!deltas.length) {
+      // 抽样枚举模式：默认勾选引擎候选前 8；显式计数模式保持用户勾选不动（幂等重算）
+      selectedDeltas.value = deltaRows.value.slice(0, 8).map((r) => r.delta)
+    }
   } catch (e) {
     deltaError.value = e instanceof Error ? e.message : 'δ 枚举失败'
   } finally {

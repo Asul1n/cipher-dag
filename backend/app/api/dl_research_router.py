@@ -199,6 +199,9 @@ async def start_delta_dist(payload: dict = Body(...)):
         params["topk"] = payload["topk"]
     if payload.get("threshold"):
         params["threshold"] = payload["threshold"]
+    # 显式候选（导入/勾选的 δ）：给定时引擎跳过抽样，直接精确计数这些 δ
+    if payload.get("deltas"):
+        params["deltas"] = _parse_hex8_list(payload["deltas"], "deltas", required=False)
     return _start_job("delta-dist", params)
 
 

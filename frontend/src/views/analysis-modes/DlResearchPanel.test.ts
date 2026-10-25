@@ -274,6 +274,47 @@ describe('DlResearchPanel 候选表来源分组', () => {
     expect(vm.deltaRows[0].src.x).toBe('0211')
   })
 
+  it('有勾选/手填 δ 时走显式精确计数（不覆盖勾选、提示语区分）', async () => {
+    getJobSpy.mockResolvedValue({
+      status: 'done', progress: 1,
+      result: {
+        rows: [
+          { delta: '81028100', count: 33552896, prob: 0.007812536 },
+          { delta: '80008000', count: 0, prob: 0 },
+        ],
+      },
+      error: null,
+    })
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    vm.form.dx = '0211'
+    vm.form.dy = '0a04'
+    vm.form.r1 = 4
+    vm.selectedDeltas = ['81028100', '80008000']
+
+    await vm.submitDeltaDist()
+    await flushPromises()
+    // 显式候选随请求下传
+    expect(startDeltaDistSpy).toHaveBeenCalledWith(
+      { x: '0211', y: '0a04' }, 4, 64, 10, ['81028100', '80008000'],
+    )
+    expect(vm.deltaEnumCaption).toBe('精确计数：Δ_in 0211/0a04 · r₁=4 · 指定 δ 2 个（与 STP 权重并排）')
+    // 显式模式不覆盖勾选（幂等重算同一批）
+    expect(vm.selectedDeltas).toEqual(['81028100', '80008000'])
+
+    // Pr 显示为 2 的幂（研究口径）；0 保持 0
+    expect(vm.pow2signed(0.007812536)).toBe('2^-7.00')
+    expect(vm.pow2signed(0.5)).toBe('2^-1.00')
+    expect(vm.pow2signed(-0.25)).toBe('-2^-2.00')
+    expect(vm.pow2signed(0)).toBe('0')
+
+    // 按钮文案随显式候选变化
+    vm.deltaManual = 'aabbccdd'
+    await vm.$nextTick()
+    expect(vm.explicitDeltas).toEqual(['aabbccdd'])
+  })
+
   it('deltaCandidates：同源同 δ 合并 prob+weight，异源追加为独立组（连续排列）', async () => {
     getJobSpy.mockResolvedValue({
       status: 'done', progress: 1,

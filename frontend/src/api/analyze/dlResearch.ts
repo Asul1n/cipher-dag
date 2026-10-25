@@ -130,9 +130,17 @@ export async function startCorrelate(params: CorrelateParams) {
   return data.job_id
 }
 
-export async function startDeltaDist(inputDiff: XYPair, rounds: number, topk = 64, threshold = 10) {
+export async function startDeltaDist(
+  inputDiff: XYPair,
+  rounds: number,
+  topk = 64,
+  threshold = 10,
+  /** 显式候选（导入/勾选的 δ，hex8 打包）：引擎跳过抽样直接精确计数这些 δ */
+  deltas?: string[],
+) {
   const { data } = await apiClient.post<{ job_id: string }>('/analyze/dl-research/delta-dist', {
     inputDiff, rounds, topk, threshold,
+    ...(deltas?.length ? { deltas } : {}),
   })
   return data.job_id
 }

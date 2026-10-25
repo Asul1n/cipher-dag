@@ -198,11 +198,12 @@ func runCorrelate(w *eventWriter, p correlateParams) {
 // ---------- delta-dist ----------
 
 type deltaDistParams struct {
-	Dx        string  `json:"dx"`
-	Dy        string  `json:"dy"`
-	Rounds    int     `json:"rounds"`
-	TopK      int     `json:"topk"`
-	Threshold float64 `json:"threshold"` // 2 的指数，默认 10
+	Dx        string   `json:"dx"`
+	Dy        string   `json:"dy"`
+	Rounds    int      `json:"rounds"`
+	TopK      int      `json:"topk"`
+	Threshold float64  `json:"threshold"` // 2 的指数，默认 10
+	Deltas    []string `json:"deltas"`    // 显式候选（hex8 打包）；给定时跳过抽样，直接精确计数这些 δ
 }
 
 func runDeltaDist(w *eventWriter, p deltaDistParams) {
@@ -214,26 +215,51 @@ func runDeltaDist(w *eventWriter, p deltaDistParams) {
 	if p.Rounds < 1 || p.Rounds > 12 {
 		fatalf(w, "rounds 必须在 1..12")
 	}
-	if p.TopK <= 0 {
-		p.TopK = 64
-	}
-	if p.Threshold <= 0 {
-		p.Threshold = 10
-	}
 	t0 := time.Now()
-	w.emit(map[string]any{"type": "stage", "name": "sample"})
-	cands := dl.SampleCandidates(dx, dy, p.Rounds, p.Threshold)
+	var cands []uint32
+	explicit := len(p.Deltas) > 0
+	if explicit {
+		if len(p.Deltas) > 256 {
+			fatalf(w, "deltas 最多 256 个")
+		}
+		cands, _ = parseHex32List(p.Deltas) // 非法项报错
+		// 去重保持工作量与输出一行一个
+		seen := make(map[uint32]struct{}, len(cands))
+		uniq := cands[:0]
+		for _, c := range cands {
+			if _, ok := seen[c]; ok {
+				continue
+			}
+			seen[c] = struct{}{}
+			uniq = append(uniq, c)
+		}
+		cands = uniq
+	} else {
+		if p.TopK <= 0 {
+			p.TopK = 64
+		}
+		if p.Threshold <= 0 {
+			p.Threshold = 10
+		}
+		w.emit(map[string]any{"type": "stage", "name": "sample"})
+		cands = dl.SampleCandidates(dx, dy, p.Rounds, p.Threshold)
+	}
 	w.emit(map[string]any{"type": "stage", "name": "count", "candidates": len(cands)})
 	rows := dl.DeltaCount(dx, dy, p.Rounds, cands, w.progress())
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Count > rows[j].Count })
-	if len(rows) > p.TopK {
+	if !explicit && len(rows) > p.TopK {
 		rows = rows[:p.TopK]
 	}
 	out := make([]map[string]any, len(rows))
 	for i, r := range rows {
 		out[i] = map[string]any{"delta": hex32(r.Delta), "count": r.Count, "prob": r.Prob}
 	}
-	w.emit(map[string]any{"type": "result", "rows": out, "elapsed_sec": time.Since(t0).Seconds()})
+	w.emit(map[string]any{"type": "result",
+		"params": map[string]any{
+			"dx": fmt.Sprintf("%04x", dx), "dy": fmt.Sprintf("%04x", dy),
+			"rounds": p.Rounds, "explicit": explicit, "n": len(cands),
+		},
+		"rows": out, "elapsed_sec": time.Since(t0).Seconds()})
 }
 
 // ---------- lin-corr ----------

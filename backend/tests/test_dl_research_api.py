@@ -96,6 +96,40 @@ def test_job_not_found():
     assert client.get("/analyze/dl-research/jobs/nope").status_code == 404
 
 
+def test_delta_dist_passes_explicit_deltas(monkeypatch):
+    """显式候选（导入/勾选的 δ）透传引擎：跳过抽样直接精确计数这些 δ。"""
+    from app.api import dl_research_router as router
+
+    captured = {}
+
+    def fake_run(subcommand, params, on_event=None, timeout_s=None, log_path=None):
+        captured.update(params)
+        return {"type": "result", "rows": []}
+
+    monkeypatch.setattr(router, "run_engine", fake_run)
+    res = client.post("/analyze/dl-research/delta-dist", json={
+        "inputDiff": {"x": "0211", "y": "0a04"}, "rounds": 4,
+        "deltas": ["81028100", "80008000"]})
+    assert res.status_code == 200
+    _wait_done(res.json()["job_id"])
+    assert captured["deltas"] == ["81028100", "80008000"]
+    assert captured["dx"] == "0211"
+
+    # 非法 hex8 拒绝
+    res = client.post("/analyze/dl-research/delta-dist", json={
+        "inputDiff": {"x": "0211", "y": "0a04"}, "rounds": 4,
+        "deltas": ["xyz"]})
+    assert res.status_code == 400
+
+    # 不传 deltas → 抽样枚举模式（params 不含该键）
+    captured.clear()
+    res = client.post("/analyze/dl-research/delta-dist", json={
+        "inputDiff": {"x": "0211", "y": "0a04"}, "rounds": 4})
+    assert res.status_code == 200
+    _wait_done(res.json()["job_id"])
+    assert "deltas" not in captured
+
+
 def test_correlate_theory_attached(monkeypatch):
     from app.api import dl_research_router as router
 
