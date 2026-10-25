@@ -19,7 +19,7 @@
       </nav>
 
       <!-- ① 差分候选 -->
-      <ConfigCard v-show="activeStep === 1" title="① 差分候选 δ" card-id="dlr-delta" :index="1">
+      <ConfigCard v-show="activeStep === 1" title="差分候选 δ" card-id="dlr-delta" :collapsible="false">
         <div class="source-row">
           <span class="source-lbl">候选来源</span>
           <el-radio-group v-model="deltaSource" class="mode-switch">
@@ -109,7 +109,7 @@
       </ConfigCard>
 
       <!-- ② 线性候选 -->
-      <ConfigCard v-show="activeStep === 2" title="② 线性候选 μ" card-id="dlr-mu" :index="2">
+      <ConfigCard v-show="activeStep === 2" title="线性候选 μ" card-id="dlr-mu" :collapsible="false">
         <div class="source-row">
           <span class="source-lbl">候选来源</span>
           <el-radio-group v-model="muSource" class="mode-switch">
@@ -192,7 +192,7 @@
       </ConfigCard>
 
       <!-- ③ 组合计算 -->
-      <ConfigCard v-show="activeStep === 3" title="③ 组合计算" card-id="dlr-compute" :index="3">
+      <ConfigCard v-show="activeStep === 3" title="组合计算" card-id="dlr-compute" :collapsible="false">
         <el-radio-group v-model="computeMode" class="mode-switch">
           <el-radio-button value="correlate">直算相关度</el-radio-button>
           <el-radio-button value="three-cut">三切拼接</el-radio-button>
@@ -292,7 +292,7 @@
       </ConfigCard>
 
       <!-- ④ 评测对比 -->
-      <ConfigCard v-show="activeStep === 4" title="④ 评测对比（文献基线）" card-id="dlr-baseline" :index="4">
+      <ConfigCard v-show="activeStep === 4" title="评测对比（文献基线）" card-id="dlr-baseline" :collapsible="false">
         <el-table :data="baselines" size="small">
           <el-table-column prop="rounds" label="轮数" width="60" />
           <el-table-column label="类别" width="90">
