@@ -228,13 +228,17 @@
         </template>
 
         <template v-else>
-          <ParamCard label="切分 r₁+r_m+r₂" hint="r₁/r₂ 随①②导入自动对齐（默认取导入结果整段轮数），r_m 手选；总和 ≤ 12">
-            <div class="xy-row">
-              <el-input-number v-model="form.r1" :min="1" :max="8" />
+          <ParamCard label="切分 r₁ + r_m + r₂" hint="r₁/r₂ 取①②导入的轮数（无导入时为默认值），只需填中间层 r_m；总和 ≤ 12">
+            <div class="xy-row split-row">
+              <span class="split-chip mono">{{ form.r1 }}</span>
               <span class="xy-sep">+</span>
-              <el-input-number v-model="form.rm" :min="1" :max="8" />
+              <el-input-number v-model="form.rm" :min="1" :max="10" />
               <span class="xy-sep">+</span>
-              <el-input-number v-model="form.r2" :min="1" :max="6" />
+              <span class="split-chip mono">{{ form.r2 }}</span>
+              <span class="xy-sep">=</span>
+              <span class="split-chip mono" :class="{ 'sum-over': form.r1 + form.rm + form.r2 > 12 }">
+                {{ form.r1 + form.rm + form.r2 }}
+              </span>
             </div>
           </ParamCard>
           <ParamCard label="口径">
@@ -250,7 +254,20 @@
           <div class="combo-note mono">
             已选 δ {{ parsedDeltas.length }} 个 × μ {{ parsedMus.length }} 个 = {{ comboPreview.length }} 组合
           </div>
-          <el-table v-if="comboPreview.length" :data="comboPreview" size="small" max-height="260" class="combo-preview">
+          <el-table
+            v-if="comboPreview.length" :data="comboPreview"
+            size="small" max-height="260" class="combo-preview" :span-method="comboSpanMethod"
+          >
+            <el-table-column label="Δ_in" width="100">
+              <template #default="{ row }">
+                <span class="mono">{{ row.deltaSrc ? `${row.deltaSrc.x}/${row.deltaSrc.y}` : '—' }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="λ_out" width="100">
+              <template #default="{ row }">
+                <span class="mono">{{ row.muSrc ? `${row.muSrc.x}/${row.muSrc.y}` : '—' }}</span>
+              </template>
+            </el-table-column>
             <el-table-column label="δ (x/y)">
               <template #default="{ row }"><span class="mono">{{ pretty(row.delta) }}</span></template>
             </el-table-column>
@@ -266,6 +283,9 @@
               </template>
             </el-table-column>
           </el-table>
+          <div v-if="comboPreview.length" class="table-note">
+            Δ_in/λ_out 相同的组合聚合显示——它们共享同一来源对，可直接对比 |c|。
+          </div>
           <div v-if="comboPreview.length > shown" class="combo-note mono">
             预览前 {{ shown }} 条，共 {{ comboPreview.length }} 组合
           </div>
@@ -534,19 +554,83 @@ const parsedDeltas = computed(() =>
 const parsedMus = computed(() =>
   muManual.value.trim() ? muManual.value.trim().split(/\s+/) : selectedMus.value)
 
-/** 三切组合预览：δ×μ 笛卡尔积（带导入权重溯源），只展示前 50 条。 */
+/** 三切组合预览：候选项（逐来源）×候选项 的笛卡尔积，按 (Δ_in, λ_out) 聚合排列，只展示前 50 条。 */
 const shown = 50
-const comboPreview = computed(() => {
-  const dw = new Map(importedDeltas.value.map(d => [d.delta, d.weight]))
-  const mw = new Map(importedMus.value.map(m => [m.mu, m.weight]))
-  const out: { delta: string; mu: string; deltaWeight?: number; muWeight?: number }[] = []
-  for (const delta of parsedDeltas.value) {
-    for (const mu of parsedMus.value) {
-      out.push({ delta, mu, deltaWeight: dw.get(delta), muWeight: mw.get(mu) })
+interface ComboRow {
+  delta: string; mu: string
+  deltaWeight?: number; muWeight?: number
+  deltaSrc: SrcMeta; muSrc: SrcMeta
+}
+
+/** 选中值 → 候选项（逐来源）：δ 用 deltaCandidates、μ 用 muCandidates，无候选行的手填值回退表单基准 */
+function expandDeltaItems(values: string[]): { delta: string; src: SrcMeta; weight?: number }[] {
+  const wanted = new Set(values)
+  const out: { delta: string; src: SrcMeta; weight?: number }[] = []
+  for (const r of deltaCandidates.value) {
+    if (!wanted.has(r.delta)) continue
+    out.push({ delta: r.delta, src: r.src, weight: r.weight })
+  }
+  for (const v of values) {
+    if (!out.some((o) => o.delta === v)) {
+      out.push({ delta: v, src: { x: form.dx, y: form.dy } })
     }
   }
   return out
+}
+function expandMuItems(values: string[]): { mu: string; src: SrcMeta; weight?: number }[] {
+  const wanted = new Set(values)
+  const out: { mu: string; src: SrcMeta; weight?: number }[] = []
+  for (const r of muCandidates.value) {
+    if (!wanted.has(r.mu)) continue
+    out.push({ mu: r.mu, src: r.src, weight: r.weight })
+  }
+  for (const v of values) {
+    if (!out.some((o) => o.mu === v)) {
+      out.push({ mu: v, src: { x: form.lamX, y: form.lamY } })
+    }
+  }
+  return out
+}
+
+const comboPreview = computed<ComboRow[]>(() => {
+  const dItems = expandDeltaItems(parsedDeltas.value)
+  const mItems = expandMuItems(parsedMus.value)
+  const rows: ComboRow[] = []
+  for (const d of dItems) {
+    for (const m of mItems) {
+      rows.push({
+        delta: d.delta, mu: m.mu,
+        deltaWeight: d.weight, muWeight: m.weight,
+        deltaSrc: d.src, muSrc: m.src,
+      })
+    }
+  }
+  // 按 (Δ_in, λ_out) 聚合排列：同来源对的组合相邻，δ/μ 顺序保持
+  const key = (r: ComboRow) => `${srcKey(r.deltaSrc)}|${srcKey(r.muSrc)}`
+  const order = new Map<string, number>()
+  for (const r of rows) {
+    if (!order.has(key(r))) order.set(key(r), order.size)
+  }
+  return rows.sort((a, b) => order.get(key(a))! - order.get(key(b))!)
 })
+
+/** 组合表两级聚合：Δ_in 列按同来源合并；λ_out 列按同 (Δ_in, λ_out) 对合并。 */
+const comboSpanMethod = ({ rowIndex, columnIndex }: { rowIndex: number; columnIndex: number }) => {
+  if (columnIndex !== 0 && columnIndex !== 1) return SPAN_DEFAULT
+  const rows = comboPreview.value
+  const sameD = (a: ComboRow, b: ComboRow) => srcKey(a.deltaSrc) === srcKey(b.deltaSrc)
+  const samePair = (a: ComboRow, b: ComboRow) =>
+    srcKey(a.deltaSrc) === srcKey(b.deltaSrc) && srcKey(a.muSrc) === srcKey(b.muSrc)
+  if (rowIndex > 0) {
+    const prev = rows[rowIndex - 1]!, cur = rows[rowIndex]!
+    if (columnIndex === 0 && sameD(prev, cur)) return { rowspan: 0, colspan: 0 }
+    if (samePair(prev, cur)) return { rowspan: 0, colspan: 0 }
+  }
+  const same = columnIndex === 0 ? sameD : samePair
+  let span = 1
+  while (rowIndex + span < rows.length && same(rows[rowIndex]!, rows[rowIndex + span]!)) span++
+  return { rowspan: span, colspan: 1 }
+}
 
 /** 导入候选的来源轮数与当前切分不一致 → p/q 大概率全 0（δ 是特定轮边界上的值）。
  *  导入时会自动对齐 r₁/r₂，这里只拦「对齐之后又被手改」的情况。 */
@@ -640,20 +724,21 @@ async function submitThreeCut() {
   jobError.value = ''
   const mus = parsedMus.value
   if (!mus.length) { jobError.value = 'μ 列表为空（先在②填或选）'; return }
-  if (!HEX4.test(form.dx) || !HEX4.test(form.dy)) { jobError.value = 'Δ_in 非法'; return }
-  if (!HEX4.test(form.lamX) || !HEX4.test(form.lamY)) { jobError.value = 'λ_out 非法'; return }
   if (form.r1 + form.rm + form.r2 > 12) { jobError.value = 'r1+rm+r2 超过 12'; return }
   running.value = true
   progress.value = 0
   result.value = null
   jobRounds.value = form.r1 + form.rm + form.r2
   try {
+    // 逐候选项携带来源端：δ 按其来源 Δ_in 计 p，μ 按其来源 λ_out 计 q；
+    // 无候选行的手填值回退表单基准
+    const deltaItems = expandDeltaItems(parsedDeltas.value)
+      .map(d => ({ dx: d.src?.x ?? form.dx, dy: d.src?.y ?? form.dy, delta: d.delta }))
+    const muItems = expandMuItems(mus)
+      .map(m => ({ lam: m.src ? packHex(m.src.x, m.src.y) : packHex(form.lamX, form.lamY), mu: m.mu }))
     const jobId = await startThreeCut({
-      inputDiff: { x: form.dx, y: form.dy },
-      lam: packHex(form.lamX, form.lamY),
       r1: form.r1, rm: form.rm, r2: form.r2,
-      deltas: parsedDeltas.value.length ? parsedDeltas.value : undefined,
-      mus,
+      deltaItems, muItems,
       mode: form.mode,
       n: form.mode === 'keyed' ? form.n : undefined,
     })
@@ -1019,6 +1104,29 @@ defineExpose({
 
 .src-null {
   color: var(--text-muted, #94a3b8);
+}
+
+// ③ 切分行：r₁/r₂ 只读派生值（芯片），只有 r_m 可编辑
+.split-chip {
+  display: inline-block;
+  min-width: 34px;
+  padding: 4px 8px;
+  text-align: center;
+  background: #f6f5f1;
+  border: 1px solid rgba(20, 31, 29, 0.14);
+  border-radius: 6px;
+  font-size: 13px;
+  color: #14201d;
+
+  &.sum-over {
+    color: #b42318;
+    border-color: rgba(180, 35, 24, 0.4);
+    background: rgba(180, 35, 24, 0.05);
+  }
+}
+
+.split-row {
+  gap: 8px;
 }
 
 .prog {

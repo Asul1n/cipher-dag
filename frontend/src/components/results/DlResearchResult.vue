@@ -55,10 +55,20 @@
       </el-descriptions>
 
       <div class="stat-line" :class="{ 'mt-8': !!r.params }">
-        <span class="stat-label">整段 keyless 真值</span>
-        <span class="mono stat-value">{{ fmt(r.c_total_keyless) }}</span>
-        <span v-if="r.power2" class="mono stat-pow">{{ r.power2 }}</span>
-        <template v-if="r.keyed">
+        <template v-if="r.totals?.length">
+          <template v-for="(t, ti) in r.totals" :key="ti">
+            <span v-if="ti !== 0" class="stat-sep">·</span>
+            <span class="stat-label">{{ t.dx }}/{{ t.dy }} → {{ prettyMask(t.lam) }}</span>
+            <span class="mono stat-value">{{ fmt(t.c) }}</span>
+            <span class="mono stat-pow">{{ t.power2 }}</span>
+          </template>
+        </template>
+        <template v-else>
+          <span class="stat-label">整段 keyless 真值</span>
+          <span class="mono stat-value">{{ fmt(r.c_total_keyless) }}</span>
+          <span v-if="r.power2" class="mono stat-pow">{{ r.power2 }}</span>
+        </template>
+        <template v-if="r.keyed?.c_total_mean !== undefined">
           <span class="stat-sep">·</span>
           <span class="stat-label">keyed 均值</span>
           <span class="mono stat-value">{{ fmt(r.keyed.c_total_mean) }}</span>
@@ -67,7 +77,17 @@
         </template>
       </div>
 
-      <el-table :data="sortedRows" size="small" max-height="380" class="journal">
+      <el-table :data="groupedRows.rows" size="small" max-height="380" class="journal" :span-method="rowSpanMethod">
+        <el-table-column label="Δ_in" width="100">
+          <template #default="{ row }">
+            <span class="mono">{{ row.dx && row.dy ? `${row.dx}/${row.dy}` : '—' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="λ_out" width="100">
+          <template #default="{ row }">
+            <span class="mono">{{ row.lam ? prettyMask(row.lam) : '—' }}</span>
+          </template>
+        </el-table-column>
         <el-table-column label="δ (x/y)" width="110">
           <template #default="{ row }"><span class="mono">{{ prettyMask(row.delta) }}</span></template>
         </el-table-column>
@@ -102,7 +122,7 @@
 
       <template v-if="r.keyed?.top_rows?.length">
         <div class="sec-title">keyed top（按 |c| 预选 {{ r.keyed.top_rows.length }} 对，{{ r.keyed.n }} key 均值）</div>
-        <el-table :data="sortedKeyedRows" size="small" max-height="240" class="journal">
+        <el-table :data="[...r.keyed.top_rows].sort((a: any, b: any) => Math.abs(b.c_keyed) - Math.abs(a.c_keyed))" size="small" max-height="240" class="journal">
           <el-table-column label="δ (x/y)" width="110">
             <template #default="{ row }"><span class="mono">{{ prettyMask(row.delta) }}</span></template>
           </el-table-column>
@@ -226,18 +246,48 @@ function prettyMask(hex8: string): string {
   return `${x}/${y}`
 }
 
-/** 三切行按 |c| 降序（最优组合在前）；keyed top 按 |c_keyed| 降序。 */
-const sortedRows = computed(() =>
-  [...(r.value.rows ?? [])].sort((a: any, b: any) => Math.abs(b.c) - Math.abs(a.c)))
-const sortedKeyedRows = computed(() =>
-  [...(r.value.keyed?.top_rows ?? [])].sort((a: any, b: any) => Math.abs(b.c_keyed) - Math.abs(a.c_keyed)))
+/** 三切行：按 (Δ_in, λ_out) 来源对聚合排列（同组内 |c| 降序）；
+ *  keyed top 按 |c_keyed| 降序。 */
+const groupedRows = computed(() => {
+  const rows = [...(r.value.rows ?? [])]
+  const key = (row: any) => `${row.dx ?? ''}/${row.dy ?? ''}|${row.lam ?? ''}`
+  const order = new Map<string, number>()
+  for (const row of rows) {
+    if (!order.has(key(row))) order.set(key(row), order.size)
+  }
+  rows.sort((a, b) =>
+    (order.get(key(a))! - order.get(key(b))!) || (Math.abs(b.c) - Math.abs(a.c)))
+  return { rows, order }
+})
+
+const rowSpanMethod = ({ row, rowIndex, columnIndex }: any) => {
+  if (columnIndex !== 0 && columnIndex !== 1) return SPAN_DEFAULT
+  const { rows } = groupedRows.value
+  const srcKey = (row: any) => `${row.dx ?? ''}/${row.dy ?? ''}`
+  const pairKey = (row: any) => `${srcKey(row)}|${row.lam ?? ''}`
+  const cur = rows[rowIndex]
+  if (!cur) return SPAN_DEFAULT
+  if (rowIndex > 0) {
+    const prev = rows[rowIndex - 1]
+    if (columnIndex === 0 && srcKey(prev) === srcKey(cur)) return { rowspan: 0, colspan: 0 }
+    if (pairKey(prev) === pairKey(cur)) return { rowspan: 0, colspan: 0 }
+  }
+  const same = columnIndex === 0
+    ? (a: any, b: any) => srcKey(a) === srcKey(b)
+    : (a: any, b: any) => pairKey(a) === pairKey(b)
+  let span = 1
+  while (rowIndex + span < rows.length && same(rows[rowIndex + span], cur)) span++
+  return { rowspan: span, colspan: 1 }
+}
+
+const SPAN_DEFAULT = { rowspan: 1, colspan: 1 }
 
 /** 表格图例：按当前数据动态拼接（黄标/红字只在出现时说明，不空挂）。 */
 const tableNote = computed(() => {
   const rows: any[] = r.value.rows ?? []
-  const parts = [`按 |c| 降序，共 ${rows.length} 组 δ×μ`]
+  const parts = [rows.some((row) => row.dx !== undefined) ? '按来源对聚合，组内按 |c| 降序' : '按 |c| 降序']
   if (rows.some((row) => row.p === 0 || row.q === 0)) {
-    parts.push('p/q 为 0（黄标）多为导入切点与切分不一致')
+    parts.push('p/q 为 0（黄标）多为来源轮数与切分不一致')
   }
   if (rows.some((row) => row.b < 0 || row.c < 0)) {
     parts.push('红字为负相关')

@@ -117,7 +117,7 @@ describe('DlResearchPanel', () => {
     }))
   })
 
-  it('三切模式：勾选的 δ×μ 与切分传给 three-cut，λ 打包为 hex8', async () => {
+  it('三切模式：候选项逐条携带来源端传给 three-cut（无候选行的手填值回退表单基准）', async () => {
     const w = mountPanel()
     await flushPromises()
     const vm = w.vm as any
@@ -129,11 +129,10 @@ describe('DlResearchPanel', () => {
     await vm.submitThreeCut()
     await flushPromises()
     expect(startThreeCutSpy).toHaveBeenCalledWith(expect.objectContaining({
-      lam: '60207020',
-      deltas: ['81028100'],
-      mus: ['00020000'],
       r1: 4, rm: 5, r2: 2,
       mode: 'keyless',
+      deltaItems: [{ dx: '0211', dy: '0a04', delta: '81028100' }],
+      muItems: [{ lam: '60207020', mu: '00020000' }],
     }))
   })
 
@@ -197,16 +196,46 @@ describe('DlResearchPanel', () => {
     await vm.applyLinImport(importPayload(['00020000'], { '00020000': 3 }, null, 4))
     vm.computeMode = 'three-cut'
     await vm.$nextTick()
-    // 预览 = 2 δ × 1 μ，权重溯源保留
+    // 预览 = 2 δ × 1 μ，权重溯源保留；导入 meta 为 null → 来源端显示 —
     expect(vm.comboPreview).toEqual([
-      { delta: '80008000', mu: '00020000', deltaWeight: 5, muWeight: 3 },
-      { delta: '81028100', mu: '00020000', deltaWeight: 7, muWeight: 3 },
+      { delta: '80008000', mu: '00020000', deltaWeight: 5, muWeight: 3, deltaSrc: null, muSrc: null },
+      { delta: '81028100', mu: '00020000', deltaWeight: 7, muWeight: 3, deltaSrc: null, muSrc: null },
     ])
     // 计数行是普通 div（不依赖 el-table 渲染），DOM 可断言
     expect(w.text()).toContain('= 2 组合')
-    // 切分随导入对齐
+    // r₁/r₂ 对齐来源轮数
     expect(vm.form.r1).toBe(4)
     expect(vm.form.r2).toBe(4)
+  })
+
+  it('组合预览按 (Δ_in, λ_out) 来源对聚合排列，span 两级合并', async () => {
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    // 两个不同 Δ_in 的导入 + 一个统一 λ_out 导入
+    await vm.applyDiffImport(importPayload(['80008000'], { '80008000': 5 }, { x: '2800', y: '0010' }, 4))
+    await vm.applyDiffImport(importPayload(['81028100'], { '81028100': 6 }, { x: '0211', y: '0a04' }, 4))
+    await vm.applyLinImport(importPayload(['00020000'], { '00020000': 3 }, { x: '7020', y: '6020' }, 2))
+    // 两次导入的 δ 都勾上（单次导入会覆盖勾选为最新一批）；再手填一个 μ
+    vm.selectedDeltas = ['80008000', '81028100']
+    vm.selectedMus = ['00020000', '00020001']
+    vm.computeMode = 'three-cut'
+    await vm.$nextTick()
+
+    const rows = vm.comboPreview
+    const srcOf = (s: any) => (s ? `${s.x}/${s.y}` : '—')
+    // 2 δ（异源）× 2 μ（同源）= 4 行；按 (Δ_in, λ_out) 聚合排列
+    expect(rows.map((r: any) => srcOf(r.deltaSrc))).toEqual(['2800/0010', '2800/0010', '0211/0a04', '0211/0a04'])
+    // 两级 span：行 0 的 Δ_in 跨 2（同 Δ_in 两行），其 λ_out 对跨 2；
+    // 行 2-3 同属 (0211/0a04, 7020/6020) 对 → 行 2 的 Δ_in/λ_out 各跨 2，行 3 归零
+    expect(vm.comboSpanMethod({ rowIndex: 0, columnIndex: 0 })).toEqual({ rowspan: 2, colspan: 1 })
+    expect(vm.comboSpanMethod({ rowIndex: 0, columnIndex: 1 })).toEqual({ rowspan: 2, colspan: 1 })
+    expect(vm.comboSpanMethod({ rowIndex: 2, columnIndex: 0 })).toEqual({ rowspan: 2, colspan: 1 })
+    expect(vm.comboSpanMethod({ rowIndex: 2, columnIndex: 1 })).toEqual({ rowspan: 2, colspan: 1 })
+    expect(vm.comboSpanMethod({ rowIndex: 3, columnIndex: 0 })).toEqual({ rowspan: 0, colspan: 0 })
+    expect(vm.comboSpanMethod({ rowIndex: 3, columnIndex: 1 })).toEqual({ rowspan: 0, colspan: 0 })
+    // 非来源列不合并
+    expect(vm.comboSpanMethod({ rowIndex: 0, columnIndex: 2 })).toEqual({ rowspan: 1, colspan: 1 })
   })
 
   it('导入切点与当前切分不一致时给出内联警示（一致时不提示）', async () => {

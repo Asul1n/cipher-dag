@@ -490,6 +490,17 @@ func threeCutCombos(deltas, mus []uint32) []pairIdx {
 	return out
 }
 
+type deltaSrcItem struct {
+	Dx    string `json:"dx"`
+	Dy    string `json:"dy"`
+	Delta string `json:"delta"`
+}
+
+type muSrcItem struct {
+	Lam string `json:"lam"`
+	Mu  string `json:"mu"`
+}
+
 type threeCutParams struct {
 	Dx     string   `json:"dx"` // Δ_in hex4
 	Dy     string   `json:"dy"`
@@ -503,11 +514,17 @@ type threeCutParams struct {
 	N      int      `json:"n"`
 	Seed   uint64   `json:"seed"`
 	TopK   int      `json:"topK"` // keyed 时按 keyless |c| 预选的对数，默认 10
+
+	DeltaItems []deltaSrcItem `json:"deltaItems"` // 逐 δ 携带来源 Δ_in（导入候选各按其来源计数）
+	MuItems    []muSrcItem    `json:"muItems"`    // 逐 μ 携带来源 λ_out
 }
 
 type threeCutRow struct {
 	Delta string  `json:"delta"`
 	Mu    string  `json:"mu"`
+	Dx    string  `json:"dx"` // 该行 δ 的来源 Δ_in（items 模式逐行回显；统一基准模式为表单值）
+	Dy    string  `json:"dy"`
+	Lam   string  `json:"lam"` // 该行 μ 的来源 λ_out
 	P     float64 `json:"p"`
 	B     float64 `json:"b"`
 	Q     float64 `json:"q"`
@@ -515,6 +532,11 @@ type threeCutRow struct {
 }
 
 func runThreeCut(w *eventWriter, p threeCutParams) {
+	// items 模式：逐候选项按其各自来源 Δ_in/λ_out 计算 p/q（导入工作流）。
+	if len(p.DeltaItems) > 0 || len(p.MuItems) > 0 {
+		runThreeCutItems(w, p)
+		return
+	}
 	dx, err1 := parseHex16(p.Dx)
 	dy, err2 := parseHex16(p.Dy)
 	if err1 != nil || err2 != nil {
@@ -616,6 +638,7 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 		q := qval[mus[cb.mi]]
 		rows[ci] = threeCutRow{
 			Delta: hex32(deltas[cb.di]), Mu: hex32(mus[cb.mi]),
+			Dx: fmt.Sprintf("%04x", dx), Dy: fmt.Sprintf("%04x", dy), Lam: hex32(lam),
 			P: pp, B: bVal[ci], Q: q, C: pp * bVal[ci] * q * q,
 		}
 	}
@@ -634,7 +657,7 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 			}
 		}
 		if allPZero {
-			warnings = append(warnings, "所有 p(δ)=0：给定 δ 在第 r₁ 轮边界计数为 0——δ 可能来自其他切点（导入切点与当前 r₁ 不一致）")
+			warnings = append(warnings, "所有 p(δ)=0：给定 δ 在第 r₁ 轮边界计数为 0——δ 可能来自其他轮数的 trail（导入轮数与当前 r₁ 不一致）")
 		}
 		if allQZero {
 			warnings = append(warnings, "所有 q(μ)=0：μ→λ 在 r₂ 轮上相关度为 0——λ_out 或 r₂ 可能与 μ 的来源不匹配")
@@ -742,6 +765,361 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 			"c_total_mean": mean, "power2": power2(mean), "std": std,
 			"top_rows": outKey,
 		}
+	}
+	result["type"] = "result"
+	w.emit(result)
+}
+
+// runThreeCutItems：items 模式三切——逐 δ 按其来源 Δ_in 计 p，逐 μ 按其来源 λ_out 计 q，
+// 中段 b 只依赖 (δ, μ, rm)。整段真值按出现过的 (Δ_in, λ_out) 来源对逐对计算（上限 8 对）。
+func runThreeCutItems(w *eventWriter, p threeCutParams) {
+	if p.R1 < 1 || p.Rm < 1 || p.R2 < 1 || p.R1+p.Rm+p.R2 > 12 {
+		fatalf(w, "r1/rm/r2 必须 ≥1 且总和 ≤12")
+	}
+	if p.Mode == "" {
+		p.Mode = "keyless"
+	}
+	if p.Mode != "keyless" && p.Mode != "keyed" {
+		fatalf(w, "mode 必须是 keyless 或 keyed")
+	}
+	if p.N <= 0 {
+		p.N = 100
+	}
+	if p.Seed == 0 {
+		p.Seed = defaultSeed
+	}
+	if p.TopK <= 0 {
+		p.TopK = 10
+	}
+	t0 := time.Now()
+	total := p.R1 + p.Rm + p.R2
+
+	// δ 候选项：items 优先，缺省时从 deltas[] + 顶层 dx/dy 合成（部分 items 也可混用）
+	type dItem struct {
+		dx, dy uint16
+		delta  uint32
+	}
+	dItems := make([]dItem, 0, len(p.DeltaItems))
+	if len(p.DeltaItems) > 0 {
+		if len(p.DeltaItems) > 256 {
+			fatalf(w, "deltaItems 最多 256 个")
+		}
+		seen := map[dItem]struct{}{}
+		for _, it := range p.DeltaItems {
+			gx, e1 := parseHex16(it.Dx)
+			gy, e2 := parseHex16(it.Dy)
+			d, e3 := parseHex32(it.Delta)
+			if e1 != nil || e2 != nil || e3 != nil {
+				fatalf(w, "deltaItems 含非法 hex（dx/dy hex4，delta hex8）")
+			}
+			key := dItem{gx, gy, d}
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
+			dItems = append(dItems, key)
+		}
+	} else {
+		dx, e1 := parseHex16(p.Dx)
+		dy, e2 := parseHex16(p.Dy)
+		if e1 != nil || e2 != nil {
+			fatalf(w, "three-cut 输入差分必须是 1-4 位十六进制")
+		}
+		ds, e3 := parseHex32List(p.Deltas)
+		if e3 != nil || len(ds) == 0 {
+			fatalf(w, "deltas 含非法 hex8 或为空")
+		}
+		for _, d := range ds {
+			dItems = append(dItems, dItem{dx, dy, d})
+		}
+	}
+
+	// μ 候选项：同上，缺省时从 mus[] + 顶层 lam 合成
+	type mItem struct {
+		lam uint32
+		mu  uint32
+	}
+	mItems := make([]mItem, 0, len(p.MuItems))
+	if len(p.MuItems) > 0 {
+		if len(p.MuItems) > 256 {
+			fatalf(w, "muItems 最多 256 个")
+		}
+		seen := map[mItem]struct{}{}
+		for _, it := range p.MuItems {
+			l, e1 := parseHex32(it.Lam)
+			m, e2 := parseHex32(it.Mu)
+			if e1 != nil || e2 != nil {
+				fatalf(w, "muItems 含非法 hex8（lam/mu）")
+			}
+			key := mItem{l, m}
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
+			mItems = append(mItems, key)
+		}
+	} else {
+		lam, e1 := parseHex32(p.Lam)
+		if e1 != nil {
+			fatalf(w, "lam 必须是 1-8 位十六进制")
+		}
+		ms, e2 := parseHex32List(p.Mus)
+		if e2 != nil || len(ms) == 0 {
+			fatalf(w, "mus 含非法 hex8 或为空")
+		}
+		for _, m := range ms {
+			mItems = append(mItems, mItem{lam, m})
+		}
+	}
+
+	// 阶段 p：按 (dx,dy) 分组精确计数
+	w.emit(map[string]any{"type": "stage", "name": "p"})
+	type dkey struct{ dx, dy uint16 }
+	dGroups := map[dkey][]uint32{}
+	dOrder := []dkey{}
+	for _, it := range dItems {
+		k := dkey{it.dx, it.dy}
+		if _, ok := dGroups[k]; !ok {
+			dGroups[k] = nil
+			dOrder = append(dOrder, k)
+		}
+		dGroups[k] = append(dGroups[k], it.delta)
+	}
+	prob := map[dkey]map[uint32]float64{}
+	pDone := 0
+	pTotal := len(dItems)
+	for _, k := range dOrder {
+		gd := dGroups[k]
+		off := pDone
+		rs := dl.DeltaCount(k.dx, k.dy, p.R1, gd, func(done, tot int) {
+			w.emit(map[string]any{"type": "progress", "done": off + done, "total": pTotal})
+		})
+		pDone += len(gd)
+		m := make(map[uint32]float64, len(rs))
+		for _, r := range rs {
+			m[r.Delta] = r.Prob
+		}
+		prob[k] = m
+	}
+
+	// 阶段 q：按 lam 分组
+	w.emit(map[string]any{"type": "stage", "name": "q"})
+	type lkey struct{ lam uint32 }
+	lGroups := map[lkey][]uint32{}
+	lOrder := []lkey{}
+	for _, it := range mItems {
+		k := lkey{it.lam}
+		if _, ok := lGroups[k]; !ok {
+			lGroups[k] = nil
+			lOrder = append(lOrder, k)
+		}
+		lGroups[k] = append(lGroups[k], it.mu)
+	}
+	qval := map[lkey]map[uint32]float64{}
+	for _, k := range lOrder {
+		rs := dl.LinCorr(lGroups[k], k.lam, p.R2, w.progress())
+		m := make(map[uint32]float64, len(rs))
+		for _, r := range rs {
+			m[r.Mu] = r.Q
+		}
+		qval[k] = m
+	}
+
+	// 阶段 b：每个 (δ, μ) 组合的中段相关度（并行）
+	w.emit(map[string]any{"type": "stage", "name": "b"})
+	type combo struct{ di, mi int }
+	combos := make([]combo, 0, len(dItems)*len(mItems))
+	for di := range dItems {
+		for mi := range mItems {
+			combos = append(combos, combo{di, mi})
+		}
+	}
+	bVal := make([]float64, len(combos))
+	{
+		sem := make(chan struct{}, clampJobs(0))
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		done := 0
+		for ci := range combos {
+			wg.Add(1)
+			sem <- struct{}{}
+			go func(ci int) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				d := dItems[combos[ci].di]
+				dlx, dly := dl.Unpack(d.delta)
+				mx, my := dl.Unpack(mItems[combos[ci].mi].mu)
+				b := speck.DlCorrelationKeyless(dlx, dly, mx, my, p.Rm)
+				mu.Lock()
+				bVal[ci] = b
+				done++
+				w.emit(map[string]any{"type": "progress", "done": done, "total": len(combos)})
+				mu.Unlock()
+			}(ci)
+		}
+		wg.Wait()
+	}
+
+	rows := make([]threeCutRow, len(combos))
+	for ci, cb := range combos {
+		d, m := dItems[cb.di], mItems[cb.mi]
+		pp := prob[dkey{d.dx, d.dy}][d.delta]
+		q := qval[lkey{m.lam}][m.mu]
+		rows[ci] = threeCutRow{
+			Delta: hex32(d.delta), Mu: hex32(m.mu),
+			Dx: fmt.Sprintf("%04x", d.dx), Dy: fmt.Sprintf("%04x", d.dy), Lam: hex32(m.lam),
+			P: pp, B: bVal[ci], Q: q, C: pp * bVal[ci] * q * q,
+		}
+	}
+
+	// 失配警告
+	warnings := make([]string, 0, 2)
+	if len(rows) > 0 {
+		allPZero, allQZero := true, true
+		for _, r := range rows {
+			if r.P != 0 {
+				allPZero = false
+			}
+			if r.Q != 0 {
+				allQZero = false
+			}
+		}
+		if allPZero {
+			warnings = append(warnings, "所有 p(δ)=0：δ 在其来源 Δ_in 下第 r₁ 轮边界计数为 0——检查导入结果的轮数与 r₁ 是否一致")
+		}
+		if allQZero {
+			warnings = append(warnings, "所有 q(μ)=0：μ→其来源 λ_out 在 r₂ 轮上相关度为 0——检查导入结果的轮数与 r₂ 是否一致")
+		}
+	}
+
+	// 阶段 totals：整段 keyless 真值按 (Δ_in, λ_out) 来源对逐对计算（上限 8 对）
+	pairSeen := map[string]struct{}{}
+	type pair struct{ dx, dy uint16; lam uint32 }
+	var pairs []pair
+	for _, cb := range combos {
+		d, m := dItems[cb.di], mItems[cb.mi]
+		pr := pair{d.dx, d.dy, m.lam}
+		k := fmt.Sprintf("%04x%04x%08x", d.dx, d.dy, m.lam)
+		if _, ok := pairSeen[k]; ok {
+			continue
+		}
+		pairSeen[k] = struct{}{}
+		if len(pairs) < 8 {
+			pairs = append(pairs, pr)
+		}
+	}
+	w.emit(map[string]any{"type": "stage", "name": "c_total"})
+	totals := make([]map[string]any, 0, len(pairs))
+	for _, pr := range pairs {
+		lamX, lamY := dl.Unpack(pr.lam)
+		c := speck.DlCorrelationKeylessChunked(pr.dx, pr.dy, lamX, lamY, total, w.progress())
+		totals = append(totals, map[string]any{
+			"dx": fmt.Sprintf("%04x", pr.dx), "dy": fmt.Sprintf("%04x", pr.dy), "lam": hex32(pr.lam),
+			"c": c, "power2": power2(c),
+		})
+	}
+
+	result := map[string]any{
+		"params": map[string]any{
+			"r1": p.R1, "rm": p.Rm, "r2": p.R2, "mode": p.Mode,
+			"items": true, "pairs_truncated": len(pairSeen) > len(pairs),
+		},
+		"totals": totals, "rows": rows, "warnings": warnings,
+		"elapsed_sec": time.Since(t0).Seconds(),
+	}
+
+	// 阶段 keyed：top-K 对逐 key 算 keyed b（中段），c = p·b_keyed·q²；
+	// keyed 整段真值仅在单一来源对时计算（多对逐 key 全枚举代价不可控）。
+	if p.Mode == "keyed" {
+		w.emit(map[string]any{"type": "stage", "name": "keyed"})
+		order := make([]int, len(rows))
+		for i := range order {
+			order[i] = i
+		}
+		sort.Slice(order, func(a, b int) bool {
+			ca, cb := math.Abs(rows[order[a]].C), math.Abs(rows[order[b]].C)
+			return ca > cb
+		})
+		if len(order) > p.TopK {
+			order = order[:p.TopK]
+		}
+		keys := keygen.Keys22(p.N, p.Seed)
+		type keyAgg struct {
+			delta, mu  string
+			dx, dy     string
+			lam        string
+			sum, sumSq float64
+			cnt        int
+		}
+		aggs := make([]keyAgg, len(order))
+		for oi, ri := range order {
+			aggs[oi].delta, aggs[oi].mu = rows[ri].Delta, rows[ri].Mu
+			aggs[oi].dx, aggs[oi].dy, aggs[oi].lam = rows[ri].Dx, rows[ri].Dy, rows[ri].Lam
+		}
+		sem := make(chan struct{}, clampJobs(0))
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		done := 0
+		tasks := len(order) * p.N
+		for oi, ri := range order {
+			for ki := 0; ki < p.N; ki++ {
+				wg.Add(1)
+				sem <- struct{}{}
+				go func(oi, ri, ki int) {
+					defer wg.Done()
+					defer func() { <-sem }()
+					d := dItems[combos[ri].di]
+					dlx, dly := dl.Unpack(d.delta)
+					mx, my := dl.Unpack(mItems[combos[ri].mi].mu)
+					c := speck.DlCorrelationFull(keys[ki], dlx, dly, mx, my, p.Rm)
+					mu.Lock()
+					aggs[oi].sum += c
+					aggs[oi].sumSq += c * c
+					aggs[oi].cnt++
+					done++
+					if done%25 == 0 || done == tasks {
+						w.emit(map[string]any{"type": "progress", "done": done, "total": tasks})
+					}
+					mu.Unlock()
+				}(oi, ri, ki)
+			}
+		}
+		wg.Wait()
+		outKey := make([]map[string]any, len(aggs))
+		for i, a := range aggs {
+			mean := a.sum / float64(a.cnt)
+			std := math.Sqrt(a.sumSq/float64(a.cnt) - mean*mean)
+			ri := order[i]
+			outKey[i] = map[string]any{
+				"delta": a.delta, "mu": a.mu, "dx": a.dx, "dy": a.dy, "lam": a.lam,
+				"b_mean": mean, "b_std": std,
+				"c_keyed": rows[ri].P * mean * rows[ri].Q * rows[ri].Q,
+			}
+		}
+		keyed := map[string]any{"n": p.N, "seed": p.Seed, "top_rows": outKey}
+		if len(pairs) == 1 {
+			lamX, lamY := dl.Unpack(pairs[0].lam)
+			corrs := make([]float64, p.N)
+			for i := range keys {
+				wg.Add(1)
+				sem <- struct{}{}
+				go func(i int) {
+					defer wg.Done()
+					defer func() { <-sem }()
+					c := speck.DlCorrelationFull(keys[i], pairs[0].dx, pairs[0].dy, lamX, lamY, total)
+					mu.Lock()
+					corrs[i] = c
+					w.emit(map[string]any{"type": "key_done", "i": i, "corr": c})
+					mu.Unlock()
+				}(i)
+			}
+			wg.Wait()
+			mean, std := speck.MeanStd(corrs)
+			keyed["c_total_mean"] = mean
+			keyed["power2"] = power2(mean)
+			keyed["std"] = std
+		}
+		result["keyed"] = keyed
 	}
 	result["type"] = "result"
 	w.emit(result)

@@ -43,31 +43,39 @@ export interface CorrelateResult {
 export interface ThreeCutRow {
   delta: string
   mu: string
+  /** 该行 δ 的来源 Δ_in / μ 的来源 λ_out（items 模式逐行回显） */
+  dx?: string
+  dy?: string
+  lam?: string
   p: number
   b: number
   q: number
   c: number
 }
 
+export interface ThreeCutTotal { dx: string; dy: string; lam: string; c: number; power2?: string | null }
+
 export interface ThreeCutResult {
   type: 'result'
   /** 触发本次计算的配置回显（引擎 result.params） */
   params?: {
-    dx: string; dy: string; lam: string
+    dx?: string; dy?: string; lam?: string
     r1: number; rm: number; r2: number
     mode: 'keyless' | 'keyed'
   }
-  c_total_keyless: number
+  c_total_keyless?: number
   power2?: string | null
+  /** items 模式：整段真值按 (Δ_in, λ_out) 来源对逐对给出 */
+  totals?: ThreeCutTotal[]
   rows: ThreeCutRow[]
-  /** 失配警告（如 p/q 全 0：δ/μ 来源切点与当前切分不一致） */
+  /** 失配警告（如 p/q 全 0：来源轮数与当前切分不一致） */
   warnings?: string[]
   keyed?: {
     n: number
-    c_total_mean: number
+    c_total_mean?: number
     power2?: string | null
-    std: number
-    top_rows: { delta: string; mu: string; b_mean: number; b_std: number; c_keyed: number }[]
+    std?: number
+    top_rows: { delta: string; mu: string; dx?: string; dy?: string; lam?: string; b_mean: number; b_std: number; c_keyed: number }[]
   }
   elapsed_sec: number
 }
@@ -168,14 +176,18 @@ export async function startLinCorr(
 }
 
 export async function startThreeCut(params: {
-  inputDiff: XYPair
-  lam: string
   r1: number; rm: number; r2: number
-  deltas?: string[]
-  mus: string[]
   mode: 'keyless' | 'keyed'
   n?: number
   topK?: number
+  /** 统一基准形态：δ 在 inputDiff 下、μ 在 lam 下（兼容旧调用） */
+  inputDiff?: XYPair
+  lam?: string
+  deltas?: string[]
+  mus?: string[]
+  /** items 形态：逐候选携带来源端（导入候选各按其来源 Δ_in/λ_out 计 p/q） */
+  deltaItems?: { dx: string; dy: string; delta: string }[]
+  muItems?: { lam: string; mu: string }[]
 }) {
   const { data } = await apiClient.post<{ job_id: string }>('/analyze/dl-research/three-cut', params)
   return data.job_id

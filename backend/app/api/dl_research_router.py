@@ -258,28 +258,59 @@ async def start_mask_scan(payload: dict = Body(...)):
 
 @router.post("/dl-research/three-cut")
 async def start_three_cut(payload: dict = Body(...)):
-    diff = payload.get("inputDiff") or {}
-    dx = _parse_hex4(diff.get("x"), "inputDiff.x")
-    dy = _parse_hex4(diff.get("y"), "inputDiff.y")
-    lam = _parse_hex8(payload.get("lam"), "lam")
     r1, rm, r2 = payload.get("r1"), payload.get("rm"), payload.get("r2")
     for name, v in (("r1", r1), ("rm", rm), ("r2", r2)):
         if not isinstance(v, int) or v < 1:
             raise HTTPException(status_code=400, detail=f"{name} 必须是 ≥1 的整数")
     if r1 + rm + r2 > 12:
         raise HTTPException(status_code=400, detail="r1+rm+r2 不能超过 12")
-    deltas = _parse_hex8_list(payload.get("deltas"), "deltas", required=False)
-    mus = _parse_hex8_list(payload.get("mus"), "mus", required=True)
-    if len(deltas) * len(mus) > MAX_COMBOS:
-        raise HTTPException(
-            status_code=400,
-            detail=f"(δ×μ) 组合数 {len(deltas)}×{len(mus)} 超过上限 {MAX_COMBOS}")
     mode = payload.get("mode", "keyless")
     if mode not in ("keyless", "keyed"):
         raise HTTPException(status_code=400, detail="mode 必须是 keyless 或 keyed")
-    params: Dict[str, Any] = {"dx": f"{dx:04x}", "dy": f"{dy:04x}", "lam": lam,
-                              "r1": r1, "rm": rm, "r2": r2,
-                              "deltas": deltas, "mus": mus, "mode": mode}
+    params: Dict[str, Any] = {"r1": r1, "rm": rm, "r2": r2, "mode": mode}
+
+    # items 模式：逐候选携带来源端（导入候选各按其来源 Δ_in/λ_out 计 p/q）
+    if payload.get("deltaItems") or payload.get("muItems"):
+        for field, keys in (("deltaItems", ("dx", "dy", "delta")), ("muItems", ("lam", "mu"))):
+            items = payload.get(field) or []
+            if not isinstance(items, list) or len(items) > 256:
+                raise HTTPException(status_code=400, detail=f"{field} 必须是 ≤256 的列表")
+            norm = []
+            for it in items:
+                if not isinstance(it, dict):
+                    raise HTTPException(status_code=400, detail=f"{field} 元素必须是 {keys}")
+                if field == "deltaItems":
+                    norm.append({
+                        "dx": f"{_parse_hex4(it.get('dx'), f'{field}.dx'):04x}",
+                        "dy": f"{_parse_hex4(it.get('dy'), f'{field}.dy'):04x}",
+                        "delta": _parse_hex8(it.get("delta"), f"{field}.delta"),
+                    })
+                else:
+                    norm.append({
+                        "lam": _parse_hex8(it.get("lam"), f"{field}.lam"),
+                        "mu": _parse_hex8(it.get("mu"), f"{field}.mu"),
+                    })
+            params[field] = norm
+        n_d = len(params.get("deltaItems") or [])
+        n_m = len(params.get("muItems") or [])
+        if n_d * n_m > MAX_COMBOS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"(δ×μ) 组合数 {n_d}×{n_m} 超过上限 {MAX_COMBOS}")
+    else:
+        diff = payload.get("inputDiff") or {}
+        dx = _parse_hex4(diff.get("x"), "inputDiff.x")
+        dy = _parse_hex4(diff.get("y"), "inputDiff.y")
+        lam = _parse_hex8(payload.get("lam"), "lam")
+        deltas = _parse_hex8_list(payload.get("deltas"), "deltas", required=False)
+        mus = _parse_hex8_list(payload.get("mus"), "mus", required=True)
+        if len(deltas) * len(mus) > MAX_COMBOS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"(δ×μ) 组合数 {len(deltas)}×{len(mus)} 超过上限 {MAX_COMBOS}")
+        params.update({"dx": f"{dx:04x}", "dy": f"{dy:04x}", "lam": lam,
+                       "deltas": deltas, "mus": mus})
+
     if payload.get("topK"):
         params["topK"] = payload["topK"]
     if payload.get("n"):
