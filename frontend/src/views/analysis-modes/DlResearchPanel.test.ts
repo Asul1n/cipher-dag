@@ -279,8 +279,8 @@ describe('DlResearchPanel 候选表来源分组', () => {
       status: 'done', progress: 1,
       result: {
         rows: [
-          { delta: '81028100', count: 33552896, prob: 0.007812536 },
-          { delta: '80008000', count: 0, prob: 0 },
+          { delta: '81028100', count: 33552896, prob: 0.007812536, dx: '0211', dy: '0a04' },
+          { delta: '80008000', count: 0, prob: 0, dx: '0211', dy: '0a04' },
         ],
       },
       error: null,
@@ -295,11 +295,17 @@ describe('DlResearchPanel 候选表来源分组', () => {
 
     await vm.submitDeltaDist()
     await flushPromises()
-    // 显式候选随请求下传
+    // 无来源候选 → 统一按表单 Δ_in 计数
     expect(startDeltaDistSpy).toHaveBeenCalledWith(
-      { x: '0211', y: '0a04' }, 4, 64, 10, ['81028100', '80008000'],
+      { x: '0211', y: '0a04' }, 4, 64, 10,
+      { items: [
+        { dx: '0211', dy: '0a04', delta: '81028100' },
+        { dx: '0211', dy: '0a04', delta: '80008000' },
+      ] },
     )
     expect(vm.deltaEnumCaption).toBe('精确计数：Δ_in 0211/0a04 · r₁=4 · 指定 δ 2 个（与 STP 权重并排）')
+    // 行 src 取引擎逐行回显的 dx/dy
+    expect(vm.deltaRows[0].src).toEqual({ x: '0211', y: '0a04' })
     // 显式模式不覆盖勾选（幂等重算同一批）
     expect(vm.selectedDeltas).toEqual(['81028100', '80008000'])
 
@@ -313,6 +319,44 @@ describe('DlResearchPanel 候选表来源分组', () => {
     vm.deltaManual = 'aabbccdd'
     await vm.$nextTick()
     expect(vm.explicitDeltas).toEqual(['aabbccdd'])
+  })
+
+  it('导入候选逐条按其来源 Δ_in 计数（items 模式，与手填基准并列）', async () => {
+    getJobSpy.mockResolvedValue({
+      status: 'done', progress: 1,
+      result: { rows: [{ delta: '00000040', count: 0, prob: 0, dx: '2800', dy: '0010' }] },
+      error: null,
+    })
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    vm.form.dx = '0211'
+    vm.form.dy = '0a04'
+    vm.form.r1 = 1
+    // 导入候选带自己的 Δ_in（固定输出搜索：各 trail 输入端不同）
+    await vm.applyDiffImport(importPayload(
+      ['00000040'],
+      { '00000040': 5 },
+      { x: '2800', y: '0010' },
+      1,
+    ))
+    // 导入自动带参后，用户把表单改回自己的自定义基准（不再自动跟随）
+    vm.form.dx = '0211'
+    vm.form.dy = '0a04'
+    // 勾选 = 导入候选；计数按其来源 Δ_in，而非表单基准
+    expect(vm.explicitDeltas).toEqual(['00000040'])
+
+    await vm.submitDeltaDist()
+    await flushPromises()
+    expect(startDeltaDistSpy).toHaveBeenCalledWith(
+      { x: '0211', y: '0a04' }, 1, 64, 10,
+      { items: [
+        { dx: '2800', dy: '0010', delta: '00000040' },  // 导入候选 → 其来源 Δ_in
+      ] },
+    )
+    expect(vm.deltaEnumCaption).toBe('精确计数：r₁=1 · 1 个 δ 各按其来源 Δ_in 计数（与 STP 权重并排）')
+    // 行 src = 引擎回显的 dx/dy（2800/0010），与导入行同源合并
+    expect(vm.deltaRows[0].src).toEqual({ x: '2800', y: '0010' })
   })
 
   it('deltaCandidates：同源同 δ 合并 prob+weight，异源追加为独立组（连续排列）', async () => {

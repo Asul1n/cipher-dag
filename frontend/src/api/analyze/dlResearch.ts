@@ -83,7 +83,8 @@ export interface MaskScanResult {
   elapsed_sec: number
 }
 
-export interface DeltaRowFE { delta: string; count: number; prob: number }
+export interface DeltaRowFE { delta: string; count: number; prob: number; dx?: string; dy?: string }
+export interface DeltaItem { dx: string; dy: string; delta: string }
 export interface LinRowFE { mu: string; q: number }
 
 export interface DlResearchJobStatus {
@@ -135,12 +136,17 @@ export async function startDeltaDist(
   rounds: number,
   topk = 64,
   threshold = 10,
-  /** 显式候选（导入/勾选的 δ，hex8 打包）：引擎跳过抽样直接精确计数这些 δ */
-  deltas?: string[],
+  opts?: {
+    /** 统一在 inputDiff 下计数的候选（hex8 打包） */
+    deltas?: string[]
+    /** 逐候选携带来源 Δ_in：各按其自己的 (dx,dy) 精确计数 */
+    items?: DeltaItem[]
+  },
 ) {
   const { data } = await apiClient.post<{ job_id: string }>('/analyze/dl-research/delta-dist', {
     inputDiff, rounds, topk, threshold,
-    ...(deltas?.length ? { deltas } : {}),
+    ...(opts?.deltas?.length ? { deltas: opts.deltas } : {}),
+    ...(opts?.items?.length ? { items: opts.items } : {}),
   })
   return data.job_id
 }

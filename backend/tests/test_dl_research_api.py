@@ -130,6 +130,38 @@ def test_delta_dist_passes_explicit_deltas(monkeypatch):
     assert "deltas" not in captured
 
 
+def test_delta_dist_passes_items_with_own_sources(monkeypatch):
+    """items 模式：逐候选携带来源 Δ_in（导入候选各按其 trail 的 Δ_in 计数），
+    不要求顶层 inputDiff；非法项 400。"""
+    from app.api import dl_research_router as router
+
+    captured = {}
+
+    def fake_run(subcommand, params, on_event=None, timeout_s=None, log_path=None):
+        captured.update(params)
+        return {"type": "result", "rows": []}
+
+    monkeypatch.setattr(router, "run_engine", fake_run)
+    res = client.post("/analyze/dl-research/delta-dist", json={
+        "rounds": 1,
+        "items": [
+            {"dx": "2800", "dy": "0010", "delta": "00000040"},
+            {"dx": "0A04", "dy": "0804", "delta": "20000010"},
+        ]})
+    assert res.status_code == 200
+    _wait_done(res.json()["job_id"])
+    # hex4 归一化为 4 位小写
+    assert captured["items"] == [
+        {"dx": "2800", "dy": "0010", "delta": "00000040"},
+        {"dx": "0a04", "dy": "0804", "delta": "20000010"},
+    ]
+    assert "dx" not in captured and "dy" not in captured
+
+    res = client.post("/analyze/dl-research/delta-dist", json={
+        "rounds": 1, "items": [{"dx": "zz", "dy": "0010", "delta": "00000040"}]})
+    assert res.status_code == 400
+
+
 def test_correlate_theory_attached(monkeypatch):
     from app.api import dl_research_router as router
 

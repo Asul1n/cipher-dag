@@ -20,7 +20,10 @@
 
       <!-- ① 差分候选 -->
       <ConfigCard v-show="activeStep === 1" title="① 差分候选 δ" card-id="dlr-delta" :index="1">
-        <ParamCard label="输入差分 Δ_in" hint="两个 16 位字（十六进制）">
+        <ParamCard
+          label="输入差分 Δ_in（自定义基准）"
+          hint="两个来源并列：手填 δ 与抽样枚举按此 Δ_in 计数；导入候选各按其来源 trail 的 Δ_in 计数"
+        >
           <div class="xy-row">
             <el-input v-model="form.dx" maxlength="4" placeholder="0211" />
             <span class="xy-sep">/</span>
@@ -276,7 +279,7 @@ import ImportTrailsDialog from '@/components/analysis/ImportTrailsDialog.vue'
 import {
   getBaselines, getJob, packHex, unpackHex,
   startCorrelate, startDeltaDist, startLinCorr, startThreeCut,
-  type BaselineEntry, type CorrelateResult, type DeltaRowFE,
+  type BaselineEntry, type CorrelateResult, type DeltaItem, type DeltaRowFE,
   type DlResearchJobStatus, type LinRowFE, type MaskScanResult, type ThreeCutResult,
 } from '@/api/analyze/dlResearch'
 import { useResultsStore } from '@/stores/useResultsStore'
@@ -604,19 +607,47 @@ async function submitDeltaDist() {
   deltaRunning.value = true
   deltaRows.value = []
   try {
-    // 有勾选/手填 δ（如从 STP 结果导入）→ 只精确计数这些 δ，与 trail 权重并排对比；
-    // 无显式候选 → 抽样定候选 + 精确计数（引擎行为）
+    // 候选两来源并列，各按各的基准计数：
+    // - 导入/勾选的候选 → 逐条按其来源 trail 的 Δ_in（items 模式）
+    // - 手填 δ / 抽样枚举 → 表单的 Δ_in
     const deltas = explicitDeltas.value
-    const jobId = await startDeltaDist(
-      { x: form.dx, y: form.dy }, form.r1, 64, deltaThreshold.value,
-      deltas.length ? deltas : undefined,
-    )
+    let jobId: string
+    if (deltas.length) {
+      const wanted = new Set(deltas)
+      const byDelta = new Map<string, { src: SrcMeta }[]>()
+      for (const r of deltaCandidates.value) {
+        if (!wanted.has(r.delta)) continue
+        const list = byDelta.get(r.delta) ?? []
+        list.push(r)
+        byDelta.set(r.delta, list)
+      }
+      const items: DeltaItem[] = []
+      for (const d of deltas) {
+        const rows = byDelta.get(d)
+        if (!rows?.length) {
+          items.push({ dx: form.dx, dy: form.dy, delta: d })
+          continue
+        }
+        for (const r of rows) {
+          items.push({ dx: r.src?.x ?? form.dx, dy: r.src?.y ?? form.dy, delta: d })
+        }
+      }
+      jobId = await startDeltaDist({ x: form.dx, y: form.dy }, form.r1, 64, deltaThreshold.value, { items })
+      const ownSrc = items.every(it => it.dx === form.dx && it.dy === form.dy)
+      deltaEnumCaption.value = ownSrc
+        ? `精确计数：Δ_in ${form.dx}/${form.dy} · r₁=${form.r1} · 指定 δ ${items.length} 个（与 STP 权重并排）`
+        : `精确计数：r₁=${form.r1} · ${items.length} 个 δ 各按其来源 Δ_in 计数（与 STP 权重并排）`
+    } else {
+      jobId = await startDeltaDist({ x: form.dx, y: form.dy }, form.r1, 64, deltaThreshold.value)
+      deltaEnumCaption.value = `枚举配置：Δ_in ${form.dx}/${form.dy} · r₁=${form.r1} · Pr ≥ 2^-${deltaThreshold.value}`
+    }
     const done = await waitFor(jobId)
     deltaRows.value = ((done.result as { rows?: DeltaRowFE[] })?.rows ?? [])
-      .map((r) => ({ ...r, src: { x: form.dx, y: form.dy } }))
-    deltaEnumCaption.value = deltas.length
-      ? `精确计数：Δ_in ${form.dx}/${form.dy} · r₁=${form.r1} · 指定 δ ${deltas.length} 个（与 STP 权重并排）`
-      : `枚举配置：Δ_in ${form.dx}/${form.dy} · r₁=${form.r1} · Pr ≥ 2^-${deltaThreshold.value}`
+      .map(({ dx, dy, ...rest }) => ({
+        ...rest,
+        // 引擎逐行回显计数基准（dx/dy）；旧引擎结果回退表单快照
+        src: dx !== undefined && dy !== undefined ? { x: dx, y: dy } : { x: form.dx, y: form.dy },
+      }))
     if (!deltas.length) {
       // 抽样枚举模式：默认勾选引擎候选前 8；显式计数模式保持用户勾选不动（幂等重算）
       selectedDeltas.value = deltaRows.value.slice(0, 8).map((r) => r.delta)

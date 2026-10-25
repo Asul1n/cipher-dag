@@ -197,33 +197,103 @@ func runCorrelate(w *eventWriter, p correlateParams) {
 
 // ---------- delta-dist ----------
 
+type deltaItem struct {
+	Dx    string `json:"dx"`
+	Dy    string `json:"dy"`
+	Delta string `json:"delta"`
+}
+
 type deltaDistParams struct {
-	Dx        string   `json:"dx"`
-	Dy        string   `json:"dy"`
-	Rounds    int      `json:"rounds"`
-	TopK      int      `json:"topk"`
-	Threshold float64  `json:"threshold"` // 2 的指数，默认 10
-	Deltas    []string `json:"deltas"`    // 显式候选（hex8 打包）；给定时跳过抽样，直接精确计数这些 δ
+	Dx        string      `json:"dx"`
+	Dy        string      `json:"dy"`
+	Rounds    int         `json:"rounds"`
+	TopK      int         `json:"topk"`
+	Threshold float64     `json:"threshold"` // 2 的指数，默认 10
+	Deltas    []string    `json:"deltas"`    // 显式候选（hex8 打包）：在 dx/dy 下计数
+	Items     []deltaItem `json:"items"`     // 逐候选携带来源 Δ_in：每条按各自的 (dx,dy) 计数
 }
 
 func runDeltaDist(w *eventWriter, p deltaDistParams) {
-	dx, err1 := parseHex16(p.Dx)
-	dy, err2 := parseHex16(p.Dy)
-	if err1 != nil || err2 != nil {
-		fatalf(w, "delta-dist 参数必须是 1-4 位十六进制")
-	}
 	if p.Rounds < 1 || p.Rounds > 12 {
 		fatalf(w, "rounds 必须在 1..12")
 	}
+	// items 模式逐候选自带 (dx,dy)，不要求顶层 dx/dy；其余模式必需
+	dx, dy := uint16(0), uint16(0)
+	if len(p.Items) == 0 {
+		var err1, err2 error
+		dx, err1 = parseHex16(p.Dx)
+		dy, err2 = parseHex16(p.Dy)
+		if err1 != nil || err2 != nil {
+			fatalf(w, "delta-dist 参数必须是 1-4 位十六进制")
+		}
+	}
 	t0 := time.Now()
-	var cands []uint32
-	explicit := len(p.Deltas) > 0
-	if explicit {
+
+	// 模式：items（逐候选来源 Δ_in）> deltas（统一 dx/dy）> 抽样枚举。
+	// 三种模式的输出行统一带 dx/dy，前端据此回填来源。
+	type outRow struct {
+		delta string
+		count uint64
+		prob  float64
+		dx, dy string
+	}
+	var rows []outRow
+	mode := "sampled"
+
+	switch {
+	case len(p.Items) > 0:
+		if len(p.Items) > 256 {
+			fatalf(w, "items 最多 256 个")
+		}
+		mode = "items"
+		// 按 (dx,dy) 分组，组内一次 DeltaCount；跨组累进进度
+		type dkey struct{ dx, dy uint16 }
+		groups := map[dkey][]uint32{}
+		order := []dkey{}
+		seen := map[dkey]map[uint32]struct{}{}
+		for _, it := range p.Items {
+			gx, e1 := parseHex16(it.Dx)
+			gy, e2 := parseHex16(it.Dy)
+			d, e3 := parseHex32(it.Delta)
+			if e1 != nil || e2 != nil || e3 != nil {
+				fatalf(w, "items 含非法 hex（dx/dy 须为 hex4，delta 须为 hex8）")
+			}
+			k := dkey{gx, gy}
+			if _, ok := groups[k]; !ok {
+				groups[k] = nil
+				order = append(order, k)
+				seen[k] = map[uint32]struct{}{}
+			}
+			if _, dup := seen[k][d]; dup {
+				continue
+			}
+			seen[k][d] = struct{}{}
+			groups[k] = append(groups[k], d)
+		}
+		total := 0
+		for k := range groups {
+			total += len(groups[k])
+		}
+		w.emit(map[string]any{"type": "stage", "name": "count", "candidates": total})
+		doneBase := 0
+		for _, k := range order {
+			gd := groups[k]
+			off := doneBase
+			rs := dl.DeltaCount(k.dx, k.dy, p.Rounds, gd, func(done, tot int) {
+				w.emit(map[string]any{"type": "progress", "done": off + done, "total": total})
+			})
+			doneBase += len(gd)
+			for _, r := range rs {
+				rows = append(rows, outRow{delta: hex32(r.Delta), count: r.Count, prob: r.Prob, dx: fmt.Sprintf("%04x", k.dx), dy: fmt.Sprintf("%04x", k.dy)})
+			}
+		}
+
+	case len(p.Deltas) > 0:
 		if len(p.Deltas) > 256 {
 			fatalf(w, "deltas 最多 256 个")
 		}
-		cands, _ = parseHex32List(p.Deltas) // 非法项报错
-		// 去重保持工作量与输出一行一个
+		mode = "explicit"
+		cands, _ := parseHex32List(p.Deltas)
 		seen := make(map[uint32]struct{}, len(cands))
 		uniq := cands[:0]
 		for _, c := range cands {
@@ -234,7 +304,13 @@ func runDeltaDist(w *eventWriter, p deltaDistParams) {
 			uniq = append(uniq, c)
 		}
 		cands = uniq
-	} else {
+		w.emit(map[string]any{"type": "stage", "name": "count", "candidates": len(cands)})
+		rs := dl.DeltaCount(dx, dy, p.Rounds, cands, w.progress())
+		for _, r := range rs {
+			rows = append(rows, outRow{delta: hex32(r.Delta), count: r.Count, prob: r.Prob, dx: fmt.Sprintf("%04x", dx), dy: fmt.Sprintf("%04x", dy)})
+		}
+
+	default:
 		if p.TopK <= 0 {
 			p.TopK = 64
 		}
@@ -242,22 +318,28 @@ func runDeltaDist(w *eventWriter, p deltaDistParams) {
 			p.Threshold = 10
 		}
 		w.emit(map[string]any{"type": "stage", "name": "sample"})
-		cands = dl.SampleCandidates(dx, dy, p.Rounds, p.Threshold)
+		cands := dl.SampleCandidates(dx, dy, p.Rounds, p.Threshold)
+		w.emit(map[string]any{"type": "stage", "name": "count", "candidates": len(cands)})
+		rs := dl.DeltaCount(dx, dy, p.Rounds, cands, w.progress())
+		sort.Slice(rs, func(i, j int) bool { return rs[i].Count > rs[j].Count })
+		if len(rs) > p.TopK {
+			rs = rs[:p.TopK]
+		}
+		for _, r := range rs {
+			rows = append(rows, outRow{delta: hex32(r.Delta), count: r.Count, prob: r.Prob, dx: fmt.Sprintf("%04x", dx), dy: fmt.Sprintf("%04x", dy)})
+		}
 	}
-	w.emit(map[string]any{"type": "stage", "name": "count", "candidates": len(cands)})
-	rows := dl.DeltaCount(dx, dy, p.Rounds, cands, w.progress())
-	sort.Slice(rows, func(i, j int) bool { return rows[i].Count > rows[j].Count })
-	if !explicit && len(rows) > p.TopK {
-		rows = rows[:p.TopK]
+
+	if mode != "sampled" {
+		sort.Slice(rows, func(i, j int) bool { return rows[i].count > rows[j].count })
 	}
 	out := make([]map[string]any, len(rows))
 	for i, r := range rows {
-		out[i] = map[string]any{"delta": hex32(r.Delta), "count": r.Count, "prob": r.Prob}
+		out[i] = map[string]any{"delta": r.delta, "count": r.count, "prob": r.prob, "dx": r.dx, "dy": r.dy}
 	}
 	w.emit(map[string]any{"type": "result",
 		"params": map[string]any{
-			"dx": fmt.Sprintf("%04x", dx), "dy": fmt.Sprintf("%04x", dy),
-			"rounds": p.Rounds, "explicit": explicit, "n": len(cands),
+			"rounds": p.Rounds, "mode": mode, "n": len(out),
 		},
 		"rows": out, "elapsed_sec": time.Since(t0).Seconds()})
 }

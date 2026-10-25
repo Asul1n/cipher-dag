@@ -190,18 +190,36 @@ async def start_correlate(payload: dict = Body(...)):
 
 @router.post("/dl-research/delta-dist")
 async def start_delta_dist(payload: dict = Body(...)):
-    diff = payload.get("inputDiff") or {}
-    dx = _parse_hex4(diff.get("x"), "inputDiff.x")
-    dy = _parse_hex4(diff.get("y"), "inputDiff.y")
     rounds = _parse_rounds(payload.get("rounds"))
-    params: Dict[str, Any] = {"dx": f"{dx:04x}", "dy": f"{dy:04x}", "rounds": rounds}
+    params: Dict[str, Any] = {"rounds": rounds}
     if payload.get("topk"):
         params["topk"] = payload["topk"]
     if payload.get("threshold"):
         params["threshold"] = payload["threshold"]
-    # 显式候选（导入/勾选的 δ）：给定时引擎跳过抽样，直接精确计数这些 δ
+    # 显式候选两种形态：
+    # - deltas: 统一在 inputDiff 下计数
+    # - items:  逐候选携带来源 Δ_in（导入候选各按其 trail 的 Δ_in 计数）
     if payload.get("deltas"):
         params["deltas"] = _parse_hex8_list(payload["deltas"], "deltas", required=False)
+    if payload.get("items"):
+        items = payload["items"]
+        if not isinstance(items, list) or len(items) > 256:
+            raise HTTPException(status_code=400, detail="items 必须是 ≤256 的列表")
+        norm = []
+        for it in items:
+            if not isinstance(it, dict):
+                raise HTTPException(status_code=400, detail="items 元素必须是 {dx,dy,delta}")
+            norm.append({
+                "dx": f"{_parse_hex4(it.get('dx'), 'items.dx'):04x}",
+                "dy": f"{_parse_hex4(it.get('dy'), 'items.dy'):04x}",
+                "delta": _parse_hex8(it.get("delta"), "items.delta"),
+            })
+        params["items"] = norm
+    if not params.get("items"):
+        # 仅 items 模式（逐候选自带来源）不需要顶层 inputDiff；deltas/抽样都要
+        diff = payload.get("inputDiff") or {}
+        params["dx"] = f"{_parse_hex4(diff.get('x'), 'inputDiff.x'):04x}"
+        params["dy"] = f"{_parse_hex4(diff.get('y'), 'inputDiff.y'):04x}"
     return _start_job("delta-dist", params)
 
 
