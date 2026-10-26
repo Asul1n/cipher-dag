@@ -14,19 +14,40 @@ type MaskRow struct {
 	C    float64 `json:"c"`
 }
 
-// MaskScan 一趟 2^32 用 Gram 技巧（实验库 mask_gram.py 思路）同时算：
-// 32 个单比特掩码 C(e_k)=s_k/2^32、496 个两比特掩码 C(e_k⊕e_l)=G_kl/2^32、
-// 以及调用方给的额外掩码（≤256，供前端随机采样高权重掩码）。
-// z 的第 k 位 = 输出差分 packed 的第 k 位。每状态 496 次上三角乘加，
-// 12 核实测预计 5-10 分钟（numpy 版 27 分钟）。
-func MaskScan(dx, dy uint16, rounds int, extra []uint32, prog Progress) (singles, pairs, extras []MaskRow) {
-	var s [32]int64
-	var g [32][32]int64
-	exSums := make([]int64, len(extra))
-	done := 0
+// MaskChunkState 是 MaskScan 的 chunk 级断点状态：每块保存 s/g/extra 的部分和。
+type MaskChunkState struct {
+	Done [chunksX]bool          `json:"done"`
+	S    [chunksX][32]int64     `json:"s"`
+	G    [chunksX][32][32]int64 `json:"g"`
+	Ex   [chunksX][]int64       `json:"ex"`
+}
+
+// MaskScanState 与 MaskScan 同口径，但支持断点：已完成的 chunk 跳过，
+// 部分和从 st 读取；每完成一块调用 save。
+func MaskScanState(dx, dy uint16, rounds int, extra []uint32,
+	st *MaskChunkState, save func(), prog Progress) (singles, pairs, extras []MaskRow) {
+	if st == nil {
+		st = &MaskChunkState{}
+	}
+	bad := false
+	for c := 0; c < chunksX; c++ {
+		if len(st.Ex[c]) != len(extra) {
+			bad = true
+			break
+		}
+	}
+	if bad {
+		*st = MaskChunkState{}
+	}
+	done, computed := 0, 0
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for c := 0; c < chunksX; c++ {
+		if st.Done[c] {
+			done++
+			continue
+		}
+		computed++
 		wg.Add(1)
 		go func(c int) {
 			defer wg.Done()
@@ -62,16 +83,14 @@ func MaskScan(dx, dy uint16, rounds int, extra []uint32, prog Progress) (singles
 				}
 			}
 			mu.Lock()
-			for k := 0; k < 32; k++ {
-				s[k] += ls[k]
-				for l := k + 1; l < 32; l++ {
-					g[k][l] += lg[k][l]
-				}
-			}
-			for i, v := range lex {
-				exSums[i] += v
-			}
+			st.S[c] = ls
+			st.G[c] = lg
+			st.Ex[c] = lex
+			st.Done[c] = true
 			done++
+			if save != nil {
+				save()
+			}
 			if prog != nil {
 				prog(done, chunksX)
 			}
@@ -79,6 +98,24 @@ func MaskScan(dx, dy uint16, rounds int, extra []uint32, prog Progress) (singles
 		}(c)
 	}
 	wg.Wait()
+	if computed == 0 && prog != nil {
+		prog(chunksX, chunksX)
+	}
+
+	var s [32]int64
+	var g [32][32]int64
+	exSums := make([]int64, len(extra))
+	for c := 0; c < chunksX; c++ {
+		for k := 0; k < 32; k++ {
+			s[k] += st.S[c][k]
+			for l := k + 1; l < 32; l++ {
+				g[k][l] += st.G[c][k][l]
+			}
+		}
+		for i, v := range st.Ex[c] {
+			exSums[i] += v
+		}
+	}
 	singles = make([]MaskRow, 32)
 	for k := range singles {
 		singles[k] = MaskRow{Mask: 1 << k, C: float64(s[k]) / 4294967296.0}
@@ -94,6 +131,13 @@ func MaskScan(dx, dy uint16, rounds int, extra []uint32, prog Progress) (singles
 		extras[i] = MaskRow{Mask: m, C: float64(exSums[i]) / 4294967296.0}
 	}
 	return singles, pairs, extras
+}
+
+// MaskScan 一趟 2^32 用 Gram 技巧（实验库 mask_gram.py 思路）同时算：
+// 32 个单比特掩码 C(e_k)=s_k/2^32、496 个两比特掩码 C(e_k⊕e_l)=G_kl/2^32、
+// 以及调用方给的额外掩码（≤256，供前端随机采样高权重掩码）。
+func MaskScan(dx, dy uint16, rounds int, extra []uint32, prog Progress) (singles, pairs, extras []MaskRow) {
+	return MaskScanState(dx, dy, rounds, extra, &MaskChunkState{}, nil, prog)
 }
 
 // SortByAbsDesc 就地按 |C| 降序排（输出用）。

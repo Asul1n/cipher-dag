@@ -54,17 +54,42 @@ func sampleCandidates(dx, dy uint16, rounds int, sampleMin uint32) []uint32 {
 	return out
 }
 
-// DeltaCount 全 2^32 精确统计给定候选 δ 集合在第 rounds 轮边界的计数（keyless）。
-func DeltaCount(dx, dy uint16, rounds int, candidates []uint32, prog Progress) []DeltaRow {
+// DeltaChunkState 是 DeltaCount 的 chunk 级断点状态：每块保存逐候选计数。
+type DeltaChunkState struct {
+	Done   [chunksX]bool     `json:"done"`
+	Counts [chunksX][]uint64 `json:"counts"`
+}
+
+// DeltaCountState 与 DeltaCount 同口径，但支持断点：已完成的 chunk 跳过，
+// 部分计数从 st 读取；每完成一块调用 save。
+func DeltaCountState(dx, dy uint16, rounds int, candidates []uint32,
+	st *DeltaChunkState, save func(), prog Progress) []DeltaRow {
+	if st == nil {
+		st = &DeltaChunkState{}
+	}
+	bad := false
+	for c := 0; c < chunksX; c++ {
+		if len(st.Counts[c]) != len(candidates) {
+			bad = true
+			break
+		}
+	}
+	if bad {
+		*st = DeltaChunkState{}
+	}
 	candIdx := make(map[uint32]int, len(candidates))
 	for i, d := range candidates {
 		candIdx[d] = i
 	}
-	counts := make([]uint64, len(candidates))
-	done := 0
+	done, computed := 0, 0
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for c := 0; c < chunksX; c++ {
+		if st.Done[c] {
+			done++
+			continue
+		}
+		computed++
 		wg.Add(1)
 		go func(c int) {
 			defer wg.Done()
@@ -86,10 +111,12 @@ func DeltaCount(dx, dy uint16, rounds int, candidates []uint32, prog Progress) [
 				}
 			}
 			mu.Lock()
-			for i, v := range local {
-				counts[i] += v
-			}
+			st.Counts[c] = local
+			st.Done[c] = true
 			done++
+			if save != nil {
+				save()
+			}
 			if prog != nil {
 				prog(done, chunksX)
 			}
@@ -97,11 +124,25 @@ func DeltaCount(dx, dy uint16, rounds int, candidates []uint32, prog Progress) [
 		}(c)
 	}
 	wg.Wait()
+	if computed == 0 && prog != nil {
+		prog(chunksX, chunksX)
+	}
+	counts := make([]uint64, len(candidates))
+	for c := 0; c < chunksX; c++ {
+		for i, v := range st.Counts[c] {
+			counts[i] += v
+		}
+	}
 	rows := make([]DeltaRow, len(candidates))
 	for i, d := range candidates {
 		rows[i] = DeltaRow{Delta: d, Count: counts[i], Prob: float64(counts[i]) / 4294967296.0}
 	}
 	return rows
+}
+
+// DeltaCount 全 2^32 精确统计给定候选 δ 集合在第 rounds 轮边界的计数（keyless）。
+func DeltaCount(dx, dy uint16, rounds int, candidates []uint32, prog Progress) []DeltaRow {
+	return DeltaCountState(dx, dy, rounds, candidates, &DeltaChunkState{}, nil, prog)
 }
 
 // SampleCandidates 抽样候选阶段（按 2 的指数 threshold），供 CLI 单独调用以报告候选数。

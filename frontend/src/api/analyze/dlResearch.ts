@@ -16,6 +16,8 @@ export interface CorrelateParams {
   n?: number
   seed?: number
   includeTheory?: boolean
+  /** 并发 worker 数（1..CPU）；缺省由后端取 min(CPU,12) */
+  jobs?: number
 }
 
 export interface KeyedKey { i: number; corr: number }
@@ -112,7 +114,7 @@ export interface DeltaItem { dx: string; dy: string; delta: string }
 export interface LinRowFE { mu: string; q: number }
 
 export interface DlResearchJobStatus {
-  status: 'running' | 'done' | 'error'
+  status: 'running' | 'done' | 'error' | 'interrupted'
   progress: number
   /** 引擎阶段：sample|count|scan|p|q|b|c_total|keyed */
   stage?: string | null
@@ -165,12 +167,15 @@ export async function startDeltaDist(
     deltas?: string[]
     /** 逐候选携带来源 Δ_in：各按其自己的 (dx,dy) 精确计数 */
     items?: DeltaItem[]
+    /** 并发 worker 数（1..CPU） */
+    jobs?: number
   },
 ) {
   const { data } = await apiClient.post<{ job_id: string }>('/analyze/dl-research/delta-dist', {
     inputDiff, rounds, topk, threshold,
     ...(opts?.deltas?.length ? { deltas: opts.deltas } : {}),
     ...(opts?.items?.length ? { items: opts.items } : {}),
+    ...(opts?.jobs ? { jobs: opts.jobs } : {}),
   })
   return data.job_id
 }
@@ -182,11 +187,14 @@ export async function startLinCorr(
   opts?: {
     /** 逐候选携带来源 λ_out：各按其自己的 lam 计算精确相关度 */
     items?: { lam: string; mu: string }[]
+    /** 并发 worker 数（1..CPU） */
+    jobs?: number
   },
 ) {
   const { data } = await apiClient.post<{ job_id: string }>('/analyze/dl-research/lin-corr', {
     mus, lam, rounds,
     ...(opts?.items?.length ? { items: opts.items } : {}),
+    ...(opts?.jobs ? { jobs: opts.jobs } : {}),
   })
   return data.job_id
 }
@@ -210,6 +218,8 @@ export async function startThreeCut(params: {
     lam: string; mu: string
     q?: number; qSource?: 'stp' | 'exact'
   }[]
+  /** 并发 worker 数（1..CPU） */
+  jobs?: number
 }) {
   const { data } = await apiClient.post<{ job_id: string }>('/analyze/dl-research/three-cut', params)
   return data.job_id
@@ -223,4 +233,48 @@ export async function getJob(jobId: string) {
 export async function getBaselines() {
   const { data } = await apiClient.get<Baselines>('/analyze/dl-research/baselines')
   return data
+}
+
+export interface RuntimeInfo {
+  cpu_count: number
+  default_jobs: number
+  max_jobs: number
+}
+
+/** 运行设置：CPU 核数与默认/最大并发 worker。 */
+export async function getRuntime() {
+  const { data } = await apiClient.get<RuntimeInfo>('/analyze/dl-research/runtime')
+  return data
+}
+
+/** 后端重启后遗留的中断作业（Phase 2A 仅 correlate）。 */
+export interface InterruptedJob {
+  job_id: string
+  subcommand: string
+  status: string
+  progress: number
+  stage?: string | null
+  note?: string | null
+  created_at?: string
+  updated_at?: string
+  params_summary: string
+  jobs?: number
+  rounds?: number
+  checkpoint_exists: boolean
+}
+
+export async function listInterruptedJobs() {
+  const { data } = await apiClient.get<{ jobs: InterruptedJob[] }>(
+    '/analyze/dl-research/jobs', { params: { status: 'interrupted' } })
+  return data.jobs
+}
+
+export async function resumeJob(jobId: string, jobs: number) {
+  const { data } = await apiClient.post<{ job_id: string }>(
+    `/analyze/dl-research/jobs/${jobId}/resume`, { jobs })
+  return data.job_id
+}
+
+export async function discardJob(jobId: string) {
+  await apiClient.delete(`/analyze/dl-research/jobs/${jobId}`)
 }

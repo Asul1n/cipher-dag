@@ -68,17 +68,29 @@ func DlCorrelationKeyless(da, db, ma, mb uint16, r int) float64 {
 	return DlCorrelationFull(make([]uint16, 22), da, db, ma, mb, r)
 }
 
-// DlCorrelationKeylessChunked 分块并行版 keyless 枚举：x 高 4 位切成 16 块，
-// 各 goroutine 累计部分 eq 计数、逐块上报进度，合计与 DlCorrelationKeyless
-// 逐位一致（同一计数的分块求和）。单配置实测提速约 8×，且进度条可动。
-func DlCorrelationKeylessChunked(da, db, ma, mb uint16, r int, prog func(done, total int)) float64 {
+// CorrChunkState 是 keyless/keyed 相关度扫描的 chunk 级断点状态。
+type CorrChunkState struct {
+	Done [16]bool   `json:"done"`
+	Eq   [16]uint64 `json:"eq"`
+}
+
+// DlCorrelationChunkedState 与 DlCorrelationKeylessChunked 同口径，但支持断点：
+// 已完成的 chunk 跳过，部分 eq 从 st 读取；每完成一块调用 save（在锁内，可安全序列化）。
+// kk 为轮密钥表（keyless 传全 0）。
+func DlCorrelationChunkedState(kk []uint16, da, db, ma, mb uint16, r int,
+	st *CorrChunkState, save func(), prog func(done, total int)) float64 {
 	const chunks = 16
-	kk := make([]uint16, 22) // 轮密钥全 0
-	partials := make([]uint64, chunks)
+	if st == nil {
+		st = &CorrChunkState{}
+	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	done := 0
 	for c := 0; c < chunks; c++ {
+		if st.Done[c] {
+			done++
+			continue
+		}
 		wg.Add(1)
 		go func(c int) {
 			defer wg.Done()
@@ -96,8 +108,12 @@ func DlCorrelationKeylessChunked(da, db, ma, mb uint16, r int, prog func(done, t
 				}
 			}
 			mu.Lock()
-			partials[c] = eq
+			st.Eq[c] = eq
+			st.Done[c] = true
 			done++
+			if save != nil {
+				save()
+			}
 			if prog != nil {
 				prog(done, chunks)
 			}
@@ -106,10 +122,18 @@ func DlCorrelationKeylessChunked(da, db, ma, mb uint16, r int, prog func(done, t
 	}
 	wg.Wait()
 	var eq uint64
-	for _, p := range partials {
-		eq += p
+	for c := 0; c < chunks; c++ {
+		eq += st.Eq[c]
 	}
 	return 2*float64(eq)/4294967296.0 - 1
+}
+
+// DlCorrelationKeylessChunked 分块并行版 keyless 枚举：x 高 4 位切成 16 块，
+// 各 goroutine 累计部分 eq 计数、逐块上报进度，合计与 DlCorrelationKeyless
+// 逐位一致（同一计数的分块求和）。单配置实测提速约 8×，且进度条可动。
+func DlCorrelationKeylessChunked(da, db, ma, mb uint16, r int, prog func(done, total int)) float64 {
+	return DlCorrelationChunkedState(make([]uint16, 22), da, db, ma, mb, r,
+		&CorrChunkState{}, nil, prog)
 }
 
 // MeanStd 返回均值与（总体）标准差。

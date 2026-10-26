@@ -2,6 +2,8 @@
 """DL 区分器研究：引擎作业（correlate/mask-scan/three-cut/delta-dist/lin-corr）+ 文献基线。"""
 from __future__ import annotations
 
+import fcntl
+import hashlib
 import json
 import math
 import os
@@ -154,6 +156,28 @@ def _parse_rounds(value: Any, lo: int = 1, hi: int = 12) -> int:
     return value
 
 
+def _cpu_count() -> int:
+    return max(1, os.cpu_count() or 1)
+
+
+def _default_jobs() -> int:
+    # 保持原引擎默认（min(CPU,12)），但允许用户按作业下调
+    return min(_cpu_count(), 12)
+
+
+def _parse_jobs(payload: Dict[str, Any]) -> int:
+    """并发 worker 数：1..CPU 核数；缺省 min(CPU,12)。"""
+    value = payload.get("jobs")
+    if value is None:
+        return _default_jobs()
+    if (isinstance(value, bool) or not isinstance(value, int)
+            or not (1 <= value <= _cpu_count())):
+        raise HTTPException(
+            status_code=400,
+            detail=f"jobs 必须是 1..{_cpu_count()} 的整数")
+    return value
+
+
 def _result_summary(result: Dict[str, Any]) -> str:
     """done 时的结果摘要（一行能看懂的）。"""
     if not isinstance(result, dict):
@@ -203,10 +227,39 @@ def _result_summary(result: Dict[str, Any]) -> str:
     return str(result)[:120]
 
 
-def _start_job(subcommand: str, params: Dict[str, Any],
-               post_process=None) -> Dict[str, str]:
-    run_id = str(uuid.uuid4())
-    log_path = _JOBS_LOG_DIR / f"{run_id}.ndjson"
+# 目前所有 DL 研究子命令都接入了 chunk 级断点
+_RESUMABLE = {"correlate", "delta-dist", "lin-corr", "mask-scan", "three-cut"}
+
+
+def _params_hash(subcommand: str, params: Dict[str, Any]) -> str:
+    """结果参数指纹。jobs/路径/日志/理论开关不影响引擎数值，不参与哈希。"""
+    ephemeral = {"jobs", "checkpoint_file", "params_hash", "log_file",
+                 "subcommand", "include_theory"}
+    clean = {k: v for k, v in params.items() if k not in ephemeral}
+    payload = json.dumps({"subcommand": subcommand, "params": clean},
+                         sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _correlate_post(params: Dict[str, Any]):
+    """correlate 的理论值后处理（持久化参数可重建，resume 复用同一逻辑）。"""
+    if not params.get("include_theory"):
+        return None
+    dx = int(params["dx"], 16)
+    dy = int(params["dy"], 16)
+    mx = int(params["mx"], 16)
+    my = int(params["my"], 16)
+    rounds = int(params["rounds"])
+
+    def add(result: Dict[str, Any]) -> Dict[str, Any]:
+        result["theory"] = {"correlation": dl_correlation(dx, dy, mx, my, rounds)}
+        return result
+
+    return add
+
+
+def _make_runner_cb(subcommand: str, job_params: Dict[str, Any], log_path: Path):
+    """构造引擎 runner；启动与 resume 共用同一份事件/摘要逻辑。"""
     # 日志上下文：当前阶段 + 当前来源对/候选组。进度里程碑按阶段重置。
     state = {"last_milestone": -1, "stage": "", "group": ""}
 
@@ -246,23 +299,43 @@ def _start_job(subcommand: str, params: Dict[str, Any],
                 progress_cb.note(state["group"])
                 head = f"{state['stage']} · {state['group']}" if state["stage"] else state["group"]
                 logger.info(f"{head}" + (f" · {detail}" if detail else ""))
+            elif etype == "warning":
+                logger.warning(f"引擎警告：{evt.get('message', '')}")
             elif etype == "key_done":
                 progress_cb.note(f"密钥 {int(evt.get('i', 0)) + 1}")
 
         t0 = time.time()
-        result = run_engine(subcommand, params, on_event=on_event, log_path=log_path)
-        if post_process is not None:
-            result = post_process(result)
+        result = run_engine(subcommand, job_params, on_event=on_event, log_path=log_path)
+        if subcommand == "correlate":
+            post = _correlate_post(job_params)
+            if post is not None:
+                result = post(result)
         logger.info(f"完成 · {subcommand} · 耗时 {time.time() - t0:.1f}s · {_result_summary(result)}")
         return result
 
+    return runner_cb
+
+
+def _start_job(subcommand: str, params: Dict[str, Any]) -> Dict[str, str]:
+    job_id = str(uuid.uuid4())
+    log_path = _JOBS_LOG_DIR / f"{job_id}.ndjson"
+    checkpoint_path = _JOBS_LOG_DIR / f"{job_id}.ckpt.json"
+    job_params = {
+        "subcommand": subcommand,
+        "log_file": str(log_path),
+        "checkpoint_file": str(checkpoint_path),
+        "params_hash": _params_hash(subcommand, params),
+        **params,
+    }
+    runner_cb = _make_runner_cb(subcommand, job_params, log_path)
     try:
-        job_id = jobs.start(runner_cb, {"subcommand": subcommand,
-                                        "log_file": str(log_path), **params})
+        jobs.start(runner_cb, job_params, job_id=job_id)
     except jobs.BusyError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    logger.info(f"DL 研究作业启动 · {subcommand} · {_params_summary(subcommand, params)}")
-    logger.debug(f"完整参数：{params} · 事件日志：{log_path}")
+    n_jobs = params.get("jobs")
+    suffix = f" · 并发 {n_jobs}" if n_jobs else ""
+    logger.info(f"DL 研究作业启动 · {subcommand} · {_params_summary(subcommand, params)}{suffix}")
+    logger.debug(f"完整参数：{job_params} · 事件日志：{log_path}")
     return {"job_id": job_id}
 
 
@@ -270,6 +343,118 @@ def _start_job(subcommand: str, params: Dict[str, Any],
 async def get_baselines():
     with open(_BASELINES_PATH, encoding="utf-8") as f:
         return json.load(f)
+
+
+@router.get("/dl-research/runtime")
+async def get_runtime():
+    """前端运行设置：CPU 核数、默认/最大并发 worker。"""
+    cpu = _cpu_count()
+    return {"cpu_count": cpu, "default_jobs": _default_jobs(), "max_jobs": cpu}
+
+
+@router.get("/dl-research/jobs")
+async def list_research_jobs(status: str = "interrupted"):
+    """列出可恢复的中断作业（Phase 2A 仅 correlate）。"""
+    out = []
+    for st in jobs.list_jobs(status=status):
+        p = st.get("params") or {}
+        sub = p.get("subcommand")
+        if sub not in _RESUMABLE:
+            continue
+        ck = p.get("checkpoint_file")
+        rounds = p.get("rounds")
+        if rounds is None and all(k in p for k in ("r1", "rm", "r2")):
+            rounds = p["r1"] + p["rm"] + p["r2"]
+        out.append({
+            "job_id": st["id"],
+            "subcommand": sub,
+            "status": st.get("status"),
+            "progress": st.get("progress", 0.0),
+            "stage": st.get("stage"),
+            "note": st.get("note"),
+            "created_at": st.get("created_at"),
+            "updated_at": st.get("updated_at"),
+            "params_summary": _params_summary(sub, p),
+            "jobs": p.get("jobs"),
+            "rounds": rounds,
+            "checkpoint_exists": bool(ck) and Path(ck).exists(),
+        })
+    return {"jobs": out}
+
+
+@router.post("/dl-research/jobs/{job_id}/resume")
+async def resume_research_job(job_id: str, payload: dict = Body(default={})):
+    """手动续跑一个 interrupted 作业（复用原 job id 与引擎检查点）。"""
+    st = jobs.get(job_id)
+    if st is None:
+        raise HTTPException(status_code=404, detail="作业不存在或未加载")
+    if st.get("status") != "interrupted":
+        raise HTTPException(status_code=409,
+                            detail=f"作业状态为 {st.get('status')}，不能继续")
+    job_params = dict(st.get("params") or {})
+    sub = job_params.get("subcommand")
+    if sub not in _RESUMABLE:
+        raise HTTPException(status_code=400, detail=f"{sub} 尚未支持断点续跑")
+    if payload.get("jobs") is not None:
+        job_params["jobs"] = _parse_jobs(payload)
+
+    # 预检：参数不一致 / 旧引擎仍持有检查点锁时，直接 409，避免作业变成 error 后
+    # 从可恢复列表消失（用户就没法重试了）。
+    ck = job_params.get("checkpoint_file")
+    if ck and Path(ck).exists():
+        try:
+            data = json.loads(Path(ck).read_text(encoding="utf-8"))
+            if data.get("params_hash") != job_params.get("params_hash"):
+                raise HTTPException(status_code=409,
+                                    detail="检查点参数与作业不一致，不能继续")
+        except (OSError, json.JSONDecodeError):
+            pass  # 损坏的检查点交给引擎提示并从头跑
+        try:
+            with open(str(ck) + ".lock", "a+") as lf:
+                fcntl.flock(lf.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            raise HTTPException(status_code=409,
+                                detail="作业进程仍在运行（检查点被占用）")
+
+    log_path = Path(job_params.get("log_file") or (_JOBS_LOG_DIR / f"{job_id}.ndjson"))
+    runner_cb = _make_runner_cb(sub, job_params, log_path)
+    try:
+        jobs.resume(job_id, runner_cb, job_params)
+    except (jobs.BusyError, jobs.NotResumableError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    n_jobs = job_params.get("jobs")
+    suffix = f" · 并发 {n_jobs}" if n_jobs else ""
+    logger.info(f"DL 研究作业续跑 · {sub} · {_params_summary(sub, job_params)}{suffix}")
+    return {"job_id": job_id}
+
+
+@router.delete("/dl-research/jobs/{job_id}")
+async def delete_research_job(job_id: str):
+    """丢弃中断作业：删元数据 + 检查点（事件日志保留）。"""
+    st = jobs.get(job_id)
+    if st is None:
+        raise HTTPException(status_code=404, detail="作业不存在或未加载")
+    if st.get("status") == "running":
+        raise HTTPException(status_code=409, detail="作业正在运行，不能删除")
+    p = st.get("params") or {}
+    ck = p.get("checkpoint_file")
+    if ck and Path(ck).exists():
+        # 旧引擎仍持锁时不要删，否则会和后台写入打架
+        try:
+            with open(str(ck) + ".lock", "a+") as lf:
+                fcntl.flock(lf.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            raise HTTPException(status_code=409,
+                                detail="作业进程仍在运行（检查点被占用），不能删除")
+        for suffix in ("", ".lock", ".tmp"):
+            try:
+                Path(str(ck) + suffix).unlink(missing_ok=True)
+            except OSError:
+                logger.warning(f"删除检查点失败：{ck}{suffix}")
+    jobs.remove(job_id)
+    return {"ok": True}
 
 
 @router.get("/dl-research/jobs/{job_id}")
@@ -299,25 +484,20 @@ async def start_correlate(payload: dict = Body(...)):
     if not isinstance(n, int) or not (1 <= n <= MAX_N_KEYS):
         raise HTTPException(status_code=400, detail=f"n 必须是 1..{MAX_N_KEYS} 的整数")
     params = {"dx": f"{dx:04x}", "dy": f"{dy:04x}", "mx": f"{mx:04x}", "my": f"{my:04x}",
-              "rounds": rounds, "mode": mode, "n": n}
+              "rounds": rounds, "mode": mode, "n": n, "jobs": _parse_jobs(payload)}
     if payload.get("seed"):
         params["seed"] = payload["seed"]
 
-    # 理论侧（论文矩阵法）毫秒级：includeTheory 时随结果附带，便于直算模式并排对比
-    include_theory = bool(payload.get("includeTheory"))
-
-    def add_theory(result: Dict[str, Any]) -> Dict[str, Any]:
-        if include_theory:
-            result["theory"] = {"correlation": dl_correlation(dx, dy, mx, my, rounds)}
-        return result
-
-    return _start_job("correlate", params, post_process=add_theory)
+    # 理论侧（论文矩阵法）毫秒级：includeTheory 时随结果附带，便于直算模式并排对比。
+    # 该开关随作业参数持久化，resume 时由 _correlate_post 重建。
+    params["include_theory"] = bool(payload.get("includeTheory"))
+    return _start_job("correlate", params)
 
 
 @router.post("/dl-research/delta-dist")
 async def start_delta_dist(payload: dict = Body(...)):
     rounds = _parse_rounds(payload.get("rounds"))
-    params: Dict[str, Any] = {"rounds": rounds}
+    params: Dict[str, Any] = {"rounds": rounds, "jobs": _parse_jobs(payload)}
     if payload.get("topk"):
         params["topk"] = payload["topk"]
     if payload.get("threshold"):
@@ -365,10 +545,13 @@ async def start_lin_corr(payload: dict = Body(...)):
                 "lam": _parse_hex8(it.get("lam"), "items.lam"),
                 "mu": _parse_hex8(it.get("mu"), "items.mu"),
             })
-        return _start_job("lin-corr", {"items": norm, "rounds": rounds})
+        return _start_job("lin-corr",
+                          {"items": norm, "rounds": rounds, "jobs": _parse_jobs(payload)})
     mus = _parse_hex8_list(payload.get("mus"), "mus", required=True)
     lam = _parse_hex8(payload.get("lam"), "lam")
-    return _start_job("lin-corr", {"mus": mus, "lam": lam, "rounds": rounds})
+    return _start_job("lin-corr",
+                      {"mus": mus, "lam": lam, "rounds": rounds,
+                       "jobs": _parse_jobs(payload)})
 
 
 @router.post("/dl-research/mask-scan")
@@ -379,7 +562,8 @@ async def start_mask_scan(payload: dict = Body(...)):
     rounds = _parse_rounds(payload.get("rounds"))
     extra = _parse_hex8_list(payload.get("extra"), "extra", required=False)
     return _start_job("mask-scan", {"dx": f"{dx:04x}", "dy": f"{dy:04x}",
-                                     "rounds": rounds, "extra": extra})
+                                     "rounds": rounds, "extra": extra,
+                                     "jobs": _parse_jobs(payload)})
 
 
 @router.post("/dl-research/three-cut")
@@ -393,7 +577,8 @@ async def start_three_cut(payload: dict = Body(...)):
     mode = payload.get("mode", "keyless")
     if mode not in ("keyless", "keyed"):
         raise HTTPException(status_code=400, detail="mode 必须是 keyless 或 keyed")
-    params: Dict[str, Any] = {"r1": r1, "rm": rm, "r2": r2, "mode": mode}
+    params: Dict[str, Any] = {"r1": r1, "rm": rm, "r2": r2, "mode": mode,
+                              "jobs": _parse_jobs(payload)}
 
     # items 模式：逐候选携带来源端（导入候选各按其来源 Δ_in/λ_out 计 p/q）
     if payload.get("deltaItems") or payload.get("muItems"):

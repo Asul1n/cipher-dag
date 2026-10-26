@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"runtime"
+	"strconv"
 	"testing"
 )
 
@@ -82,5 +84,46 @@ func TestHexPreview(t *testing.T) {
 	want := "（840a8000 81088102 05420040 …）"
 	if got != want {
 		t.Fatalf("hexPreview=%q want %q", got, want)
+	}
+}
+
+func TestEnvJobs(t *testing.T) {
+	for _, c := range []struct {
+		v    string
+		want int
+		ok   bool
+	}{
+		{"4", 4, true},
+		{"1", 1, true},
+		{"", 0, false},
+		{"abc", 0, false},
+		{"0", 0, false},
+		{"-2", 0, false},
+	} {
+		t.Setenv("CRYPT_ENGINE_JOBS", c.v)
+		got, ok := envJobs()
+		if ok != c.ok || got != c.want {
+			t.Fatalf("CRYPT_ENGINE_JOBS=%q → (%d,%v)，期望 (%d,%v)", c.v, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+func TestClampJobsEnvAndCap(t *testing.T) {
+	t.Setenv("CRYPT_ENGINE_JOBS", "3")
+	if got := clampJobs(0); got != 3 {
+		t.Fatalf("clampJobs= %d，期望 3", got)
+	}
+	t.Setenv("CRYPT_ENGINE_JOBS", strconv.Itoa(runtime.NumCPU()+5))
+	if got := clampJobs(0); got != runtime.NumCPU() {
+		t.Fatalf("clampJobs=%d，期望上限 NumCPU=%d", got, runtime.NumCPU())
+	}
+	// 未设置时沿用旧默认 min(NumCPU,12)
+	t.Setenv("CRYPT_ENGINE_JOBS", "")
+	want := runtime.NumCPU()
+	if want > 12 {
+		want = 12
+	}
+	if got := clampJobs(0); got != want {
+		t.Fatalf("clampJobs=%d，期望默认 %d", got, want)
 	}
 }

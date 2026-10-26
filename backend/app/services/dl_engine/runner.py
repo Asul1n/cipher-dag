@@ -60,10 +60,31 @@ def run_engine(subcommand: str, params: Dict[str, Any],
         if on_event is not None:
             on_event(evt)
 
+    # 并发控制：限制子进程实际使用的 CPU 核数（GOMAXPROCS）与引擎内部 worker 数。
+    # 断点：checkpoint 路径 + 参数哈希，供引擎跳过已完成 chunk 并校验参数一致。
+    env = None
+
+    def _env() -> dict:
+        nonlocal env
+        if env is None:
+            env = os.environ.copy()
+        return env
+
+    jobs = params.get("jobs")
+    if isinstance(jobs, int) and not isinstance(jobs, bool) and jobs > 0:
+        _env()["GOMAXPROCS"] = str(jobs)
+        _env()["CRYPT_ENGINE_JOBS"] = str(jobs)
+    ckpt = params.get("checkpoint_file")
+    if ckpt:
+        _env()["CRYPT_ENGINE_CHECKPOINT"] = str(ckpt)
+    params_hash = params.get("params_hash")
+    if params_hash:
+        _env()["CRYPT_ENGINE_PARAMS_HASH"] = str(params_hash)
+
     proc = subprocess.Popen(
         [bin_path, subcommand],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        text=True)
+        text=True, env=env)
     try:
         assert proc.stdin is not None
         proc.stdin.write(json.dumps(params) + "\n")

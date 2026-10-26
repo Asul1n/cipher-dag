@@ -5,6 +5,53 @@
     subtitle="差分候选 → 线性候选 → 组合计算 → 评测对比（引擎全枚举，keyed 与文献同口径）"
   >
     <template #content>
+      <!-- 后端重启后遗留的未完成作业：手动续跑 / 丢弃 -->
+      <ConfigCard
+        v-if="interruptedJobs.length"
+        title="未完成作业（可继续）"
+        card-id="dlr-interrupted" :collapsible="false"
+      >
+        <div class="interrupted-head">
+          <span class="interrupted-note">
+            后端重启后遗留的作业；「继续」从 chunk 断点续跑，并发使用下方「运行设置」。
+          </span>
+          <el-button size="small" :loading="interruptedLoading" @click="refreshInterrupted">
+            刷新
+          </el-button>
+        </div>
+        <el-alert v-if="interruptedError" :title="interruptedError" type="error" :closable="false" />
+        <el-table :data="interruptedJobs" size="small" max-height="220">
+          <el-table-column label="创建时间" width="160">
+            <template #default="{ row }">{{ fmtTime(row.created_at) }}</template>
+          </el-table-column>
+          <el-table-column label="作业" min-width="260" show-overflow-tooltip>
+            <template #default="{ row }">
+              <el-tag size="small" type="info">{{ row.subcommand }}</el-tag>
+              <span class="mono interrupted-summary">{{ row.params_summary }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="进度" width="190">
+            <template #default="{ row }">
+              <el-progress :percentage="Math.round((row.progress ?? 0) * 100)" :stroke-width="8" />
+              <span class="interrupted-stage">{{ stageName(row.stage) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="断点" width="80">
+            <template #default="{ row }">
+              <el-tag size="small" :type="row.checkpoint_exists ? 'success' : 'info'">
+                {{ row.checkpoint_exists ? '有' : '无' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="150">
+            <template #default="{ row }">
+              <el-button size="small" type="primary" @click="resumeInterrupted(row)">继续</el-button>
+              <el-button size="small" @click="discardInterrupted(row)">丢弃</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </ConfigCard>
+
       <nav class="step-nav">
         <button
           v-for="s in steps"
@@ -17,6 +64,18 @@
           {{ s.label }}
         </button>
       </nav>
+
+      <!-- 运行设置：并发 worker（夜间可调低，降低 CPU 占用/噪声） -->
+      <div class="run-settings">
+        <span class="run-label">并发 worker</span>
+        <el-input-number
+          v-model="runtimeJobs" :min="1" :max="runtimeInfo.max_jobs"
+          size="small" controls-position="right" data-testid="dlr-jobs"
+        />
+        <span class="run-hint">
+          1–{{ runtimeInfo.max_jobs }}；越大越快，CPU 占用与风扇噪声越大
+        </span>
+      </div>
 
       <!-- ① 差分候选 -->
       <ConfigCard v-show="activeStep === 1" title="差分候选 δ" card-id="dlr-delta" :collapsible="false">
@@ -364,18 +423,19 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import ConfigPageLayout from '@/components/analysis/ConfigPageLayout.vue'
 import ConfigCard from '@/components/analysis/ConfigCard.vue'
 import ParamCard from '@/components/analysis/ParamCard.vue'
 import DlResearchResult from '@/components/results/DlResearchResult.vue'
 import ImportTrailsDialog from '@/components/analysis/ImportTrailsDialog.vue'
 import {
-  getBaselines, getJob, packHex, unpackHex, LAYER_SOURCE_LABELS,
+  discardJob, getBaselines, getJob, getRuntime, listInterruptedJobs,
+  packHex, resumeJob, unpackHex, LAYER_SOURCE_LABELS,
   startCorrelate, startDeltaDist, startLinCorr, startThreeCut,
   type BaselineEntry, type CorrelateResult, type DeltaItem, type DeltaRowFE,
-  type DlResearchJobStatus, type LayerSource, type LinRowFE,
-  type MaskScanResult, type ThreeCutResult,
+  type DlResearchJobStatus, type InterruptedJob, type LayerSource, type LinRowFE,
+  type MaskScanResult, type RuntimeInfo, type ThreeCutResult,
 } from '@/api/analyze/dlResearch'
 import { useResultsStore } from '@/stores/useResultsStore'
 
@@ -417,6 +477,22 @@ const muManual = ref('')
 /** 引擎精确枚举行（src = 枚举时的 Δ_in/λ_out 快照，改表单不影响已得结果的溯源） */
 const deltaRows = ref<(DeltaRowFE & { src: { x: string; y: string } | null })[]>([])
 const linRows = ref<(LinRowFE & { src: { x: string; y: string } | null })[]>([])
+
+/** 引擎 delta-dist 结果行 → 候选表（逐行回显 dx/dy；旧结果回退表单快照）。 */
+function applyDeltaRows(rows: DeltaRowFE[]) {
+  deltaRows.value = rows.map(({ dx, dy, ...rest }) => ({
+    ...rest,
+    src: dx !== undefined && dy !== undefined ? { x: dx, y: dy } : { x: form.dx, y: form.dy },
+  }))
+}
+
+/** 引擎 lin-corr 结果行 → 候选表（逐行回显 lam；旧结果回退表单快照）。 */
+function applyLinRows(rows: (LinRowFE & { lam?: string })[]) {
+  linRows.value = rows.map(({ lam, ...rest }) => ({
+    ...rest,
+    src: lam ? unpackHex(lam) : { x: form.lamX, y: form.lamY },
+  }))
+}
 /** 枚举/补全时的配置快照（表格上方展示，回答「这些结果是怎么来的」） */
 const deltaEnumCaption = ref('')
 const linEnumCaption = ref('')
@@ -428,6 +504,18 @@ const linImportOpen = ref(false)
 const selectedDeltas = ref<string[]>([])
 const selectedMus = ref<string[]>([])
 const baselines = ref<BaselineEntry[]>([])
+
+// 并发 worker：1..CPU；初始值取后端 default_jobs，用户改后记忆在 localStorage
+const runtimeInfo = ref<RuntimeInfo>({ cpu_count: 0, default_jobs: 4, max_jobs: 32 })
+const runtimeJobs = ref(4)
+watch(runtimeJobs, (v) => {
+  if (v >= 1) localStorage.setItem('dlr_jobs', String(v))
+})
+
+// 未完成作业（后端重启后遗留；Phase 2A 只有 correlate 可继续）
+const interruptedJobs = ref<InterruptedJob[]>([])
+const interruptedLoading = ref(false)
+const interruptedError = ref('')
 
 type SrcMeta = { x: string; y: string } | null
 
@@ -535,6 +623,11 @@ const STAGE_LABELS: Record<string, string> = {
 const stageLabel = computed(() =>
   currentStage.value ? (STAGE_LABELS[currentStage.value] ?? currentStage.value) : null)
 
+/** 中断作业列表里的原始 stage 名 → 中文（与进度行同口径）。 */
+function stageName(s?: string | null): string {
+  return s ? (STAGE_LABELS[s] ?? s) : ''
+}
+
 /** 进度 >0 后按当前速率外推；尚未有进度事件时返回 null（显示「估算中…」）。 */
 const etaSec = computed(() => {
   if (progress.value > 0.02) {
@@ -555,7 +648,90 @@ onMounted(async () => {
   try {
     baselines.value = (await getBaselines()).entries
   } catch { /* 基线加载失败不阻塞页面 */ }
+  try {
+    const info = await getRuntime()
+    runtimeInfo.value = info
+    const saved = Number(localStorage.getItem('dlr_jobs') || '')
+    runtimeJobs.value = Number.isFinite(saved) && saved >= 1
+      ? Math.min(saved, info.max_jobs)
+      : info.default_jobs
+  } catch {
+    /* 运行设置加载失败时保留保守回退值 */
+  }
+  await refreshInterrupted()
 })
+
+function fmtTime(iso?: string): string {
+  if (!iso) return '-'
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('zh-CN', { hour12: false })
+}
+
+async function refreshInterrupted() {
+  interruptedLoading.value = true
+  try {
+    interruptedJobs.value = await listInterruptedJobs()
+  } catch (e) {
+    interruptedError.value = e instanceof Error ? e.message : '加载未完成作业失败'
+  } finally {
+    interruptedLoading.value = false
+  }
+}
+
+async function resumeInterrupted(job: InterruptedJob) {
+  interruptedError.value = ''
+  const panelKind = job.subcommand === 'correlate' || job.subcommand === 'three-cut'
+    || job.subcommand === 'mask-scan'
+  const candidateKind = job.subcommand === 'delta-dist' || job.subcommand === 'lin-corr'
+  if (!panelKind && !candidateKind) {
+    interruptedError.value = `${job.subcommand} 尚未支持断点续跑`
+    return
+  }
+  try {
+    const id = await resumeJob(job.job_id, runtimeJobs.value)
+    interruptedJobs.value = interruptedJobs.value.filter(j => j.job_id !== id)
+
+    if (panelKind) {
+      // ③ 直算 / 三切 / 掩码扫描：结果进主面板与历史
+      const kind = job.subcommand as 'correlate' | 'three-cut' | 'mask-scan'
+      resultKind.value = kind
+      jobRounds.value = job.rounds ?? 0
+      running.value = true
+      startPolling(id, kind)
+      return
+    }
+
+    // ①② 候选作业：等完成后回填 δ/μ 候选表
+    const isDelta = job.subcommand === 'delta-dist'
+    if (isDelta) deltaRunning.value = true
+    else linRunning.value = true
+    try {
+      const done = await waitFor(id)
+      const rows = (done.result as { rows?: any[] } | null)?.rows ?? []
+      if (isDelta) applyDeltaRows(rows as DeltaRowFE[])
+      else applyLinRows(rows as (LinRowFE & { lam?: string })[])
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : '续跑失败'
+      if (isDelta) deltaError.value = msg
+      else linError.value = msg
+    } finally {
+      deltaRunning.value = false
+      linRunning.value = false
+    }
+  } catch (e) {
+    interruptedError.value = e instanceof Error ? e.message : '续跑失败'
+  }
+}
+
+async function discardInterrupted(job: InterruptedJob) {
+  interruptedError.value = ''
+  try {
+    await discardJob(job.job_id)
+    interruptedJobs.value = interruptedJobs.value.filter(j => j.job_id !== job.job_id)
+  } catch (e) {
+    interruptedError.value = e instanceof Error ? e.message : '丢弃失败'
+  }
+}
 
 function pretty(hex8: string): string {
   const { x, y } = unpackHex(hex8)
@@ -688,7 +864,7 @@ const cutWarnings = computed(() => {
   return out
 })
 
-async function poll(jobId: string, kind: 'correlate' | 'three-cut') {
+async function poll(jobId: string, kind: 'correlate' | 'three-cut' | 'mask-scan') {
   const st: DlResearchJobStatus = await getJob(jobId)
   progress.value = st.progress
   elapsed.value = (Date.now() - startedAt) / 1000
@@ -710,7 +886,7 @@ async function poll(jobId: string, kind: 'correlate' | 'three-cut') {
   }
 }
 
-function startPolling(jobId: string, kind: 'correlate' | 'three-cut') {
+function startPolling(jobId: string, kind: 'correlate' | 'three-cut' | 'mask-scan') {
   stopPolling()
   startedAt = Date.now()
   elapsed.value = 0
@@ -746,6 +922,7 @@ async function submitCorrelate() {
       rounds: form.rounds, mode: form.mode,
       n: form.mode === 'keyed' ? form.n : undefined,
       includeTheory: true,
+      jobs: runtimeJobs.value,
     })
     startPolling(jobId, 'correlate')
   } catch (e) {
@@ -784,6 +961,7 @@ async function submitThreeCut() {
       deltaItems, muItems,
       mode: form.mode,
       n: form.mode === 'keyed' ? form.n : undefined,
+      jobs: runtimeJobs.value,
     })
     startPolling(jobId, 'three-cut')
   } catch (e) {
@@ -830,22 +1008,21 @@ async function submitDeltaDist() {
           items.push({ dx: r.src?.x ?? form.dx, dy: r.src?.y ?? form.dy, delta: d })
         }
       }
-      jobId = await startDeltaDist({ x: form.dx, y: form.dy }, form.r1, 64, deltaThreshold.value, { items })
+      jobId = await startDeltaDist(
+        { x: form.dx, y: form.dy }, form.r1, 64, deltaThreshold.value,
+        { items, jobs: runtimeJobs.value })
       const ownSrc = items.every(it => it.dx === form.dx && it.dy === form.dy)
       deltaEnumCaption.value = ownSrc
         ? `精确计数：Δ_in ${form.dx}/${form.dy} · r₁=${form.r1} · 指定 δ ${items.length} 个（与 STP 权重并排）`
         : `精确计数：r₁=${form.r1} · ${items.length} 个 δ 各按其来源 Δ_in 计数（与 STP 权重并排）`
     } else {
-      jobId = await startDeltaDist({ x: form.dx, y: form.dy }, form.r1, 64, deltaThreshold.value)
+      jobId = await startDeltaDist(
+        { x: form.dx, y: form.dy }, form.r1, 64, deltaThreshold.value,
+        { jobs: runtimeJobs.value })
       deltaEnumCaption.value = `枚举配置：Δ_in ${form.dx}/${form.dy} · r₁=${form.r1} · Pr ≥ 2^-${deltaThreshold.value}`
     }
     const done = await waitFor(jobId)
-    deltaRows.value = ((done.result as { rows?: DeltaRowFE[] })?.rows ?? [])
-      .map(({ dx, dy, ...rest }) => ({
-        ...rest,
-        // 引擎逐行回显计数基准（dx/dy）；旧引擎结果回退表单快照
-        src: dx !== undefined && dy !== undefined ? { x: dx, y: dy } : { x: form.dx, y: form.dy },
-      }))
+    applyDeltaRows((done.result as { rows?: DeltaRowFE[] })?.rows ?? [])
     if (!deltas.length) {
       // 抽样枚举模式：默认选中引擎候选前 8；显式计数模式保持用户选择不动（幂等重算）
       selectedDeltas.value = deltaRows.value.slice(0, 8).map((r) => r.delta)
@@ -892,18 +1069,15 @@ async function submitLinCorr() {
         items.push({ lam: r.src ? packHex(r.src.x, r.src.y) : packHex(form.lamX, form.lamY), mu: m })
       }
     }
-    const jobId = await startLinCorr(mus, packHex(form.lamX, form.lamY), form.r2, { items })
+    const jobId = await startLinCorr(
+      mus, packHex(form.lamX, form.lamY), form.r2,
+      { items, jobs: runtimeJobs.value })
     const ownSrc = items.every(it => it.lam === packHex(form.lamX, form.lamY))
     linEnumCaption.value = ownSrc
       ? `精确补全：λ_out ${form.lamX}/${form.lamY} · r₂=${form.r2} · 指定 μ ${items.length} 个（与 STP 权重并排）`
       : `精确补全：r₂=${form.r2} · ${items.length} 个 μ 各按其来源 λ_out 计算（与 STP 权重并排）`
     const done = await waitFor(jobId)
-    linRows.value = ((done.result as { rows?: (LinRowFE & { lam?: string })[] })?.rows ?? [])
-      .map(({ lam, ...rest }) => ({
-        ...rest,
-        // 引擎逐行回显 λ_out；旧引擎结果回退表单快照
-        src: lam ? unpackHex(lam) : { x: form.lamX, y: form.lamY },
-      }))
+    applyLinRows((done.result as { rows?: (LinRowFE & { lam?: string })[] })?.rows ?? [])
   } catch (e) {
     linError.value = e instanceof Error ? e.message : 'q 补全失败'
   } finally {
@@ -914,13 +1088,17 @@ async function submitLinCorr() {
 /** ①②的小作业同步等待（分钟级，与③共用同一个作业槽）。 */
 function waitFor(jobId: string): Promise<DlResearchJobStatus> {
   return new Promise((resolve, reject) => {
-    const t = setInterval(async () => {
+    let t: ReturnType<typeof setInterval> | null = null
+    const stop = () => { if (t !== null) { clearInterval(t); t = null } }
+    const check = async () => {
       try {
         const st = await getJob(jobId)
-        if (st.status === 'done') { clearInterval(t); resolve(st) }
-        else if (st.status === 'error') { clearInterval(t); reject(new Error(st.error || '作业失败')) }
-      } catch (e) { clearInterval(t); reject(e as Error) }
-    }, POLL_MS)
+        if (st.status === 'done') { stop(); resolve(st) }
+        else if (st.status === 'error') { stop(); reject(new Error(st.error || '作业失败')) }
+      } catch (e) { stop(); reject(e as Error) }
+    }
+    t = setInterval(() => void check(), POLL_MS)
+    void check()  // 立即查一次，续跑/短作业不必等 2s
   })
 }
 
@@ -991,6 +1169,51 @@ defineExpose({
 </script>
 
 <style scoped lang="scss">
+.interrupted-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.interrupted-note {
+  font-size: 11.5px;
+  color: var(--text-muted, #94a3b8);
+}
+
+.interrupted-summary {
+  margin-left: 6px;
+}
+
+.interrupted-stage {
+  font-size: 11px;
+  color: var(--text-muted, #94a3b8);
+}
+
+.run-settings {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -2px 0 10px;
+  font-size: 12px;
+  color: var(--text-secondary, #475569);
+
+  .run-label {
+    font-weight: 600;
+    color: var(--text-primary, #1f2937);
+    white-space: nowrap;
+  }
+
+  .run-hint {
+    color: var(--text-muted, #94a3b8);
+  }
+
+  :deep(.el-input-number) {
+    width: 92px;
+  }
+}
+
 .step-nav {
   display: inline-flex;
   gap: 2px;

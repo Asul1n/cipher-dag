@@ -19,13 +19,21 @@ vi.mock('@/components/results/DlResearchResult.vue', () => ({
   default: { template: '<div data-testid="dl-research-result" />' },
 }))
 
-const { startCorrelateSpy, startThreeCutSpy, startDeltaDistSpy, startLinCorrSpy, getBaselinesSpy, getJobSpy } = vi.hoisted(() => ({
+const {
+  startCorrelateSpy, startThreeCutSpy, startDeltaDistSpy, startLinCorrSpy,
+  getBaselinesSpy, getRuntimeSpy, getJobSpy,
+  listInterruptedJobsSpy, resumeJobSpy, discardJobSpy,
+} = vi.hoisted(() => ({
   startCorrelateSpy: vi.fn(),
   startThreeCutSpy: vi.fn(),
   startDeltaDistSpy: vi.fn(),
   startLinCorrSpy: vi.fn(),
   getBaselinesSpy: vi.fn(),
+  getRuntimeSpy: vi.fn(),
   getJobSpy: vi.fn(),
+  listInterruptedJobsSpy: vi.fn(),
+  resumeJobSpy: vi.fn(),
+  discardJobSpy: vi.fn(),
 }))
 
 vi.mock('@/api/analyze/dlResearch', async (importOriginal) => {
@@ -37,11 +45,19 @@ vi.mock('@/api/analyze/dlResearch', async (importOriginal) => {
     startDeltaDist: startDeltaDistSpy,
     startLinCorr: startLinCorrSpy,
     getBaselines: getBaselinesSpy,
+    getRuntime: getRuntimeSpy,
     getJob: getJobSpy,
+    listInterruptedJobs: listInterruptedJobsSpy,
+    resumeJob: resumeJobSpy,
+    discardJob: discardJobSpy,
   }
 })
 
 import DlResearchPanel from './DlResearchPanel.vue'
+
+beforeEach(() => {
+  localStorage.clear()
+})
 
 /** 构造 ImportTrailsDialog 的 confirm 载荷（candidates 逐条携带来源端；rounds = 来源轮数） */
 function importPayload(
@@ -80,6 +96,10 @@ describe('DlResearchPanel', () => {
         { rounds: 8, kind: 'literature', source: 'LJC', config: { dx: '0040', dy: '0000', mx: '7020', my: '6020' }, value_power2: -5.4865, note: '文献最强 8 轮' },
       ],
     })
+    getRuntimeSpy.mockReset().mockResolvedValue({ cpu_count: 8, default_jobs: 4, max_jobs: 8 })
+    listInterruptedJobsSpy.mockReset().mockResolvedValue([])
+    resumeJobSpy.mockReset().mockResolvedValue('job-resumed')
+    discardJobSpy.mockReset().mockResolvedValue(undefined)
     getJobSpy.mockReset().mockResolvedValue({
       status: 'done', progress: 1,
       result: { type: 'result', mode: 'keyless', corr: 0.25, elapsed_sec: 1.2 },
@@ -111,7 +131,101 @@ describe('DlResearchPanel', () => {
       inputDiff: { x: '2800', y: '0010' },
       mask: { x: '5820', y: '4020' },
       rounds: 8, mode: 'keyed', includeTheory: true,
+      jobs: 4,
     }))
+  })
+
+  it('运行设置：并发 worker 随请求下发并写入 localStorage', async () => {
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    expect(vm.runtimeJobs).toBe(4) // 来自 /runtime 的 default_jobs
+    vm.runtimeJobs = 2
+    await vm.$nextTick()
+    expect(localStorage.getItem('dlr_jobs')).toBe('2')
+
+    await vm.submitCorrelate()
+    await flushPromises()
+    expect(startCorrelateSpy).toHaveBeenCalledWith(expect.objectContaining({ jobs: 2 }))
+  })
+
+  it('未完成作业：继续调用 resume 并进入轮询', async () => {
+    resumeJobSpy.mockResolvedValue('job-int')
+    listInterruptedJobsSpy.mockResolvedValue([{
+      job_id: 'job-int', subcommand: 'correlate', status: 'interrupted', progress: 0.25,
+      stage: 'scan', params_summary: 'keyless 直算 4 轮 · Δ 0211/0a04 → λ 0008/0008',
+      jobs: 4, rounds: 4, checkpoint_exists: true,
+    }])
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    expect(vm.interruptedJobs).toHaveLength(1)
+    expect(w.text()).toContain('后端重启后遗留的作业')
+
+    await vm.resumeInterrupted(vm.interruptedJobs[0])
+    await flushPromises()
+    expect(resumeJobSpy).toHaveBeenCalledWith('job-int', 4)
+    expect(vm.interruptedJobs).toHaveLength(0)
+    expect(vm.resultKind).toBe('correlate')
+    expect(vm.result).toBeTruthy()
+  })
+
+  it('未完成作业：三切作业续跑进入 three-cut 轮询', async () => {
+    resumeJobSpy.mockResolvedValue('job-tc')
+    getJobSpy.mockResolvedValue({
+      status: 'done', progress: 1,
+      result: { type: 'result', rows: [], totals: [], elapsed_sec: 1 },
+      error: null,
+    })
+    listInterruptedJobsSpy.mockResolvedValue([{
+      job_id: 'job-tc', subcommand: 'three-cut', status: 'interrupted', progress: 0.4,
+      stage: 'b', params_summary: '三切 1+1+1 · keyless',
+      jobs: 4, rounds: 3, checkpoint_exists: true,
+    }])
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    await vm.resumeInterrupted(vm.interruptedJobs[0])
+    await flushPromises()
+    expect(resumeJobSpy).toHaveBeenCalledWith('job-tc', 4)
+    expect(vm.resultKind).toBe('three-cut')
+    expect(vm.result).toBeTruthy()
+  })
+
+  it('未完成作业：delta-dist 续跑回填候选表', async () => {
+    resumeJobSpy.mockResolvedValue('job-dd')
+    getJobSpy.mockResolvedValue({
+      status: 'done', progress: 1,
+      result: { rows: [{ delta: '80008000', count: 10, prob: 0.5, dx: '0211', dy: '0a04' }] },
+      error: null,
+    })
+    listInterruptedJobsSpy.mockResolvedValue([{
+      job_id: 'job-dd', subcommand: 'delta-dist', status: 'interrupted', progress: 0.5,
+      stage: 'count', params_summary: '精确计数 1 个 δ',
+      jobs: 4, rounds: 1, checkpoint_exists: true,
+    }])
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    await vm.resumeInterrupted(vm.interruptedJobs[0])
+    await flushPromises()
+    expect(vm.deltaRows[0].delta).toBe('80008000')
+    expect(vm.deltaRows[0].src).toEqual({ x: '0211', y: '0a04' })
+  })
+
+  it('未完成作业：丢弃调用 delete 并移除行', async () => {
+    listInterruptedJobsSpy.mockResolvedValue([{
+      job_id: 'job-int', subcommand: 'correlate', status: 'interrupted', progress: 0.5,
+      stage: 'scan', params_summary: 'keyless 直算 4 轮',
+      jobs: 4, rounds: 4, checkpoint_exists: true,
+    }])
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    await vm.discardInterrupted(vm.interruptedJobs[0])
+    await flushPromises()
+    expect(discardJobSpy).toHaveBeenCalledWith('job-int')
+    expect(vm.interruptedJobs).toHaveLength(0)
   })
 
   it('三切模式：候选项逐条携带来源端传给 three-cut（无候选行的手填值回退表单基准）', async () => {
@@ -130,6 +244,7 @@ describe('DlResearchPanel', () => {
       mode: 'keyless',
       deltaItems: [{ dx: '0211', dy: '0a04', delta: '81028100' }],
       muItems: [{ lam: '60207020', mu: '00020000' }],
+      jobs: 4,
     }))
   })
 
@@ -320,6 +435,10 @@ describe('DlResearchPanel 候选表来源分组', () => {
     startDeltaDistSpy.mockReset().mockResolvedValue('job-d')
     startLinCorrSpy.mockReset().mockResolvedValue('job-l')
     getBaselinesSpy.mockReset().mockResolvedValue({ cipher: 'Speck-32', note: '', entries: [] })
+    getRuntimeSpy.mockReset().mockResolvedValue({ cpu_count: 8, default_jobs: 4, max_jobs: 8 })
+    listInterruptedJobsSpy.mockReset().mockResolvedValue([])
+    resumeJobSpy.mockReset().mockResolvedValue('job-resumed')
+    discardJobSpy.mockReset().mockResolvedValue(undefined)
     getJobSpy.mockReset().mockResolvedValue({ status: 'done', progress: 1, result: {}, error: null })
   })
 
@@ -373,7 +492,7 @@ describe('DlResearchPanel 候选表来源分组', () => {
       { items: [
         { dx: '0211', dy: '0a04', delta: '81028100' },
         { dx: '0211', dy: '0a04', delta: '80008000' },
-      ] },
+      ], jobs: 4 },
     )
     expect(vm.deltaEnumCaption).toBe('精确计数：Δ_in 0211/0a04 · r₁=4 · 指定 δ 2 个（与 STP 权重并排）')
     // 行 src 取引擎逐行回显的 dx/dy
@@ -425,7 +544,7 @@ describe('DlResearchPanel 候选表来源分组', () => {
       { x: '0211', y: '0a04' }, 1, 64, 5,
       { items: [
         { dx: '2800', dy: '0010', delta: '00000040' },  // 导入候选 → 其来源 Δ_in
-      ] },
+      ], jobs: 4 },
     )
     expect(vm.deltaEnumCaption).toBe('精确计数：r₁=1 · 1 个 δ 各按其来源 Δ_in 计数（与 STP 权重并排）')
     // 行 src = 引擎回显的 dx/dy（2800/0010），与导入行同源合并
@@ -527,6 +646,10 @@ describe('DlResearchPanel 审查回归', () => {
     setActivePinia(createPinia())
     startThreeCutSpy.mockReset().mockResolvedValue('job-2')
     getBaselinesSpy.mockReset().mockResolvedValue({ cipher: 'Speck-32', note: '', entries: [] })
+    getRuntimeSpy.mockReset().mockResolvedValue({ cpu_count: 8, default_jobs: 4, max_jobs: 8 })
+    listInterruptedJobsSpy.mockReset().mockResolvedValue([])
+    resumeJobSpy.mockReset().mockResolvedValue('job-resumed')
+    discardJobSpy.mockReset().mockResolvedValue(undefined)
     getJobSpy.mockReset().mockResolvedValue({ status: 'done', progress: 1, result: {}, error: null })
   })
 

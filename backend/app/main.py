@@ -11,6 +11,11 @@ from api.main_router import api_router
 # uvicorn/fastapi 的标准库日志到统一格式。此前该函数从未被调用，文件日志一直没生效。
 configure_logging()
 
+# 作业持久化：加载上次进程遗留的 running 作业并标记为 interrupted（可手动继续）
+from services import job_registry as _job_registry  # noqa: E402
+_job_registry.configure()
+_job_registry.load()
+
 app = FastAPI(title="CryptoPlatform Analysis API")
 
 # 1. 注册跨域中间件，解决前端 Axios 报错

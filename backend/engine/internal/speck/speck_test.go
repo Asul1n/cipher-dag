@@ -51,3 +51,27 @@ func TestDlCorrelationKeylessChunked(t *testing.T) {
 		t.Fatalf("进度回调 %v，预期 16 次到 16", seen)
 	}
 }
+
+// 断点状态：全部完成时直接求和；丢掉后 8 块后续跑，结果仍与完整运行逐位一致。
+func TestCorrChunkStateResumeMatchesFull(t *testing.T) {
+	const da, db, ma, mb, r = uint16(0x0211), uint16(0x0a04), uint16(0x0008), uint16(0x0008), 1
+	ref := DlCorrelationKeylessChunked(da, db, ma, mb, r, nil)
+
+	var st CorrChunkState
+	got := DlCorrelationChunkedState(make([]uint16, 22), da, db, ma, mb, r, &st, nil, nil)
+	if got != ref {
+		t.Fatalf("首跑 C=%v，期望 %v", got, ref)
+	}
+	// 全部完成：不应再计算，直接求和
+	if got2 := DlCorrelationChunkedState(make([]uint16, 22), da, db, ma, mb, r, &st, nil, nil); got2 != ref {
+		t.Fatalf("全完成续跑 C=%v，期望 %v", got2, ref)
+	}
+	// 模拟中断：后 8 块没落盘
+	for c := 8; c < 16; c++ {
+		st.Done[c] = false
+		st.Eq[c] = 0
+	}
+	if got3 := DlCorrelationChunkedState(make([]uint16, 22), da, db, ma, mb, r, &st, nil, nil); got3 != ref {
+		t.Fatalf("中断后续跑 C=%v，期望 %v", got3, ref)
+	}
+}

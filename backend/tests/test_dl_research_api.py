@@ -436,3 +436,228 @@ def test_three_cut_passes_layer_values_with_sources(monkeypatch):
             "deltaItems": [{"dx": "2800", "dy": "0010", "delta": "840a8000"}],
             "muItems": [{"lam": "00040004", "mu": "00020000", **bad_mu}]})
         assert res.status_code == 400, bad_mu
+
+
+def test_runtime_endpoint_shape():
+    res = client.get("/analyze/dl-research/runtime")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["cpu_count"] >= 1
+    assert body["max_jobs"] == body["cpu_count"]
+    assert body["default_jobs"] == min(body["cpu_count"], 12)
+
+
+def test_jobs_param_default_passthrough_and_validation(monkeypatch):
+    """jobs 缺省为 min(CPU,12)，显式值随作业透传；非法值 400。"""
+    from app.api import dl_research_router as router
+
+    captured = {}
+
+    def fake_run(subcommand, params, on_event=None, timeout_s=None, log_path=None):
+        captured.clear()
+        captured.update(params)
+        return {"type": "result"}
+
+    monkeypatch.setattr(router, "run_engine", fake_run)
+    runtime = client.get("/analyze/dl-research/runtime").json()
+    cpu = runtime["cpu_count"]
+    default = runtime["default_jobs"]
+
+    base = {
+        "inputDiff": {"x": "0211", "y": "0a04"},
+        "mask": {"x": "0008", "y": "0008"}, "rounds": 4}
+    res = client.post("/analyze/dl-research/correlate", json=base)
+    assert res.status_code == 200
+    _wait_done(res.json()["job_id"])
+    assert captured["jobs"] == default
+
+    res = client.post("/analyze/dl-research/correlate", json={**base, "jobs": 1})
+    assert res.status_code == 200
+    _wait_done(res.json()["job_id"])
+    assert captured["jobs"] == 1
+
+    for bad in (0, cpu + 1, "4", True, -1):
+        res = client.post("/analyze/dl-research/correlate", json={**base, "jobs": bad})
+        assert res.status_code == 400, bad
+
+    # 三切 items 同样透传
+    res = client.post("/analyze/dl-research/three-cut", json={
+        "r1": 3, "rm": 2, "r2": 2, "jobs": 2,
+        "deltaItems": [{"dx": "2800", "dy": "0010", "delta": "840a8000"}],
+        "muItems": [{"lam": "00040004", "mu": "00020000"}]})
+    assert res.status_code == 200
+    _wait_done(res.json()["job_id"])
+    assert captured["jobs"] == 2
+
+
+def _seed_interrupted(tmp_path, job_id="job-int", subcommand="correlate", reset=True, **overrides):
+    """在临时状态目录写一份 running 元数据，并 load 成 interrupted。"""
+    if reset:
+        job_registry.reset()
+        job_registry.configure(tmp_path)
+    ck = tmp_path / f"{job_id}.ckpt.json"
+    ck.write_text(json.dumps({"version": 1, "subcommand": subcommand,
+                              "params_hash": "hash-test", "units": {}}), encoding="utf-8")
+    params = {
+        "subcommand": subcommand,
+        "log_file": str(tmp_path / f"{job_id}.ndjson"),
+        "checkpoint_file": str(ck),
+        "params_hash": "hash-test",
+        "jobs": 4,
+        "dx": "0211", "dy": "0a04", "mx": "0008", "my": "0008",
+        "rounds": 4, "mode": "keyless", "n": 100, "include_theory": False,
+    }
+    params.update(overrides)
+    data = {
+        "id": job_id, "status": "running", "progress": 0.25, "stage": "scan",
+        "note": None, "error": None, "params": params,
+        "created_at": "2026-01-01T00:00:00+00:00",
+        "updated_at": "2026-01-01T00:00:00+00:00",
+    }
+    (tmp_path / f"{job_id}.job.json").write_text(json.dumps(data), encoding="utf-8")
+    job_registry.load()
+    return params
+
+
+def test_start_passes_checkpoint_path_and_params_hash(monkeypatch):
+    from app.api import dl_research_router as router
+
+    captured = {}
+
+    def fake_run(subcommand, params, on_event=None, timeout_s=None, log_path=None):
+        captured.update(params)
+        return {"type": "result", "corr": 0.5}
+
+    monkeypatch.setattr(router, "run_engine", fake_run)
+    res = client.post("/analyze/dl-research/correlate", json={
+        "inputDiff": {"x": "0211", "y": "0a04"},
+        "mask": {"x": "0008", "y": "0008"}, "rounds": 4})
+    assert res.status_code == 200
+    _wait_done(res.json()["job_id"])
+    assert captured["checkpoint_file"].endswith(".ckpt.json")
+    assert len(captured["params_hash"]) == 64
+    assert captured["log_file"].endswith(".ndjson")
+    assert captured["include_theory"] is False
+
+
+def test_interrupted_list_and_resume(monkeypatch, tmp_path):
+    from app.api import dl_research_router as router
+
+    params = _seed_interrupted(tmp_path)
+    res = client.get("/analyze/dl-research/jobs", params={"status": "interrupted"})
+    assert res.status_code == 200
+    jobs = res.json()["jobs"]
+    assert len(jobs) == 1
+    assert jobs[0]["job_id"] == "job-int"
+    assert jobs[0]["subcommand"] == "correlate"
+    assert "keyless" in jobs[0]["params_summary"]
+    assert jobs[0]["checkpoint_exists"] is True
+
+    captured = {}
+
+    def fake_run(subcommand, p, on_event=None, timeout_s=None, log_path=None):
+        captured.update(p)
+        return {"type": "result", "corr": 0.25}
+
+    monkeypatch.setattr(router, "run_engine", fake_run)
+    res = client.post("/analyze/dl-research/jobs/job-int/resume", json={"jobs": 2})
+    assert res.status_code == 200
+    assert res.json()["job_id"] == "job-int"
+    st = _wait_done("job-int")
+    assert st["status"] == "done"
+    assert captured["jobs"] == 2
+    assert captured["checkpoint_file"] == params["checkpoint_file"]
+    assert captured["params_hash"] == "hash-test"
+    # 完成后不再是 interrupted
+    res = client.get("/analyze/dl-research/jobs", params={"status": "interrupted"})
+    assert res.json()["jobs"] == []
+
+
+def test_resume_rejects_non_interrupted(tmp_path, monkeypatch):
+    from app.api import dl_research_router as router
+
+    monkeypatch.setattr(router, "run_engine",
+                        lambda *a, **k: {"type": "result", "corr": 0.1})
+    jid = client.post("/analyze/dl-research/correlate", json={
+        "inputDiff": {"x": "0211", "y": "0a04"},
+        "mask": {"x": "0008", "y": "0008"}, "rounds": 4}).json()["job_id"]
+    _wait_done(jid)
+    res = client.post(f"/analyze/dl-research/jobs/{jid}/resume", json={})
+    assert res.status_code == 409
+
+
+def test_interrupted_list_includes_all_subcommands(tmp_path, monkeypatch):
+    from app.api import dl_research_router as router
+
+    _seed_interrupted(
+        tmp_path, job_id="job-tc", subcommand="three-cut",
+        r1=1, rm=1, r2=1, mode="keyless", rounds=None,
+        deltaItems=[{"dx": "0211", "dy": "0a04", "delta": "80008000"}],
+        muItems=[{"lam": "00040004", "mu": "00020000"}],
+    )
+    _seed_interrupted(tmp_path, job_id="job-dd", subcommand="delta-dist", reset=False)
+    res = client.get("/analyze/dl-research/jobs", params={"status": "interrupted"})
+    listed = {j["job_id"]: j for j in res.json()["jobs"]}
+    assert set(listed) >= {"job-tc", "job-dd"}
+    assert listed["job-tc"]["rounds"] == 3  # 三切按 r1+rm+r2 推导
+
+    captured = {}
+
+    def fake_run(subcommand, p, on_event=None, timeout_s=None, log_path=None):
+        captured.update(p)
+        return {"type": "result", "rows": [], "totals": []}
+
+    monkeypatch.setattr(router, "run_engine", fake_run)
+    res = client.post("/analyze/dl-research/jobs/job-tc/resume", json={"jobs": 2})
+    assert res.status_code == 200
+    st = _wait_done("job-tc")
+    assert st["status"] == "done"
+    assert captured["r1"] == 1 and captured["jobs"] == 2
+
+
+def test_delete_interrupted_job_removes_checkpoint(tmp_path):
+    params = _seed_interrupted(tmp_path, job_id="job-del")
+    ck = params["checkpoint_file"]
+    res = client.delete("/analyze/dl-research/jobs/job-del")
+    assert res.status_code == 200
+    assert not (tmp_path / "job-del.job.json").exists()
+    import os
+    assert not os.path.exists(ck)
+
+
+def test_resume_rejects_checkpoint_hash_mismatch(tmp_path):
+    params = _seed_interrupted(tmp_path, job_id="job-bad")
+    with open(params["checkpoint_file"], "w", encoding="utf-8") as f:
+        json.dump({"version": 1, "subcommand": "correlate",
+                   "params_hash": "other", "units": {}}, f)
+    res = client.post("/analyze/dl-research/jobs/job-bad/resume", json={})
+    assert res.status_code == 409
+    assert "参数" in res.json()["detail"]
+
+
+def test_resume_rejects_locked_checkpoint(tmp_path):
+    import fcntl
+    params = _seed_interrupted(tmp_path, job_id="job-lock")
+    with open(params["checkpoint_file"], "w", encoding="utf-8") as f:
+        json.dump({"version": 1, "subcommand": "correlate",
+                   "params_hash": "hash-test", "units": {}}, f)
+    with open(params["checkpoint_file"] + ".lock", "a+") as lf:
+        fcntl.flock(lf.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            res = client.post("/analyze/dl-research/jobs/job-lock/resume", json={})
+            assert res.status_code == 409
+            assert "被占用" in res.json()["detail"]
+        finally:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+
+
+def test_delete_rejects_locked_checkpoint(tmp_path):
+    import fcntl
+    params = _seed_interrupted(tmp_path, job_id="job-lock-del")
+    with open(params["checkpoint_file"] + ".lock", "a+") as lf:
+        fcntl.flock(lf.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            res = client.delete("/analyze/dl-research/jobs/job-lock-del")
+            assert res.status_code == 409
+        finally:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)

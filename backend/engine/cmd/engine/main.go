@@ -25,6 +25,7 @@ import (
 	"sync"
 	"time"
 
+	"cryptengine/internal/ckpt"
 	"cryptengine/internal/dl"
 	"cryptengine/internal/keygen"
 	"cryptengine/internal/speck"
@@ -88,6 +89,68 @@ func (g *progressGroup) cb() func(done, total int) {
 
 func (g *progressGroup) next() { g.base += g.chunkTotal }
 
+// resumeTag 给日志的 group detail 加上断点说明。
+func resumeTag(done []bool) string {
+	n := 0
+	for _, d := range done {
+		if d {
+			n++
+		}
+	}
+	switch {
+	case n == 0:
+		return ""
+	case n >= len(done):
+		return " · 已完成，跳过"
+	default:
+		return fmt.Sprintf(" · 断点 %d/%d", n, len(done))
+	}
+}
+
+// countDelta 跑一个来源组的精确 δ 计数（可断点），负责 group 事件与进度偏移。
+func countDelta(w *eventWriter, store *ckpt.Store, stage, unit string, idx, total int,
+	dx, dy uint16, r int, cands []uint32, label, detail string,
+	pg *progressGroup) []dl.DeltaRow {
+	var st dl.DeltaChunkState
+	store.Load(unit, &st)
+	detail += resumeTag(st.Done[:])
+	w.group(stage, idx, total, label, detail)
+	rs := dl.DeltaCountState(dx, dy, r, cands, &st,
+		func() { store.Save(unit, &st) }, pg.cb())
+	pg.next()
+	return rs
+}
+
+// corrLin 跑一个 λ 组的线性相关（可断点）。
+func corrLin(w *eventWriter, store *ckpt.Store, stage, unit string, idx, total int,
+	mus []uint32, lam uint32, r int, label, detail string,
+	pg *progressGroup) []dl.LinRow {
+	var st dl.LinChunkState
+	store.Load(unit, &st)
+	detail += resumeTag(st.Done[:])
+	w.group(stage, idx, total, label, detail)
+	rs := dl.LinCorrState(mus, lam, r, &st,
+		func() { store.Save(unit, &st) }, pg.cb())
+	pg.next()
+	return rs
+}
+
+// corrKey 跑一个相关度单元（可断点）；kk 为轮密钥表（keyless 传全 0）。
+func corrKey(w *eventWriter, store *ckpt.Store, stage, unit string, idx, total int,
+	kk []uint16, da, db, ma, mb uint16, r int, label, detail string,
+	pg *progressGroup, announce bool) float64 {
+	var st speck.CorrChunkState
+	store.Load(unit, &st)
+	detail += resumeTag(st.Done[:])
+	if announce {
+		w.group(stage, idx, total, label, detail)
+	}
+	c := speck.DlCorrelationChunkedState(kk, da, db, ma, mb, r, &st,
+		func() { store.Save(unit, &st) }, pg.cb())
+	pg.next()
+	return c
+}
+
 // group 在每组（Δ_in / λ_out / 来源对）计算前发一条上下文事件；
 // 后端日志据此说明「正在算哪对差分/掩码」，而不是只报百分比。
 func (w *eventWriter) group(stage string, index, total int, label, detail string) {
@@ -134,6 +197,24 @@ func fatalf(w *eventWriter, format string, args ...any) {
 	os.Exit(1)
 }
 
+// warning 是非致命事件（如检查点损坏后从头跑）；后端记录日志，前端可忽略。
+func (w *eventWriter) warning(msg string) {
+	w.emit(map[string]any{"type": "warning", "message": msg})
+}
+
+// openCheckpoint 打开 CRYPT_ENGINE_CHECKPOINT 指定的断点文件；未设置时为 no-op。
+// 参数哈希不匹配（换了参数却复用旧作业）直接报错，避免算出混合结果。
+func openCheckpoint(w *eventWriter, subcommand, paramsHash string) *ckpt.Store {
+	st, err := ckpt.Open(os.Getenv("CRYPT_ENGINE_CHECKPOINT"), subcommand, paramsHash)
+	if err != nil {
+		fatalf(w, "断点无法恢复：%v", err)
+	}
+	if st.Corrupt {
+		w.warning("检查点文件损坏，已从头开始")
+	}
+	return st
+}
+
 // ---------- 参数与解析 ----------
 
 func parseHex16(s string) (uint16, error) {
@@ -173,12 +254,37 @@ func power2(c float64) any {
 	return fmt.Sprintf("2^%.4f", math.Log2(math.Abs(c)))
 }
 
+// envJobs 读取 CRYPT_ENGINE_JOBS（后端按作业并发设置注入）。
+// 未设置或非法时返回 (0,false)，由调用方回退默认值。
+func envJobs() (int, bool) {
+	v := os.Getenv("CRYPT_ENGINE_JOBS")
+	if v == "" {
+		return 0, false
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 {
+		return 0, false
+	}
+	return n, true
+}
+
 func clampJobs(j int) int {
 	if j <= 0 {
-		j = runtime.NumCPU()
+		if n, ok := envJobs(); ok {
+			j = n
+		} else {
+			// 未显式设置时沿用旧默认 min(NumCPU,12)，避免直接跑 CLI 时突然吃满更多核
+			j = runtime.NumCPU()
+			if j > 12 {
+				j = 12
+			}
+		}
 	}
-	if j > 12 {
-		j = 12
+	if max := runtime.NumCPU(); j > max {
+		j = max
+	}
+	if j < 1 {
+		j = 1
 	}
 	return j
 }
@@ -218,9 +324,15 @@ func runCorrelate(w *eventWriter, p correlateParams) {
 	}
 	corrLabel := fmt.Sprintf("Δ %04x/%04x → λ %04x/%04x", dx, dy, mx, my)
 	if p.Mode == "keyless" {
+		store := openCheckpoint(w, "correlate", os.Getenv("CRYPT_ENGINE_PARAMS_HASH"))
+		defer store.Close()
 		w.emit(map[string]any{"type": "stage", "name": "scan"})
 		w.group("scan", 1, 1, corrLabel, fmt.Sprintf("%d 轮 keyless", p.Rounds))
-		c := speck.DlCorrelationKeylessChunked(dx, dy, mx, my, p.Rounds, w.progress())
+		var st speck.CorrChunkState
+		store.Load("scan", &st)
+		c := speck.DlCorrelationChunkedState(make([]uint16, 22), dx, dy, mx, my, p.Rounds,
+			&st, func() { store.Save("scan", &st) }, w.progress())
+		store.Remove()
 		w.emit(map[string]any{"type": "result", "mode": "keyless", "corr": c,
 			"params": corrParams,
 			"power2": power2(c), "elapsed_sec": time.Since(t0).Seconds()})
@@ -236,29 +348,28 @@ func runCorrelate(w *eventWriter, p correlateParams) {
 		p.Seed = defaultSeed
 	}
 	keys := keygen.Keys22(p.N, p.Seed)
+	store := openCheckpoint(w, "correlate", os.Getenv("CRYPT_ENGINE_PARAMS_HASH"))
+	defer store.Close()
 	w.emit(map[string]any{"type": "stage", "name": "keyed"})
 	w.group("keyed", 1, 1, corrLabel, fmt.Sprintf("%d 轮 · %d key", p.Rounds, p.N))
 	corrs := make([]float64, p.N)
-	done := 0
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, clampJobs(0))
-	for i := range keys {
-		wg.Add(1)
-		sem <- struct{}{}
-		go func(i int) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			c := speck.DlCorrelationFull(keys[i], dx, dy, mx, my, p.Rounds)
-			mu.Lock()
-			corrs[i] = c
-			done++
-			w.emit(map[string]any{"type": "key_done", "i": i, "corr": c})
-			w.emit(map[string]any{"type": "progress", "done": done, "total": p.N})
-			mu.Unlock()
-		}(i)
+	totalChunks := p.N * 16
+	// 按 key 顺序逐 key 做 chunk 级扫描：每个 (key, chunk) 都是可落盘的断点单位；
+	// 并行度由 GOMAXPROCS 限制，不再同时开多个 key。
+	for i, key := range keys {
+		var st speck.CorrChunkState
+		unit := fmt.Sprintf("key:%d", i)
+		store.Load(unit, &st)
+		base := i * 16
+		corrs[i] = speck.DlCorrelationChunkedState(key, dx, dy, mx, my, p.Rounds, &st,
+			func() { store.Save(unit, &st) },
+			func(done, _ int) {
+				w.emit(map[string]any{"type": "progress",
+					"done": base + done, "total": totalChunks})
+			})
+		w.emit(map[string]any{"type": "key_done", "i": i, "corr": corrs[i]})
 	}
-	wg.Wait()
+	store.Remove()
 	mean, std := speck.MeanStd(corrs)
 	lo, hi := corrs[0], corrs[0]
 	for _, c := range corrs {
@@ -313,6 +424,8 @@ func runDeltaDist(w *eventWriter, p deltaDistParams) {
 		}
 	}
 	t0 := time.Now()
+	store := openCheckpoint(w, "delta-dist", os.Getenv("CRYPT_ENGINE_PARAMS_HASH"))
+	defer store.Close()
 
 	// 模式：items（逐候选来源 Δ_in）> deltas（统一 dx/dy）> 抽样枚举。
 	// 三种模式的输出行统一带 dx/dy，前端据此回填来源。
@@ -363,10 +476,10 @@ func runDeltaDist(w *eventWriter, p deltaDistParams) {
 		pg := newProgressGroup(len(order), w.progress())
 		for i, k := range order {
 			gd := groups[k]
-			w.group("count", i+1, len(order), deltaLabel(k.dx, k.dy),
-				fmt.Sprintf("%d 个 δ%s", len(gd), hexPreview(gd, 4)))
-			rs := dl.DeltaCount(k.dx, k.dy, p.Rounds, gd, pg.cb())
-			pg.next()
+			unit := fmt.Sprintf("group:%04x%04x", k.dx, k.dy)
+			rs := countDelta(w, store, "count", unit, i+1, len(order), k.dx, k.dy,
+				p.Rounds, gd, deltaLabel(k.dx, k.dy),
+				fmt.Sprintf("%d 个 δ%s · %d 轮", len(gd), hexPreview(gd, 4), p.Rounds), pg)
 			for _, r := range rs {
 				rows = append(rows, outRow{delta: hex32(r.Delta), count: r.Count, prob: r.Prob, dx: fmt.Sprintf("%04x", k.dx), dy: fmt.Sprintf("%04x", k.dy)})
 			}
@@ -389,9 +502,11 @@ func runDeltaDist(w *eventWriter, p deltaDistParams) {
 		}
 		cands = uniq
 		w.emit(map[string]any{"type": "stage", "name": "count", "candidates": len(cands)})
-		w.group("count", 1, 1, deltaLabel(dx, dy),
-			fmt.Sprintf("%d 个 δ%s", len(cands), hexPreview(cands, 4)))
-		rs := dl.DeltaCount(dx, dy, p.Rounds, cands, w.progress())
+		pg := newProgressGroup(1, w.progress())
+		unit := fmt.Sprintf("group:%04x%04x", dx, dy)
+		rs := countDelta(w, store, "count", unit, 1, 1, dx, dy, p.Rounds, cands,
+			deltaLabel(dx, dy),
+			fmt.Sprintf("%d 个 δ%s · %d 轮", len(cands), hexPreview(cands, 4), p.Rounds), pg)
 		for _, r := range rs {
 			rows = append(rows, outRow{delta: hex32(r.Delta), count: r.Count, prob: r.Prob, dx: fmt.Sprintf("%04x", dx), dy: fmt.Sprintf("%04x", dy)})
 		}
@@ -407,10 +522,14 @@ func runDeltaDist(w *eventWriter, p deltaDistParams) {
 		w.group("sample", 1, 1, deltaLabel(dx, dy),
 			fmt.Sprintf("阈值 2^-%g 抽样定候选", p.Threshold))
 		cands := dl.SampleCandidates(dx, dy, p.Rounds, p.Threshold)
+		// 抽样候选来自 map 遍历，顺序不稳定；排序保证断点状态的逐候选计数对齐
+		sort.Slice(cands, func(i, j int) bool { return cands[i] < cands[j] })
 		w.emit(map[string]any{"type": "stage", "name": "count", "candidates": len(cands)})
-		w.group("count", 1, 1, deltaLabel(dx, dy),
-			fmt.Sprintf("%d 个候选%s", len(cands), hexPreview(cands, 4)))
-		rs := dl.DeltaCount(dx, dy, p.Rounds, cands, w.progress())
+		pg := newProgressGroup(1, w.progress())
+		unit := fmt.Sprintf("group:%04x%04x", dx, dy)
+		rs := countDelta(w, store, "count", unit, 1, 1, dx, dy, p.Rounds, cands,
+			deltaLabel(dx, dy),
+			fmt.Sprintf("%d 个候选%s · %d 轮", len(cands), hexPreview(cands, 4), p.Rounds), pg)
 		sort.Slice(rs, func(i, j int) bool { return rs[i].Count > rs[j].Count })
 		if len(rs) > p.TopK {
 			rs = rs[:p.TopK]
@@ -427,6 +546,7 @@ func runDeltaDist(w *eventWriter, p deltaDistParams) {
 	for i, r := range rows {
 		out[i] = map[string]any{"delta": r.delta, "count": r.count, "prob": r.prob, "dx": r.dx, "dy": r.dy}
 	}
+	store.Remove()
 	w.emit(map[string]any{"type": "result",
 		"params": map[string]any{
 			"rounds": p.Rounds, "mode": mode, "n": len(out),
@@ -453,6 +573,8 @@ func runLinCorr(w *eventWriter, p linCorrParams) {
 		fatalf(w, "rounds 必须在 1..12")
 	}
 	t0 := time.Now()
+	store := openCheckpoint(w, "lin-corr", os.Getenv("CRYPT_ENGINE_PARAMS_HASH"))
+	defer store.Close()
 	w.emit(map[string]any{"type": "stage", "name": "scan"})
 
 	type outRowT struct {
@@ -490,10 +612,10 @@ func runLinCorr(w *eventWriter, p linCorrParams) {
 		}
 		pg := newProgressGroup(len(order), w.progress())
 		for i, k := range order {
-			w.group("scan", i+1, len(order), maskLabel(k.lam),
-				fmt.Sprintf("%d 个 μ%s", len(groups[k]), hexPreview(groups[k], 4)))
-			rs := dl.LinCorr(groups[k], k.lam, p.Rounds, pg.cb())
-			pg.next()
+			unit := fmt.Sprintf("q:%08x", k.lam)
+			rs := corrLin(w, store, "scan", unit, i+1, len(order), groups[k], k.lam,
+				p.Rounds, maskLabel(k.lam),
+				fmt.Sprintf("%d 个 μ%s · %d 轮", len(groups[k]), hexPreview(groups[k], 4), p.Rounds), pg)
 			for _, r := range rs {
 				outRows = append(outRows, outRowT{mu: hex32(r.Mu), q: r.Q, lam: hex32(k.lam)})
 			}
@@ -510,9 +632,10 @@ func runLinCorr(w *eventWriter, p linCorrParams) {
 		if err != nil {
 			fatalf(w, "mus 含非法 hex8")
 		}
-		w.group("scan", 1, 1, maskLabel(lam),
-			fmt.Sprintf("%d 个 μ%s · %d 轮", len(mus), hexPreview(mus, 4), p.Rounds))
-		rs := dl.LinCorr(mus, lam, p.Rounds, w.progress())
+		pg := newProgressGroup(1, w.progress())
+		rs := corrLin(w, store, "scan", "q:main", 1, 1, mus, lam, p.Rounds,
+			maskLabel(lam),
+			fmt.Sprintf("%d 个 μ%s · %d 轮", len(mus), hexPreview(mus, 4), p.Rounds), pg)
 		for _, r := range rs {
 			outRows = append(outRows, outRowT{mu: hex32(r.Mu), q: r.Q, lam: hex32(lam)})
 		}
@@ -522,6 +645,7 @@ func runLinCorr(w *eventWriter, p linCorrParams) {
 	for i, r := range outRows {
 		out[i] = map[string]any{"mu": r.mu, "q": r.q, "lam": r.lam}
 	}
+	store.Remove()
 	w.emit(map[string]any{"type": "result", "rows": out, "elapsed_sec": time.Since(t0).Seconds()})
 }
 
@@ -551,10 +675,16 @@ func runMaskScan(w *eventWriter, p maskScanParams) {
 		fatalf(w, "extra 含非法 hex8")
 	}
 	t0 := time.Now()
+	store := openCheckpoint(w, "mask-scan", os.Getenv("CRYPT_ENGINE_PARAMS_HASH"))
+	defer store.Close()
 	w.emit(map[string]any{"type": "stage", "name": "scan"})
+	var st dl.MaskChunkState
+	store.Load("scan", &st)
 	w.group("scan", 1, 1, deltaLabel(dx, dy),
-		fmt.Sprintf("%d 轮 · 单/双比特掩码全枚举 · 额外 %d 个", p.Rounds, len(extra)))
-	singles, pairs, extras := dl.MaskScan(dx, dy, p.Rounds, extra, w.progress())
+		fmt.Sprintf("%d 轮 · 单/双比特掩码全枚举 · 额外 %d 个%s",
+			p.Rounds, len(extra), resumeTag(st.Done[:])))
+	singles, pairs, extras := dl.MaskScanState(dx, dy, p.Rounds, extra, &st,
+		func() { store.Save("scan", &st) }, w.progress())
 	dl.SortByAbsDesc(singles)
 	dl.SortByAbsDesc(pairs)
 	dl.SortByAbsDesc(extras)
@@ -565,6 +695,7 @@ func runMaskScan(w *eventWriter, p maskScanParams) {
 		}
 		return out
 	}
+	store.Remove()
 	w.emit(map[string]any{"type": "result",
 		"params": map[string]any{
 			"dx": fmt.Sprintf("%04x", dx), "dy": fmt.Sprintf("%04x", dy),
@@ -752,6 +883,8 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 	}
 	t0 := time.Now()
 	total := p.R1 + p.Rm + p.R2
+	store := openCheckpoint(w, "three-cut", os.Getenv("CRYPT_ENGINE_PARAMS_HASH"))
+	defer store.Close()
 
 	// 阶段 p：δ 与其精确概率
 	w.emit(map[string]any{"type": "stage", "name": "p"})
@@ -763,17 +896,29 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 			fatalf(w, "deltas 含非法 hex8")
 		}
 		deltas = ds
+		var st dl.DeltaChunkState
+		store.Load("p:main", &st)
 		w.group("p", 1, 1, deltaLabel(dx, dy),
-			fmt.Sprintf("%d 个 δ%s · %d 轮", len(ds), hexPreview(ds, 4), p.R1))
-		pRows = dl.DeltaCount(dx, dy, p.R1, ds, w.progress())
+			fmt.Sprintf("%d 个 δ%s · %d 轮%s", len(ds), hexPreview(ds, 4), p.R1, resumeTag(st.Done[:])))
+		pRows = dl.DeltaCountState(dx, dy, p.R1, ds, &st,
+			func() { store.Save("p:main", &st) }, w.progress())
 	} else {
-		pRows = dl.DeltaDist(dx, dy, p.R1, 64, 10, w.progress())
+		cands := dl.SampleCandidates(dx, dy, p.R1, 10)
+		sort.Slice(cands, func(i, j int) bool { return cands[i] < cands[j] })
+		var st dl.DeltaChunkState
+		store.Load("p:main", &st)
+		w.group("p", 1, 1, deltaLabel(dx, dy),
+			fmt.Sprintf("抽样候选 %d 个%s · %d 轮%s", len(cands), hexPreview(cands, 4), p.R1, resumeTag(st.Done[:])))
+		pRows = dl.DeltaCountState(dx, dy, p.R1, cands, &st,
+			func() { store.Save("p:main", &st) }, w.progress())
+		sort.Slice(pRows, func(i, j int) bool { return pRows[i].Count > pRows[j].Count })
+		if len(pRows) > 64 {
+			pRows = pRows[:64]
+		}
 		deltas = make([]uint32, len(pRows))
 		for i, r := range pRows {
 			deltas[i] = r.Delta
 		}
-		w.group("p", 1, 1, deltaLabel(dx, dy),
-			fmt.Sprintf("抽样候选 %d 个%s · %d 轮", len(pRows), hexPreview(deltas, 4), p.R1))
 	}
 	prob := make(map[uint32]float64, len(pRows))
 	for _, r := range pRows {
@@ -782,42 +927,29 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 
 	// 阶段 q：μ → λ 相关系
 	w.emit(map[string]any{"type": "stage", "name": "q"})
+	var qState dl.LinChunkState
+	store.Load("q:main", &qState)
 	w.group("q", 1, 1, maskLabel(lam),
-		fmt.Sprintf("%d 个 μ%s · %d 轮", len(mus), hexPreview(mus, 4), p.R2))
-	qRows := dl.LinCorr(mus, lam, p.R2, w.progress())
+		fmt.Sprintf("%d 个 μ%s · %d 轮%s", len(mus), hexPreview(mus, 4), p.R2, resumeTag(qState.Done[:])))
+	qRows := dl.LinCorrState(mus, lam, p.R2, &qState,
+		func() { store.Save("q:main", &qState) }, w.progress())
 	qval := make(map[uint32]float64, len(qRows))
 	for _, r := range qRows {
 		qval[r.Mu] = r.Q
 	}
 
-	// 阶段 b：每个 (δ,μ) 的中段 keyless 相关度（并行）
+	// 阶段 b：每个 (δ,μ) 的中段 keyless 相关度（chunk 级断点）
 	w.emit(map[string]any{"type": "stage", "name": "b"})
 	combos := threeCutCombos(deltas, mus)
-	w.group("b", 1, 1, "中段 δ → μ",
-		fmt.Sprintf("%d δ × %d μ = %d 组合 · %d 轮", len(deltas), len(mus), len(combos), p.Rm))
 	bVal := make([]float64, len(combos))
-	{
-		sem := make(chan struct{}, clampJobs(0))
-		var wg sync.WaitGroup
-		var mu sync.Mutex
-		done := 0
-		for ci := range combos {
-			wg.Add(1)
-			sem <- struct{}{}
-			go func(ci int) {
-				defer wg.Done()
-				defer func() { <-sem }()
-				dlx, dly := dl.Unpack(deltas[combos[ci].di])
-				mx, my := dl.Unpack(mus[combos[ci].mi])
-				b := speck.DlCorrelationKeyless(dlx, dly, mx, my, p.Rm)
-				mu.Lock()
-				bVal[ci] = b
-				done++
-				w.emit(map[string]any{"type": "progress", "done": done, "total": len(combos)})
-				mu.Unlock()
-			}(ci)
-		}
-		wg.Wait()
+	bProgress := newProgressGroup(len(combos), w.progress())
+	for ci, cb := range combos {
+		dlx, dly := dl.Unpack(deltas[cb.di])
+		mx, my := dl.Unpack(mus[cb.mi])
+		bVal[ci] = corrKey(w, store, "b", fmt.Sprintf("b:%d", ci), ci+1, len(combos),
+			make([]uint16, 22), dlx, dly, mx, my, p.Rm,
+			fmt.Sprintf("δ %04x/%04x → μ %04x/%04x", dlx, dly, mx, my),
+			fmt.Sprintf("组合 %d/%d · %d 轮", ci+1, len(combos), p.Rm), bProgress, true)
 	}
 	rows := make([]threeCutRow, len(combos))
 	for ci, cb := range combos {
@@ -855,9 +987,11 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 	// 阶段 c_total：整段 keyless 真值（分块并行，带进度）
 	w.emit(map[string]any{"type": "stage", "name": "c_total"})
 	lamX, lamY := dl.Unpack(lam)
-	w.group("c_total", 1, 1, fmt.Sprintf("%s → %s", deltaLabel(dx, dy), maskLabel(lam)),
-		fmt.Sprintf("整段 %d 轮 keyless", total))
-	cTotal := speck.DlCorrelationKeylessChunked(dx, dy, lamX, lamY, total, w.progress())
+	totalProgress := newProgressGroup(1, w.progress())
+	cTotal := corrKey(w, store, "c_total", "total:main", 1, 1, make([]uint16, 22),
+		dx, dy, lamX, lamY, total,
+		fmt.Sprintf("%s → %s", deltaLabel(dx, dy), maskLabel(lam)),
+		fmt.Sprintf("整段 %d 轮 keyless", total), totalProgress, true)
 
 	result := map[string]any{
 		"params": map[string]any{
@@ -896,34 +1030,21 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 		for oi, ri := range order {
 			aggs[oi].delta, aggs[oi].mu = rows[ri].Delta, rows[ri].Mu
 		}
-		sem := make(chan struct{}, clampJobs(0))
-		var wg sync.WaitGroup
-		var mu sync.Mutex
-		done := 0
-		tasks := len(order) * p.N
-		for oi, ri := range order {
-			for ki := 0; ki < p.N; ki++ {
-				wg.Add(1)
-				sem <- struct{}{}
-				go func(oi, ri, ki int) {
-					defer wg.Done()
-					defer func() { <-sem }()
-					dlx, dly := dl.Unpack(deltas[combos[ri].di])
-					mx, my := dl.Unpack(mus[combos[ri].mi])
-					c := speck.DlCorrelationFull(keys[ki], dlx, dly, mx, my, p.Rm)
-					mu.Lock()
-					aggs[oi].sum += c
-					aggs[oi].sumSq += c * c
-					aggs[oi].cnt++
-					done++
-					if done%25 == 0 || done == tasks {
-						w.emit(map[string]any{"type": "progress", "done": done, "total": tasks})
-					}
-					mu.Unlock()
-				}(oi, ri, ki)
+		bKeyProgress := newProgressGroup(len(order)*p.N, w.progress())
+		for ki, key := range keys {
+			w.group("keyed", ki+1, p.N,
+				fmt.Sprintf("key %d/%d · top %d 对", ki+1, p.N, len(order)),
+				fmt.Sprintf("%d 轮", p.Rm))
+			for oi, ri := range order {
+				dlx, dly := dl.Unpack(deltas[combos[ri].di])
+				mx, my := dl.Unpack(mus[combos[ri].mi])
+				c := corrKey(w, store, "keyed", fmt.Sprintf("bkey:%d:%d", ri, ki),
+					1, 1, key, dlx, dly, mx, my, p.Rm, "", "", bKeyProgress, false)
+				aggs[oi].sum += c
+				aggs[oi].sumSq += c * c
+				aggs[oi].cnt++
 			}
 		}
-		wg.Wait()
 		outKey := make([]map[string]any, len(aggs))
 		for i, a := range aggs {
 			mean := a.sum / float64(a.cnt)
@@ -935,24 +1056,18 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 				"c_keyed": rows[ri].P * mean * rows[ri].Q * rows[ri].Q,
 			}
 		}
-		// keyed C_total（整段，逐 key 全枚举）
+		// keyed C_total（整段，逐 key 全枚举，chunk 级断点）
 		w.group("keyed", 2, 2, fmt.Sprintf("%s → %s", deltaLabel(dx, dy), maskLabel(lam)),
 			fmt.Sprintf("整段 keyed 真值 · %d key · %d 轮", p.N, total))
 		corrs := make([]float64, p.N)
-		for i := range keys {
-			wg.Add(1)
-			sem <- struct{}{}
-			go func(i int) {
-				defer wg.Done()
-				defer func() { <-sem }()
-				c := speck.DlCorrelationFull(keys[i], dx, dy, lamX, lamY, total)
-				mu.Lock()
-				corrs[i] = c
-				w.emit(map[string]any{"type": "key_done", "i": i, "corr": c})
-				mu.Unlock()
-			}(i)
+		cTotalProgress := newProgressGroup(p.N, w.progress())
+		for i, key := range keys {
+			w.group("keyed", i+1, p.N,
+				fmt.Sprintf("整段 key %d/%d", i+1, p.N), fmt.Sprintf("%d 轮", total))
+			corrs[i] = corrKey(w, store, "keyed", fmt.Sprintf("ckey:%d", i),
+				1, 1, key, dx, dy, lamX, lamY, total, "", "", cTotalProgress, false)
+			w.emit(map[string]any{"type": "key_done", "i": i, "corr": corrs[i]})
 		}
-		wg.Wait()
 		mean, std := speck.MeanStd(corrs)
 		result["keyed"] = map[string]any{
 			"n": p.N, "seed": p.Seed,
@@ -960,6 +1075,7 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 			"top_rows": outKey,
 		}
 	}
+	store.Remove()
 	result["type"] = "result"
 	w.emit(result)
 }
@@ -987,6 +1103,8 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 	}
 	t0 := time.Now()
 	total := p.R1 + p.Rm + p.R2
+	store := openCheckpoint(w, "three-cut", os.Getenv("CRYPT_ENGINE_PARAMS_HASH"))
+	defer store.Close()
 
 	// δ 候选项：items 优先，缺省时从 deltas[] + 顶层 dx/dy 合成（部分 items 也可混用）。
 	// 每项可带 p（STP 权重 2^-w 或①②精确值）；带 p 的不再现场计数。
@@ -1136,14 +1254,17 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 			detail = fmt.Sprintf("%d 个 δ · %d 个用已有值，%d 个现场枚举",
 				len(g.indexes), nCached, len(g.missing))
 		}
-		w.group("p", gi+1, len(dPlans), deltaLabel(g.key.dx, g.key.dy), detail)
 		if len(g.missing) > 0 {
-			rs := dl.DeltaCount(g.key.dx, g.key.dy, p.R1, g.missing, pProgress.cb())
-			pProgress.next()
+			unit := fmt.Sprintf("p:%04x%04x", g.key.dx, g.key.dy)
+			rs := countDelta(w, store, "p", unit, gi+1, len(dPlans),
+				g.key.dx, g.key.dy, p.R1, g.missing,
+				deltaLabel(g.key.dx, g.key.dy), detail, pProgress)
 			for _, r := range rs {
 				prob[g.key][r.Delta] = r.Prob
 				pSource[g.key][r.Delta] = "engine"
 			}
+		} else {
+			w.group("p", gi+1, len(dPlans), deltaLabel(g.key.dx, g.key.dy), detail)
 		}
 	}
 
@@ -1183,14 +1304,16 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 			detail = fmt.Sprintf("%d 个 μ · %d 个用已有值，%d 个现场枚举",
 				len(g.indexes), nCached, len(g.missing))
 		}
-		w.group("q", gi+1, len(mPlans), maskLabel(g.key.lam), detail)
 		if len(g.missing) > 0 {
-			rs := dl.LinCorr(g.missing, g.key.lam, p.R2, qProgress.cb())
-			qProgress.next()
+			unit := fmt.Sprintf("q:%08x", g.key.lam)
+			rs := corrLin(w, store, "q", unit, gi+1, len(mPlans),
+				g.missing, g.key.lam, p.R2, maskLabel(g.key.lam), detail, qProgress)
 			for _, r := range rs {
 				qval[g.key][r.Mu] = r.Q
 				qSource[g.key][r.Mu] = "engine"
 			}
+		} else {
+			w.group("q", gi+1, len(mPlans), maskLabel(g.key.lam), detail)
 		}
 	}
 
@@ -1203,32 +1326,16 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 			combos = append(combos, combo{di, mi})
 		}
 	}
-	w.group("b", 1, 1, "中段 δ → μ",
-		fmt.Sprintf("%d δ × %d μ = %d 组合 · %d 轮", len(dItems), len(mItems), len(combos), p.Rm))
 	bVal := make([]float64, len(combos))
-	{
-		sem := make(chan struct{}, clampJobs(0))
-		var wg sync.WaitGroup
-		var mu sync.Mutex
-		done := 0
-		for ci := range combos {
-			wg.Add(1)
-			sem <- struct{}{}
-			go func(ci int) {
-				defer wg.Done()
-				defer func() { <-sem }()
-				d := dItems[combos[ci].di]
-				dlx, dly := dl.Unpack(d.delta)
-				mx, my := dl.Unpack(mItems[combos[ci].mi].mu)
-				b := speck.DlCorrelationKeyless(dlx, dly, mx, my, p.Rm)
-				mu.Lock()
-				bVal[ci] = b
-				done++
-				w.emit(map[string]any{"type": "progress", "done": done, "total": len(combos)})
-				mu.Unlock()
-			}(ci)
-		}
-		wg.Wait()
+	bProgress := newProgressGroup(len(combos), w.progress())
+	for ci, cb := range combos {
+		d, m := dItems[cb.di], mItems[cb.mi]
+		dlx, dly := dl.Unpack(d.delta)
+		mx, my := dl.Unpack(m.mu)
+		bVal[ci] = corrKey(w, store, "b", fmt.Sprintf("b:%d", ci), ci+1, len(combos),
+			make([]uint16, 22), dlx, dly, mx, my, p.Rm,
+			fmt.Sprintf("δ %04x/%04x → μ %04x/%04x", dlx, dly, mx, my),
+			fmt.Sprintf("组合 %d/%d · %d 轮", ci+1, len(combos), p.Rm), bProgress, true)
 	}
 
 	rows := make([]threeCutRow, len(combos))
@@ -1295,12 +1402,12 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 	totals := make([]map[string]any, 0, len(pairs))
 	totalProgress := newProgressGroup(len(pairs), w.progress())
 	for i, pr := range pairs {
-		w.group("c_total", i+1, len(pairs),
-			fmt.Sprintf("%s → %s", deltaLabel(pr.dx, pr.dy), maskLabel(pr.lam)),
-			fmt.Sprintf("整段 %d 轮 keyless", total))
 		lamX, lamY := dl.Unpack(pr.lam)
-		c := speck.DlCorrelationKeylessChunked(pr.dx, pr.dy, lamX, lamY, total, totalProgress.cb())
-		totalProgress.next()
+		c := corrKey(w, store, "c_total",
+			fmt.Sprintf("total:%04x%04x%08x", pr.dx, pr.dy, pr.lam),
+			i+1, len(pairs), make([]uint16, 22), pr.dx, pr.dy, lamX, lamY, total,
+			fmt.Sprintf("%s → %s", deltaLabel(pr.dx, pr.dy), maskLabel(pr.lam)),
+			fmt.Sprintf("整段 %d 轮 keyless", total), totalProgress, true)
 		totals = append(totals, map[string]any{
 			"dx": fmt.Sprintf("%04x", pr.dx), "dy": fmt.Sprintf("%04x", pr.dy), "lam": hex32(pr.lam),
 			"c": c, "power2": power2(c),
@@ -1346,35 +1453,22 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 			aggs[oi].delta, aggs[oi].mu = rows[ri].Delta, rows[ri].Mu
 			aggs[oi].dx, aggs[oi].dy, aggs[oi].lam = rows[ri].Dx, rows[ri].Dy, rows[ri].Lam
 		}
-		sem := make(chan struct{}, clampJobs(0))
-		var wg sync.WaitGroup
-		var mu sync.Mutex
-		done := 0
-		tasks := len(order) * p.N
-		for oi, ri := range order {
-			for ki := 0; ki < p.N; ki++ {
-				wg.Add(1)
-				sem <- struct{}{}
-				go func(oi, ri, ki int) {
-					defer wg.Done()
-					defer func() { <-sem }()
-					d := dItems[combos[ri].di]
-					dlx, dly := dl.Unpack(d.delta)
-					mx, my := dl.Unpack(mItems[combos[ri].mi].mu)
-					c := speck.DlCorrelationFull(keys[ki], dlx, dly, mx, my, p.Rm)
-					mu.Lock()
-					aggs[oi].sum += c
-					aggs[oi].sumSq += c * c
-					aggs[oi].cnt++
-					done++
-					if done%25 == 0 || done == tasks {
-						w.emit(map[string]any{"type": "progress", "done": done, "total": tasks})
-					}
-					mu.Unlock()
-				}(oi, ri, ki)
+		bKeyProgress := newProgressGroup(len(order)*p.N, w.progress())
+		for ki, key := range keys {
+			w.group("keyed", ki+1, p.N,
+				fmt.Sprintf("key %d/%d · top %d 对", ki+1, p.N, len(order)),
+				fmt.Sprintf("%d 轮", p.Rm))
+			for oi, ri := range order {
+				d := dItems[combos[ri].di]
+				dlx, dly := dl.Unpack(d.delta)
+				mx, my := dl.Unpack(mItems[combos[ri].mi].mu)
+				c := corrKey(w, store, "keyed", fmt.Sprintf("bkey:%d:%d", ri, ki),
+					1, 1, key, dlx, dly, mx, my, p.Rm, "", "", bKeyProgress, false)
+				aggs[oi].sum += c
+				aggs[oi].sumSq += c * c
+				aggs[oi].cnt++
 			}
 		}
-		wg.Wait()
 		outKey := make([]map[string]any, len(aggs))
 		for i, a := range aggs {
 			mean := a.sum / float64(a.cnt)
@@ -1393,20 +1487,15 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 				fmt.Sprintf("整段 keyed 真值 · %d key · %d 轮", p.N, total))
 			lamX, lamY := dl.Unpack(pairs[0].lam)
 			corrs := make([]float64, p.N)
-			for i := range keys {
-				wg.Add(1)
-				sem <- struct{}{}
-				go func(i int) {
-					defer wg.Done()
-					defer func() { <-sem }()
-					c := speck.DlCorrelationFull(keys[i], pairs[0].dx, pairs[0].dy, lamX, lamY, total)
-					mu.Lock()
-					corrs[i] = c
-					w.emit(map[string]any{"type": "key_done", "i": i, "corr": c})
-					mu.Unlock()
-				}(i)
+			cTotalProgress := newProgressGroup(p.N, w.progress())
+			for i, key := range keys {
+				w.group("keyed", i+1, p.N,
+					fmt.Sprintf("整段 key %d/%d", i+1, p.N), fmt.Sprintf("%d 轮", total))
+				corrs[i] = corrKey(w, store, "keyed", fmt.Sprintf("ckey:%d", i),
+					1, 1, key, pairs[0].dx, pairs[0].dy, lamX, lamY, total,
+					"", "", cTotalProgress, false)
+				w.emit(map[string]any{"type": "key_done", "i": i, "corr": corrs[i]})
 			}
-			wg.Wait()
 			mean, std := speck.MeanStd(corrs)
 			keyed["c_total_mean"] = mean
 			keyed["power2"] = power2(mean)
@@ -1417,6 +1506,7 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 		}
 		result["keyed"] = keyed
 	}
+	store.Remove()
 	result["type"] = "result"
 	w.emit(result)
 }
@@ -1425,6 +1515,11 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 
 func main() {
 	w := &eventWriter{enc: json.NewEncoder(os.Stdout)}
+	// 作业并发：限制 Go 调度器的实际并行核数（chunked 扫描仍起 16 个 goroutine，
+	// 但 GOMAXPROCS 决定同时跑几个核）。
+	if n, ok := envJobs(); ok {
+		runtime.GOMAXPROCS(n)
+	}
 	if len(os.Args) != 2 {
 		fatalf(w, "用法: engine <subcommand>，参数经 stdin 传 JSON")
 	}

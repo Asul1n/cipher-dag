@@ -25,6 +25,30 @@
   ③组合预览表用标签标明每个 p/q 的来源，并在图例中解释。
 - 「整段真值」仍为引擎全枚举真值，界面注明它不取自 STP 权重、仅作对照。
 
+### 新增：DL 研究并发 worker 可调（Phase 1）
+
+- ①②③ 的 DL 研究作业都可传 `jobs`（1..CPU 核数），缺省 `min(CPU,12)`；
+  启动日志显示 `· 并发 N`。
+- runner 为引擎子进程注入 `GOMAXPROCS` / `CRYPT_ENGINE_JOBS`；引擎 `clampJobs`
+  读取该值，`GOMAXPROCS` 限制实际并行核数（chunked 扫描仍起 16 个 goroutine）。
+- 新端点 `GET /analyze/dl-research/runtime` 返回 `cpu_count/default_jobs/max_jobs`；
+  面板步骤条下常驻「并发 worker」输入，值记忆在 localStorage，①②③ 共用。
+- 实测同一 delta-dist 作业：1 worker ≈ 100% CPU / 17.1s；4 workers ≈ 399% CPU / 4.3s。
+
+### 新增：DL 研究断点续跑（全部子命令）
+
+- 引擎新增 `internal/ckpt`：chunk 级检查点（flock 独占、原子写、500ms 节流）；
+  `correlate` / `delta-dist` / `lin-corr` / `mask-scan` / `three-cut` 全部接入，
+  已完成的 chunk 跳过，部分计数/求和从断点恢复。
+- 三切逐单元落盘：p/q 来源组、b 组合、totals 来源对、keyed 每 key；
+  keyless 与 keyed 路径都可续跑。
+- 后端作业元数据持久化到 `CRYPT_JOBS_DIR`（默认 `backend/logs/jobs`）；进程启动时
+  把遗留的 `running` 标记为 `interrupted`；新增作业列表 / 续跑 / 丢弃端点。
+- 前端「未完成作业」卡片：「继续」沿用当前并发 worker；③ 结果进主面板与历史，
+  ①② 候选作业完成后回填 δ/μ 候选表。
+- resume 预检参数哈希与检查点锁：参数不符或旧进程仍占用时返回 409，作业保持可重试。
+- 真实验收：correlate 与 three-cut 中途 kill 后续跑，结果与完整运行逐位一致。
+
 ### 修复（DL 研究审查）
 
 - 混合来源轮数的切点失配告警不再被吞：只要任一来源轮数与 `r₁/r₂` 不一致就提示
