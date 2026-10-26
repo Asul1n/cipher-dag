@@ -81,3 +81,86 @@ class TestFixedDifferentialStpHandler:
         assert result['is_impossible'] is True
         assert result['total_probability'] == 0
         assert result['io_map'] == {'inputs': ['in_a', 'in_b'], 'outputs': ['out_a']}
+
+    def test_weight_threshold_caps_optimal_search(self):
+        """阈值 10 时 optimal 直接以 10 为上界，不再计算理论最大权重。"""
+        payload = self._payload()
+        payload['solverConfig'] = {
+            'engine': 'stp', 'timeout': 30,
+            'fixedStrategy': 'optimal', 'weightThreshold': 10,
+        }
+        handler = FixedDifferentialStpHandler(payload)
+        with patch('services.fixed_path.differential_stp.StpDiffAnalyzer') as MockAnalyzer, \
+             patch('services.fixed_path.differential_stp.STPSolver') as MockSolver:
+            inst = MockAnalyzer.return_value
+            inst.parse.return_value = {
+                'cvc': 'total_weight : BITVECTOR(16);\nQUERY(FALSE);\nCOUNTEREXAMPLE;\n',
+                'file_path': 'x',
+            }
+            inst._input_idx = {'in_a': 1}
+            inst._output_idx = {'out_a': 1}
+            solver = MockSolver.return_value
+            solver._run_optimal_search.return_value = []
+            result = handler.handle()
+
+        cvc_arg = solver._run_optimal_search.call_args[0][0]
+        assert 'ASSERT(BVLE(total_weight, 0hex000a));' in cvc_arg
+        assert solver._run_optimal_search.call_args[0][1] == 10
+        assert result['solve_status'] == 'unsat'
+
+    def test_weight_threshold_caps_both_sides_cvc(self):
+        """两端固定：注入的 CVC 必须带权重上限，run_fixed_path 收到它。"""
+        payload = self._payload()
+        payload['solverConfig'] = {
+            'engine': 'stp', 'timeout': 30,
+            'fixedStrategy': 'enumerate', 'weightThreshold': 6,
+        }
+        handler = FixedDifferentialStpHandler(payload)
+        with patch('services.fixed_path.differential_stp.StpDiffAnalyzer') as MockAnalyzer, \
+             patch('services.fixed_path.differential_stp.STPSolver') as MockSolver:
+            inst = MockAnalyzer.return_value
+            inst.parse.return_value = {
+                'cvc': 'total_weight : BITVECTOR(16);\nQUERY(FALSE);\nCOUNTEREXAMPLE;\n',
+                'file_path': 'x',
+            }
+            inst._input_idx = {'in_a': 1}
+            inst._output_idx = {'out_a': 1}
+            solver = MockSolver.return_value
+            solver.run_fixed_path.return_value = []
+            handler.handle()
+
+        cvc_arg = solver.run_fixed_path.call_args[0][0]
+        assert 'ASSERT(BVLE(total_weight, 0hex0006));' in cvc_arg
+
+
+class TestFixedLinearStpHandlerThreshold:
+    def test_linear_cvc_gets_weight_cap(self):
+        """线性 handler 同样把阈值注入 CVC（线性分析器本身没有该上限）。"""
+        from services.fixed_path.linear_stp import FixedLinearStpHandler
+
+        payload = {
+            'basicParams': {'algorithmName': 'T', 'roundNum': 1, 'blockSize': 32, 'branchNum': 2},
+            'roundFunction': {'nodes': [], 'edges': []},
+            'domain': 'linear', 'inputMode': 'branch',
+            'inputDiff': ['0x8', '0x8'],
+            'outputDiff': ['0x0', '0x0'],
+            'solverConfig': {'engine': 'stp', 'timeout': 30,
+                             'fixedStrategy': 'enumerate', 'weightThreshold': 6},
+        }
+        with patch('services.fixed_path.linear_stp.StpLinearAnalyzer') as MockAnalyzer, \
+             patch('services.fixed_path.linear_stp.STPSolver') as MockSolver:
+            inst = MockAnalyzer.return_value
+            inst.parse.return_value = {
+                'cvc': 'total_weight : BITVECTOR(16);\nQUERY(FALSE);\nCOUNTEREXAMPLE;\n',
+                'file_path': 'x',
+            }
+            inst._input_idx = {'in_a': 1}
+            inst._output_idx = {'out_a': 1}
+            inst.default_width = 16
+            inst.block_size = 32
+            solver = MockSolver.return_value
+            solver.run_fixed_path.return_value = []
+            FixedLinearStpHandler(payload).handle()
+
+        cvc_arg = solver.run_fixed_path.call_args[0][0]
+        assert 'ASSERT(BVLE(total_weight, 0hex0006));' in cvc_arg

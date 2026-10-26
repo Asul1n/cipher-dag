@@ -10,6 +10,7 @@ from services.analyzers.fixed_sides import (
     Side, dedupe_side, normalize_branch_values, resolve_fixed_sides,
 )
 from services.analyzers.stp_linear_analyzer import StpLinearAnalyzer
+from services.fixed_path.weight_limit import apply_weight_threshold
 from services.solvers.stp_solver import STPSolver, STPTimeoutError
 from services.exporters.extractor import parse_weight_value
 from services.linear_correlation import aggregate_correlation
@@ -48,6 +49,8 @@ class FixedLinearStpHandler:
         if not base_result or not base_result.get("cvc"):
             raise RuntimeError("CVC 约束生成失败：无有效输出")
         cvc_code = base_result["cvc"]
+        # 概率阈值 2^-N → total_weight ≤ N（线性分析器本身没有这条上限）
+        cvc_code = apply_weight_threshold(cvc_code, weight_threshold)
         logger.info(f"固定路径线性 CVC 生成完成: {len(cvc_code)} 字符")
 
         io_map = self._extract_io_map(analyzer)
@@ -69,7 +72,8 @@ class FixedLinearStpHandler:
         truncated = False
         try:
             if strategy == 'optimal':
-                max_w = solver._compute_max_weight(cvc_code) or 128
+                # 有概率阈值时以它为权重上界；阈值内无解则返回 unsat。
+                max_w = weight_threshold or solver._compute_max_weight(cvc_code) or 128
                 trails = solver._run_optimal_search(cvc_code, max_w, 1)
                 weights_sorted = True
             elif len(sides) == 2:
