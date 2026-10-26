@@ -228,10 +228,11 @@ describe('DlResearchPanel', () => {
     expect(vm.interruptedJobs).toHaveLength(0)
   })
 
-  it('三切模式：候选项逐条携带来源端传给 three-cut（无候选行的手填值回退表单基准）', async () => {
+  it('三切模式：候选项逐条携带来源端传给 three-cut（显式允许现场枚举时回退表单基准）', async () => {
     const w = mountPanel()
     await flushPromises()
     const vm = w.vm as any
+    vm.allowLayerEnum = true
     vm.selectedDeltas = ['81028100']
     vm.selectedMus = ['00020000']
     vm.form.lamX = '7020'
@@ -245,6 +246,43 @@ describe('DlResearchPanel', () => {
       deltaItems: [{ dx: '0211', dy: '0a04', delta: '81028100' }],
       muItems: [{ lam: '60207020', mu: '00020000' }],
       jobs: 4,
+    }))
+  })
+
+  it('三切默认拒绝缺少 p/q 的手填候选（不做现场精确枚举）', async () => {
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    vm.selectedDeltas = ['81028100']
+    vm.selectedMus = ['00020000']
+    vm.form.r1 = 4; vm.form.rm = 5; vm.form.r2 = 2
+    await vm.submitThreeCut()
+    expect(startThreeCutSpy).not.toHaveBeenCalled()
+    expect(vm.jobError).toContain('缺少 p/q')
+  })
+
+  it('三切提交：导入聚类后的 p/q 原样传给引擎', async () => {
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    await vm.applyDiffImport({
+      values: ['80008000'],
+      candidates: [{ packed: '80008000', weight: 4.678, p: 0.0390625, count: 2,
+        src: { x: '2800', y: '0010' } }],
+      meta: { x: '2800', y: '0010' }, rounds: 4,
+    })
+    await vm.applyLinImport({
+      values: ['00020000'],
+      candidates: [{ packed: '00020000', weight: 1, q: 0.5, qAbs: 1.5, count: 2, signed: true,
+        src: { x: '0004', y: '0004' } }],
+      meta: { x: '0004', y: '0004' }, rounds: 2,
+    })
+    vm.form.rm = 3
+    await vm.submitThreeCut()
+    await flushPromises()
+    expect(startThreeCutSpy).toHaveBeenCalledWith(expect.objectContaining({
+      deltaItems: [{ dx: '2800', dy: '0010', delta: '80008000', p: 0.0390625, pSource: 'stp' }],
+      muItems: [{ lam: '00040004', mu: '00020000', q: 0.5, qSource: 'stp' }],
     }))
   })
 

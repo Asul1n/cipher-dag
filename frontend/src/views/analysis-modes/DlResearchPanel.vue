@@ -75,6 +75,9 @@
         <span class="run-hint">
           1–{{ runtimeInfo.max_jobs }}；越大越快，CPU 占用与风扇噪声越大
         </span>
+        <el-checkbox v-model="allowLayerEnum" size="small" class="run-check">
+          允许现场精确枚举 p/q（仅小轮数）
+        </el-checkbox>
       </div>
 
       <!-- ① 差分候选 -->
@@ -149,9 +152,16 @@
           <el-table-column label="δ (x/y)">
             <template #default="{ row }"><span class="mono">{{ pretty(row.delta) }}</span></template>
           </el-table-column>
-          <el-table-column label="Pr[δ]（精确）">
+          <el-table-column label="Pr[δ]（精确/聚类）">
             <template #default="{ row }">
-              <span v-if="row.prob !== undefined" class="mono" :title="String(row.prob)">{{ pow2signed(row.prob) }}</span>
+              <span v-if="row.prob !== undefined" class="mono" :title="String(row.prob)">
+                {{ pow2signed(row.prob) }}
+                <el-tag size="small" effect="plain" class="src-tag">枚举</el-tag>
+              </span>
+              <span v-else-if="row.p !== undefined" class="mono" :title="String(row.p)">
+                {{ pow2signed(row.p) }}
+                <el-tag size="small" effect="plain" class="src-tag">STP聚类</el-tag>
+              </span>
               <span v-else class="mono src-null">—</span>
             </template>
           </el-table-column>
@@ -162,7 +172,7 @@
           </el-table-column>
         </el-table>
         <div v-if="deltaCandidates.length" class="table-note">
-          Δ_in 相同的行合并显示；来源权重仅导入的 trail 行有值（2^-w），精确枚举行标「枚举」。
+          Δ_in 相同的行合并显示；导入行按（来源端, δ）聚类，Pr = Σ2^-w，权重列为聚类后的 2^-w。精确枚举行标「枚举」。
         </div>
         <div class="selected-note mono" v-if="selectedDeltas.length">
           已选 δ：{{ selectedDeltas.join(' ') }}
@@ -237,9 +247,20 @@
           <el-table-column label="μ (x/y)">
             <template #default="{ row }"><span class="mono">{{ pretty(row.mu) }}</span></template>
           </el-table-column>
-          <el-table-column label="q（精确）">
+          <el-table-column label="q（精确/聚类）">
             <template #default="{ row }">
-              <span v-if="row.q !== undefined" class="mono" :title="String(row.q)">{{ pow2signed(row.q) }}</span>
+              <span v-if="row.q !== undefined" class="mono" :title="String(row.q)">
+                {{ pow2signed(row.q) }}
+                <el-tag size="small" effect="plain" class="src-tag">枚举</el-tag>
+              </span>
+              <span v-else-if="row.qStp !== undefined" class="mono" :title="String(row.qStp)">
+                {{ pow2signed(row.qStp) }}
+                <el-tag size="small" effect="plain" class="src-tag">STP聚类</el-tag>
+                <el-tag v-if="row.signed === false" size="small" type="warning" effect="plain" class="src-tag">无符号</el-tag>
+                <span v-if="row.qAbs !== undefined" class="mono pow" :title="`Σ|c| = ${row.qAbs}`">
+                  Σ|c| {{ pow2signed(row.qAbs) }}
+                </span>
+              </span>
               <span v-else class="mono src-null">—</span>
             </template>
           </el-table-column>
@@ -250,7 +271,7 @@
           </el-table-column>
         </el-table>
         <div v-if="muCandidates.length" class="table-note">
-          λ_out 相同的行合并显示；来源权重仅导入的 trail 行有值（2^-w），精确补全行标「枚举」。
+          λ_out 相同的行合并显示；导入行按（来源端, μ）聚类：q = Σc（带符号线性 hull），权重列为 Σ|c| 的 2^-w；无 coeff 的 trail 标记「无符号」。
         </div>
       </ConfigCard>
 
@@ -342,10 +363,13 @@
                 <template v-if="row.p !== undefined">
                   <span class="mono">{{ pow2signed(row.p) }}</span>
                   <el-tag size="small" effect="plain" class="src-tag">
-                    {{ LAYER_SOURCE_LABELS[row.pSource] }}
+                    {{ layerLabel(row.pSource) }}
                   </el-tag>
                 </template>
-                <span v-else class="mono src-null">现场枚举</span>
+                <span
+                  v-else class="mono src-null"
+                  title="未导入 p(δ)。默认不做现场精确枚举；可在运行设置显式允许（仅小轮数）"
+                >缺 p(δ)</span>
               </template>
             </el-table-column>
             <el-table-column label="q(μ)" width="170">
@@ -353,15 +377,19 @@
                 <template v-if="row.q !== undefined">
                   <span class="mono">{{ pow2signed(row.q) }}</span>
                   <el-tag size="small" effect="plain" class="src-tag">
-                    {{ LAYER_SOURCE_LABELS[row.qSource] }}
+                    {{ layerLabel(row.qSource) }}
                   </el-tag>
                 </template>
-                <span v-else class="mono src-null">现场补全</span>
+                <span
+                  v-else class="mono src-null"
+                  title="未导入 q(μ)。默认不做现场精确枚举；可在运行设置显式允许（仅小轮数）"
+                >缺 q(μ)</span>
               </template>
             </el-table-column>
           </el-table>
           <div v-if="comboPreview.length" class="table-note">
-            p/q 取值：STP = 来源 trail 权重 2^-w（q 取幅值），枚举 = ①②精确值；无值时三切内现场补算。
+            p/q 取值：STP = 导入的 trail 聚类（差分 Σ2^-w，线性带符号 Σc；无 coeff 时幅值回退），
+            枚举 = ①②精确值。默认不做现场精确枚举；缺少 p/q 时请在运行设置显式允许（仅小轮数）。
           </div>
           <div v-if="comboPreview.length" class="table-note">
             Δ_in/λ_out 相同的组合聚合显示——它们共享同一来源对，可直接对比 |c|。
@@ -501,8 +529,14 @@ function applyLinRows(rows: (LinRowFE & { lam?: string })[]) {
 const deltaEnumCaption = ref('')
 const linEnumCaption = ref('')
 /** 从结果历史导入的候选（trail 权重 + 来源切点 + 来源 Δ_in/λ_out） */
-const importedDeltas = ref<{ delta: string; weight: number; cut: number; src: { x: string; y: string } | null }[]>([])
-const importedMus = ref<{ mu: string; weight: number; cut: number; src: { x: string; y: string } | null }[]>([])
+const importedDeltas = ref<{
+  delta: string; weight: number; cut: number; src: { x: string; y: string } | null
+  p?: number; count?: number
+}[]>([])
+const importedMus = ref<{
+  mu: string; weight: number; cut: number; src: { x: string; y: string } | null
+  qStp?: number; qAbs?: number; count?: number; signed?: boolean
+}[]>([])
 const diffImportOpen = ref(false)
 const linImportOpen = ref(false)
 const selectedDeltas = ref<string[]>([])
@@ -512,6 +546,8 @@ const baselines = ref<BaselineEntry[]>([])
 // 并发 worker：1..CPU；初始值取后端 default_jobs，用户改后记忆在 localStorage
 const runtimeInfo = ref<RuntimeInfo>({ cpu_count: 0, default_jobs: 4, max_jobs: 32 })
 const runtimeJobs = ref(4)
+/** 默认不在三切里现场精确枚举 p/q；仅小轮数调试时显式允许 */
+const allowLayerEnum = ref(false)
 watch(runtimeJobs, (v) => {
   if (v >= 1) localStorage.setItem('dlr_jobs', String(v))
 })
@@ -529,8 +565,9 @@ const srcKey = (s: SrcMeta) => (s ? `${s.x}/${s.y}` : '—')
  *  行身份 = (来源 Δ_in, δ)：同源同 δ 合并两列取长；不同来源的分组连续排列，
  *  供表格首列按 Δ_in 合并单元格（span-method 要求同组相邻）。 */
 const deltaCandidates = computed(() => {
-  const groups = new Map<string, { delta: string; src: SrcMeta; prob?: number; weight?: number }[]>()
-  const push = (key: string, row: { delta: string; src: SrcMeta; prob?: number; weight?: number }) => {
+  type Row = { delta: string; src: SrcMeta; prob?: number; weight?: number; p?: number; count?: number }
+  const groups = new Map<string, Row[]>()
+  const push = (key: string, row: Row) => {
     if (!groups.has(key)) groups.set(key, [])
     groups.get(key)!.push(row)
   }
@@ -540,15 +577,24 @@ const deltaCandidates = computed(() => {
   for (const r of importedDeltas.value) {
     const key = `${srcKey(r.src)}|${r.delta}`
     const g = groups.get(key)
-    if (g) g[0]!.weight = r.weight
-    else push(key, { delta: r.delta, src: r.src, weight: r.weight })
+    if (g) {
+      g[0]!.weight = r.weight
+      g[0]!.p = r.p
+      g[0]!.count = r.count
+    } else {
+      push(key, { delta: r.delta, src: r.src, weight: r.weight, p: r.p, count: r.count })
+    }
   }
   return [...groups.values()].flat()
 })
 
 const muCandidates = computed(() => {
-  const groups = new Map<string, { mu: string; src: SrcMeta; q?: number; weight?: number }[]>()
-  const push = (key: string, row: { mu: string; src: SrcMeta; q?: number; weight?: number }) => {
+  type Row = {
+    mu: string; src: SrcMeta; q?: number; qStp?: number; qAbs?: number
+    weight?: number; count?: number; signed?: boolean
+  }
+  const groups = new Map<string, Row[]>()
+  const push = (key: string, row: Row) => {
     if (!groups.has(key)) groups.set(key, [])
     groups.get(key)!.push(row)
   }
@@ -558,8 +604,16 @@ const muCandidates = computed(() => {
   for (const r of importedMus.value) {
     const key = `${srcKey(r.src)}|${r.mu}`
     const g = groups.get(key)
-    if (g) g[0]!.weight = r.weight
-    else push(key, { mu: r.mu, src: r.src, weight: r.weight })
+    if (g) {
+      g[0]!.weight = r.weight
+      g[0]!.qStp = r.qStp
+      g[0]!.qAbs = r.qAbs
+      g[0]!.count = r.count
+      g[0]!.signed = r.signed
+    } else {
+      push(key, { mu: r.mu, src: r.src, weight: r.weight, qStp: r.qStp,
+        qAbs: r.qAbs, count: r.count, signed: r.signed })
+    }
   }
   return [...groups.values()].flat()
 })
@@ -584,8 +638,10 @@ const deltaSpanMethod = makeSrcSpan(() => deltaCandidates.value)
 const muSpanMethod = makeSrcSpan(() => muCandidates.value)
 
 /** 来源权重单元格：导入 trail → 2^-w；引擎枚举 → 「枚举」（无 trail 权重可言）。 */
-function weightCell(row: { weight?: number; prob?: number; q?: number }): string {
-  if (row.weight !== undefined) return `2^-${row.weight}`
+function weightCell(row: { weight?: number; prob?: number; q?: number; count?: number }): string {
+  if (row.weight !== undefined) {
+    return `2^-${row.weight}${row.count ? `（${row.count} 条 trail）` : ''}`
+  }
   if (row.prob !== undefined || row.q !== undefined) return '枚举'
   return '—'
 }
@@ -753,33 +809,40 @@ interface ComboRow {
   delta: string; mu: string
   deltaWeight?: number; muWeight?: number
   deltaProb?: number; muQ?: number
-  /** 预览时 p/q 的取值与来源（精确值优先，其次 STP 权重；都无则现场补算） */
-  p?: number; pSource?: LayerSource
-  q?: number; qSource?: LayerSource
+  /** 预览时 p/q 的取值与来源（精确值优先，其次导入聚类；都无则留空，默认不现场枚举） */
+  p?: number; pSource?: 'stp' | 'exact'
+  q?: number; qSource?: 'stp' | 'exact'
   deltaSrc: SrcMeta; muSrc: SrcMeta
 }
 
-/** p/q 取值：①②精确值优先，其次 STP trail 权重 2^-w；都无则留空（三切现场补算）。 */
-function pOf(d: { prob?: number; weight?: number }): { p?: number; pSource?: LayerSource } {
+/** 来源标签：模板里的 el-table row 是 any，收口成一次安全索引。 */
+function layerLabel(src: unknown): string {
+  return LAYER_SOURCE_LABELS[src as LayerSource] ?? '现场'
+}
+
+/** p/q 取值：①②精确值优先，其次导入的 trail 聚类；都无则留空（默认不现场枚举）。 */
+function pOf(d: { prob?: number; p?: number; weight?: number }): { p?: number; pSource?: 'stp' | 'exact' } {
   if (typeof d.prob === 'number') return { p: d.prob, pSource: 'exact' }
+  if (typeof d.p === 'number') return { p: d.p, pSource: 'stp' } // 多 trail 聚类
   if (typeof d.weight === 'number') return { p: 2 ** -d.weight, pSource: 'stp' }
   return {}
 }
-function qOf(m: { q?: number; weight?: number }): { q?: number; qSource?: LayerSource } {
+function qOf(m: { q?: number; qStp?: number; weight?: number }): { q?: number; qSource?: 'stp' | 'exact' } {
   if (typeof m.q === 'number') return { q: m.q, qSource: 'exact' }
+  if (typeof m.qStp === 'number') return { q: m.qStp, qSource: 'stp' } // 带符号聚类
   if (typeof m.weight === 'number') return { q: 2 ** -m.weight, qSource: 'stp' }
   return {}
 }
 
 /** 选中值 → 候选项（逐来源）：δ 用 deltaCandidates、μ 用 muCandidates，无候选行的手填值回退表单基准 */
 function expandDeltaItems(values: string[]): {
-  delta: string; src: SrcMeta; weight?: number; prob?: number
+  delta: string; src: SrcMeta; weight?: number; prob?: number; p?: number
 }[] {
   const wanted = new Set(values)
-  const out: { delta: string; src: SrcMeta; weight?: number; prob?: number }[] = []
+  const out: { delta: string; src: SrcMeta; weight?: number; prob?: number; p?: number }[] = []
   for (const r of deltaCandidates.value) {
     if (!wanted.has(r.delta)) continue
-    out.push({ delta: r.delta, src: r.src, weight: r.weight, prob: r.prob })
+    out.push({ delta: r.delta, src: r.src, weight: r.weight, prob: r.prob, p: r.p })
   }
   for (const v of values) {
     if (!out.some((o) => o.delta === v)) {
@@ -789,13 +852,13 @@ function expandDeltaItems(values: string[]): {
   return out
 }
 function expandMuItems(values: string[]): {
-  mu: string; src: SrcMeta; weight?: number; q?: number
+  mu: string; src: SrcMeta; weight?: number; q?: number; qStp?: number
 }[] {
   const wanted = new Set(values)
-  const out: { mu: string; src: SrcMeta; weight?: number; q?: number }[] = []
+  const out: { mu: string; src: SrcMeta; weight?: number; q?: number; qStp?: number }[] = []
   for (const r of muCandidates.value) {
     if (!wanted.has(r.mu)) continue
-    out.push({ mu: r.mu, src: r.src, weight: r.weight, q: r.q })
+    out.push({ mu: r.mu, src: r.src, weight: r.weight, q: r.q, qStp: r.qStp })
   }
   for (const v of values) {
     if (!out.some((o) => o.mu === v)) {
@@ -949,7 +1012,7 @@ async function submitThreeCut() {
   try {
     // 逐候选项携带来源端：δ 按其来源 Δ_in 计 p，μ 按其来源 λ_out 计 q；
     // 无候选行的手填值回退表单基准
-    // p/q 优先用①②的精确值，其次 STP trail 权重 2^-w；都没有则引擎现场补算
+    // p/q 优先用①②的精确值，其次导入的 trail 聚类；都没有则留空（默认不现场枚举）
     const deltaItems = expandDeltaItems(deltas)
       .map(d => ({
         dx: d.src?.x ?? form.dx, dy: d.src?.y ?? form.dy, delta: d.delta,
@@ -960,6 +1023,15 @@ async function submitThreeCut() {
         lam: m.src ? packHex(m.src.x, m.src.y) : packHex(form.lamX, form.lamY), mu: m.mu,
         ...qOf(m),
       }))
+    if (!allowLayerEnum.value) {
+      const missingP = deltaItems.some(it => it.p === undefined)
+      const missingQ = muItems.some(it => it.q === undefined)
+      if (missingP || missingQ) {
+        jobError.value = '有候选缺少 p/q（STP 聚类或精确值）；三层方法默认不做现场精确枚举。请从结果历史导入，或在运行设置里显式允许小轮数现场枚举。'
+        running.value = false
+        return
+      }
+    }
     const jobId = await startThreeCut({
       r1: form.r1, rm: form.rm, r2: form.r2,
       deltaItems, muItems,
@@ -1110,13 +1182,17 @@ function waitFor(jobId: string): Promise<DlResearchJobStatus> {
  *  阈值记忆 = 最小 trail 权重；初始端一致时自动带 Δ_in */
 function applyDiffImport(payload: {
   values: string[]
-  candidates: { packed: string; weight: number; src: { x: string; y: string } | null }[]
+  candidates: {
+    packed: string; weight: number; src: { x: string; y: string } | null
+    p?: number; count?: number
+  }[]
   meta: { x: string; y: string } | null
   rounds: number
 }) {
   deltaManual.value = '' // 导入优先于手填
   const incoming = payload.candidates
-    .map(c => ({ delta: c.packed, weight: c.weight, cut: payload.rounds, src: c.src }))
+    .map(c => ({ delta: c.packed, weight: c.weight, p: c.p, count: c.count,
+      cut: payload.rounds, src: c.src }))
   // 同来源端（同 Δ_in）重导替换、异来源端追加——支持多个差分结果并排比较
   const ks = new Set(incoming.map(r => srcKey(r.src)))
   importedDeltas.value = [...importedDeltas.value.filter((r) => !ks.has(srcKey(r.src))), ...incoming]
@@ -1140,13 +1216,17 @@ function applyDiffImport(payload: {
 /** 线性结果导入：μ 边界 = trail 输入掩码，r₂ 对齐来源轮数；一致时自动带 λ_out */
 function applyLinImport(payload: {
   values: string[]
-  candidates: { packed: string; weight: number; src: { x: string; y: string } | null }[]
+  candidates: {
+    packed: string; weight: number; src: { x: string; y: string } | null
+    q?: number; qAbs?: number; count?: number; signed?: boolean
+  }[]
   meta: { x: string; y: string } | null
   rounds: number
 }) {
   muManual.value = ''
   const incoming = payload.candidates
-    .map(c => ({ mu: c.packed, weight: c.weight, cut: payload.rounds, src: c.src }))
+    .map(c => ({ mu: c.packed, weight: c.weight, qStp: c.q, qAbs: c.qAbs,
+      count: c.count, signed: c.signed, cut: payload.rounds, src: c.src }))
   const ks = new Set(incoming.map(r => srcKey(r.src)))
   importedMus.value = [...importedMus.value.filter((r) => !ks.has(srcKey(r.src))), ...incoming]
   selectedMus.value = payload.values
@@ -1198,6 +1278,7 @@ defineExpose({
 .run-settings {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   margin: -2px 0 10px;
   font-size: 12px;
@@ -1211,6 +1292,11 @@ defineExpose({
 
   .run-hint {
     color: var(--text-muted, #94a3b8);
+  }
+
+  .run-check {
+    margin-left: 4px;
+    font-size: 12px;
   }
 
   :deep(.el-input-number) {
