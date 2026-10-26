@@ -239,3 +239,54 @@ def test_each_trail_correlation_matches_its_weight(speck32_linear_fixed_4r):
         assert abs(c) == pytest.approx(2.0 ** -weight, rel=1e-9)
         signs.add(c > 0)
     assert signs == {True, False}, "相消的前提是两种符号都出现"
+
+
+# ---------- 概率阈值：两端固定与 optimal ----------
+
+def test_both_sides_threshold_prunes_high_weight_trails():
+    """两端固定 + 阈值低于最优权重 → 阈值内无解。"""
+    res = run_fixed_path(_speck32_payload(
+        inputDiff=["0x2800", "0x0010"],
+        outputDiff=["0x8000", "0x840A"],
+        solverConfig={"engine": "stp", "timeout": 300, "pathLimit": 20,
+                      "fixedStrategy": "enumerate", "weightThreshold": 4},
+    ))
+    assert res["input_fixed"] is True and res["output_fixed"] is True
+    assert res["solutions"] == []
+    assert res["solve_status"] == "unsat"
+
+
+def test_both_sides_threshold_keeps_trails_within_bound():
+    """两端固定 + 阈值 5（该路径最优权重）→ 至少返回最优轨迹，且全部 ≤ 5。"""
+    res = run_fixed_path(_speck32_payload(
+        inputDiff=["0x2800", "0x0010"],
+        outputDiff=["0x8000", "0x840A"],
+        solverConfig={"engine": "stp", "timeout": 300, "pathLimit": 20,
+                      "fixedStrategy": "enumerate", "weightThreshold": 5},
+    ))
+    weights = [int(m["total_weight"], 16) for m in res["solutions"]]
+    assert weights, "阈值 5 下应至少返回最优轨迹"
+    assert max(weights) <= 5, f"超出阈值的路径: {weights}"
+
+
+def test_optimal_threshold_below_min_weight_is_unsat():
+    """optimal + 阈值 4（最优权重为 7）→ unsat。"""
+    res = run_fixed_path(_speck32_payload(
+        inputDiff=["0x0211", "0x0a04"],
+        solverConfig={"engine": "stp", "timeout": 300,
+                      "fixedStrategy": "optimal", "weightThreshold": 4},
+    ))
+    assert res["solve_status"] == "unsat"
+    assert res["solutions"] == []
+
+
+def test_optimal_threshold_at_min_weight_returns_best():
+    """optimal + 阈值 7（该输入最小权重）→ 返回那条轨迹。"""
+    res = run_fixed_path(_speck32_payload(
+        inputDiff=["0x0211", "0x0a04"],
+        solverConfig={"engine": "stp", "timeout": 300,
+                      "fixedStrategy": "optimal", "weightThreshold": 7},
+    ))
+    assert res["solve_status"] == "sat"
+    assert res["trail_count"] == 1
+    assert int(res["solutions"][0]["total_weight"], 16) == 7
