@@ -127,7 +127,7 @@
     <el-dialog
       v-model="showDetailDialog"
       title="分析结果详情"
-      width="72%"
+      :width="detailDlResearch ? '92%' : '72%'"
       append-to-body
     >
       <!-- 差分线性分解结果 -->

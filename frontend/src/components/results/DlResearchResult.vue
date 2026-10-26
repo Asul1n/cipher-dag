@@ -56,97 +56,6 @@
         <el-descriptions-item label="口径">{{ r.params.mode }}</el-descriptions-item>
       </el-descriptions>
 
-      <!-- 来源对聚合：同一 Δ_in / λ_out 下的 δ×μ 组合汇总（独立表，便于与明细对照） -->
-      <template v-if="pairAggregates.length">
-        <div class="sec-title">来源对聚合（同一 Δ_in / λ_out 下的 δ×μ 组合）</div>
-        <el-table :data="pairAggregates" size="small" max-height="300" class="journal">
-          <el-table-column label="Δ_in" width="100">
-            <template #default="{ row }">
-              <span class="mono">{{ row.dx && row.dy ? `${row.dx}/${row.dy}` : '—' }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="λ_out" width="100">
-            <template #default="{ row }">
-              <span class="mono">{{ row.lam ? prettyMask(row.lam) : '—' }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="δ / μ / 组合" width="120">
-            <template #default="{ row }">
-              <span class="mono">{{ row.nDelta }} / {{ row.nMu }} / {{ row.nCombos }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="差分 Σp(δ)" width="150">
-            <template #default="{ row }">
-              <span class="mono">{{ fmt(row.pSum) }}</span>
-              <span v-if="row.pSum !== 0 && row.pSum !== 1" class="mono pow">{{ pow2(row.pSum) }}</span>
-              <el-tag v-if="row.hasStpP" size="small" effect="plain" class="src-tag">STP</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="线性 Σq(μ)" width="170">
-            <template #default="{ row }">
-              <span class="mono" :class="{ 'neg-corr': row.qSum < 0 }">{{ fmt(row.qSum) }}</span>
-              <span v-if="row.qSum !== 0" class="mono pow" :class="{ 'neg-corr': row.qSum < 0 }">
-                {{ pow2(row.qSum) }}
-              </span>
-              <el-tag
-                v-if="row.hasStpQ" size="small" effect="plain" class="src-tag"
-                title="含 STP 来源：幅值按正号相加"
-              >STP</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="线性 Σ|q|" width="130">
-            <template #default="{ row }">
-              <span class="mono">{{ fmt(row.qAbsSum) }}</span>
-              <span v-if="row.qAbsSum !== 0" class="mono pow">{{ pow2(row.qAbsSum) }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="三切和 Σc" width="150">
-            <template #default="{ row }">
-              <span class="mono" :class="{ 'neg-corr': row.cSum < 0 }">{{ fmt(row.cSum) }}</span>
-              <span v-if="row.cSum !== 0" class="mono pow" :class="{ 'neg-corr': row.cSum < 0 }">
-                {{ pow2(row.cSum) }}
-              </span>
-            </template>
-          </el-table-column>
-          <el-table-column label="整段真值 C" width="160">
-            <template #default="{ row }">
-              <template v-if="row.totalC !== undefined">
-                <span
-                  class="mono" :class="{ 'neg-corr': row.totalC < 0 }"
-                  :title="row.totalC < 0 ? '负相关（整段真值 < 0）' : '正相关'"
-                >{{ fmt(row.totalC) }}</span>
-                <span class="mono pow">{{ row.totalPower2 ?? pow2(row.totalC) }}</span>
-              </template>
-              <span v-else class="mono src-null">—</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="|C|" width="110">
-            <template #default="{ row }">
-              <span class="mono">
-                {{ row.totalPower2 ?? (row.totalC !== undefined ? pow2(row.totalC) : '-') }}
-              </span>
-            </template>
-          </el-table-column>
-        </el-table>
-        <div class="table-note">
-          差分侧 Σp(δ) 为去重 δ 的概率和；线性侧 Σq(μ) 为去重 μ 的带符号相关度和
-          （STP 值只有幅值，按正号相加），Σ|q| 为幅值和；三切和 Σc 为明细 p·b·q² 之和；
-          整段真值为引擎全枚举（不取自 STP 权重），仅用于对照。
-        </div>
-        <div class="table-note">
-          STP 值按每个 δ/μ 的最小 trail 权重（导入去重口径）；需要同一 δ/μ 的多 trail
-          总和/带符号相关度时，请先在①②做精确枚举。
-        </div>
-        <div v-if="r.params?.pairs_truncated" class="table-note">
-          来源对超过 8 个，仅显示前 8 对的整段真值；其余来源对未计算。
-        </div>
-      </template>
-      <div v-else class="stat-line" :class="{ 'mt-8': !!r.params }">
-        <span class="stat-label">整段 keyless 真值</span>
-        <span class="mono stat-value">{{ fmt(r.c_total_keyless) }}</span>
-        <span v-if="r.power2" class="mono stat-pow">{{ r.power2 }}</span>
-      </div>
-
       <div v-if="r.keyed?.c_total_mean !== undefined" class="stat-line">
         <span class="stat-label">keyed 均值</span>
         <span class="mono stat-value">{{ fmt(r.keyed.c_total_mean) }}</span>
@@ -160,30 +69,41 @@
         <span><i class="dot zero"></i>黄标 = 0（p/q 为 0 多为来源轮数与切分不一致）</span>
       </div>
       <el-table :data="groupedRows.rows" size="small" max-height="380" class="journal" :span-method="rowSpanMethod">
-        <el-table-column label="Δ_in" width="100">
+        <el-table-column label="Δ_in" width="90">
           <template #default="{ row }">
             <span class="mono">{{ row.dx && row.dy ? `${row.dx}/${row.dy}` : '—' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="λ_out" width="100">
+        <el-table-column label="λ_out" width="90">
           <template #default="{ row }">
             <span class="mono">{{ row.lam ? prettyMask(row.lam) : '—' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="δ (x/y)" width="110">
+        <el-table-column label="δ (x/y)" width="100">
           <template #default="{ row }"><span class="mono">{{ prettyMask(row.delta) }}</span></template>
         </el-table-column>
-        <el-table-column label="μ (x/y)" width="110">
+        <el-table-column label="μ (x/y)" width="100">
           <template #default="{ row }"><span class="mono">{{ prettyMask(row.mu) }}</span></template>
         </el-table-column>
-        <el-table-column label="p(δ)" width="200">
+        <el-table-column label="p(δ)" width="180">
           <template #default="{ row }">
             <span class="mono" :class="{ 'zero-val': row.p === 0 }">{{ fmt(row.p) }}</span>
             <span v-if="row.p !== 0 && row.p !== 1" class="mono pow">{{ pow2(row.p) }}</span>
             <el-tag size="small" effect="plain" class="src-tag">{{ sourceLabel(row.p_source) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="b" width="150">
+        <el-table-column label="Σp(δ)" width="150" class-name="agg-col" header-class-name="agg-head">
+          <template #default="{ row }">
+            <template v-if="row._agg">
+              <span class="mono agg-mark">Σ</span>
+              <span class="mono">{{ fmt(row._agg.pSum) }}</span>
+              <span v-if="row._agg.pSum !== 0 && row._agg.pSum !== 1" class="mono pow">
+                {{ pow2(row._agg.pSum) }}
+              </span>
+            </template>
+          </template>
+        </el-table-column>
+        <el-table-column label="b" width="220">
           <template #default="{ row }">
             <span
               class="mono" :class="{ 'neg-corr': row.b < 0 }"
@@ -192,7 +112,7 @@
             <span v-if="row.b !== 0 && Math.abs(row.b) !== 1" class="mono pow">{{ pow2(row.b) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="q(μ)" width="200">
+        <el-table-column label="q(μ)" width="180">
           <template #default="{ row }">
             <span
               class="mono" :class="{ 'zero-val': row.q === 0, 'neg-corr': row.q < 0 }"
@@ -202,7 +122,29 @@
             <el-tag size="small" effect="plain" class="src-tag">{{ sourceLabel(row.q_source) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="c = p·b·q²" min-width="200">
+        <el-table-column label="Σq(μ) / Σ|q|" width="190" class-name="agg-col" header-class-name="agg-head">
+          <template #default="{ row }">
+            <template v-if="row._agg">
+              <div>
+                <span class="mono agg-mark">Σ</span>
+                <span class="mono" :class="{ 'neg-corr': row._agg.qSum < 0 }">{{ fmt(row._agg.qSum) }}</span>
+                <span
+                  v-if="row._agg.qSum !== 0" class="mono pow"
+                  :class="{ 'neg-corr': row._agg.qSum < 0 }"
+                >{{ pow2(row._agg.qSum) }}</span>
+                <el-tag
+                  v-if="row._agg.hasStpQ" size="small" effect="plain" class="src-tag"
+                  title="含 STP 来源：幅值按正号相加"
+                >STP</el-tag>
+              </div>
+              <div class="agg-sub mono">
+                Σ|q| {{ fmt(row._agg.qAbsSum) }}
+                <span v-if="row._agg.qAbsSum !== 0" class="pow">{{ pow2(row._agg.qAbsSum) }}</span>
+              </div>
+            </template>
+          </template>
+        </el-table-column>
+        <el-table-column label="c = p·b·q²" width="190">
           <template #default="{ row }">
             <span
               class="mono" :class="{ 'neg-corr': row.c < 0 }"
@@ -211,8 +153,49 @@
             <span v-if="row.c !== 0" class="mono pow" :class="{ 'neg-corr': row.c < 0 }">{{ pow2(row.c) }}</span>
           </template>
         </el-table-column>
+        <el-table-column label="Σc / 真值 C" width="230" class-name="agg-col" header-class-name="agg-head">
+          <template #default="{ row }">
+            <template v-if="row._agg">
+              <div>
+                <span class="mono agg-mark">Σ</span>
+                <span class="mono" :class="{ 'neg-corr': row._agg.cSum < 0 }">{{ fmt(row._agg.cSum) }}</span>
+                <span
+                  v-if="row._agg.cSum !== 0" class="mono pow"
+                  :class="{ 'neg-corr': row._agg.cSum < 0 }"
+                >{{ pow2(row._agg.cSum) }}</span>
+              </div>
+              <div class="agg-sub mono">
+                真值 C
+                <template v-if="row._agg.totalC !== undefined">
+                  <span :class="{ 'neg-corr': row._agg.totalC < 0 }">{{ fmt(row._agg.totalC) }}</span>
+                  <span class="pow">{{ row._agg.totalPower2 ?? pow2(row._agg.totalC) }}</span>
+                </template>
+                <span v-else class="src-null">—（未计算，重跑可得）</span>
+              </div>
+            </template>
+          </template>
+        </el-table-column>
+        <!-- 吸收对话框多余宽度，避免某个数据列被拉得过宽 -->
+        <el-table-column label="" min-width="20" />
       </el-table>
       <div class="table-note">{{ tableNote }}</div>
+      <div class="table-note">
+        三层逼近：C ≈ Σ_δ Σ_μ p(δ)·b(δ,μ)·q(μ)²，即明细行的 Σc。
+        Σp(δ)、Σq(μ)/Σ|q| 只是差分层/线性层的边缘汇总，不能单独相乘得到 DL 估计；
+        b 把 δ、μ 耦合起来。Σc 是阈值筛选后的三层逼近；整段真值 C 为引擎全枚举对照值，
+        Σc 与 C 的差/比值即逼近效果。
+      </div>
+      <div class="table-note">
+        当前导入口径：同一 δ/μ 的多条 trail 聚类求和（差分按概率 Σ2^-w，线性按带符号相关度 Σc）；
+        无 coeff 三元组时用 2^-w 幅值回退并标记无符号。全枚举真值 C 是逼近效果的
+        对照基准（三层方法本身输出 Σc）。
+      </div>
+      <div v-if="hasMissingTotalC" class="table-note">
+        部分来源对没有真值 C（旧结果或超过 8 对上限）；该对无法评估逼近效果。当前引擎会为最多 8 对计算 C。
+      </div>
+      <div v-if="r.params?.pairs_truncated" class="table-note">
+        来源对超过 8 个，仅显示前 8 对的真值；其余来源对未计算。
+      </div>
 
       <template v-if="r.keyed?.top_rows?.length">
         <div class="sec-title">keyed top（按 |c| 预选 {{ r.keyed.top_rows.length }} 对，{{ r.keyed.n }} key 均值）</div>
@@ -444,44 +427,47 @@ const pairAggregates = computed<PairAgg[]>(() => {
 /** 三切行：按 (Δ_in, λ_out) 来源对聚合排列（同组内 |c| 降序）；
  *  keyed top 按 |c_keyed| 降序。 */
 const groupedRows = computed(() => {
-  const rows = [...(r.value.rows ?? [])]
   const key = (row: any) => `${row.dx ?? ''}/${row.dy ?? ''}|${row.lam ?? ''}`
+  const aggMap = new Map(pairAggregates.value.map(a => [a.key, a]))
+  const rows = (r.value.rows ?? []).map((row: any) => ({ ...row, _agg: aggMap.get(key(row)) }))
   const order = new Map<string, number>()
   for (const row of rows) {
     if (!order.has(key(row))) order.set(key(row), order.size)
   }
-  rows.sort((a, b) =>
+  rows.sort((a: any, b: any) =>
     (order.get(key(a))! - order.get(key(b))!) || (Math.abs(b.c) - Math.abs(a.c)))
   return { rows, order }
 })
 
-const rowSpanMethod = ({ row, rowIndex, columnIndex }: any) => {
-  if (columnIndex !== 0 && columnIndex !== 1) return SPAN_DEFAULT
+// 聚合列在每个 (Δ_in, λ_out) 组的第一行合并显示；Δ_in 列按来源合并。
+const AGG_SPAN_COLS = new Set([0, 1, 5, 8, 10])
+
+const rowSpanMethod = ({ rowIndex, columnIndex }: any) => {
+  if (!AGG_SPAN_COLS.has(columnIndex)) return SPAN_DEFAULT
   const { rows } = groupedRows.value
   const srcKey = (row: any) => `${row.dx ?? ''}/${row.dy ?? ''}`
   const pairKey = (row: any) => `${srcKey(row)}|${row.lam ?? ''}`
+  const keyFor = columnIndex === 0 ? srcKey : pairKey
   const cur = rows[rowIndex]
   if (!cur) return SPAN_DEFAULT
-  if (rowIndex > 0) {
-    const prev = rows[rowIndex - 1]
-    if (columnIndex === 0 && srcKey(prev) === srcKey(cur)) return { rowspan: 0, colspan: 0 }
-    if (pairKey(prev) === pairKey(cur)) return { rowspan: 0, colspan: 0 }
+  if (rowIndex > 0 && keyFor(rows[rowIndex - 1]) === keyFor(cur)) {
+    return { rowspan: 0, colspan: 0 }
   }
-  const same = columnIndex === 0
-    ? (a: any, b: any) => srcKey(a) === srcKey(b)
-    : (a: any, b: any) => pairKey(a) === pairKey(b)
   let span = 1
-  while (rowIndex + span < rows.length && same(rows[rowIndex + span], cur)) span++
+  while (rowIndex + span < rows.length && keyFor(rows[rowIndex + span]) === keyFor(cur)) span++
   return { rowspan: span, colspan: 1 }
 }
 
 const SPAN_DEFAULT = { rowspan: 1, colspan: 1 }
 
 /** 表格图例：按当前数据动态拼接（黄标/红字只在出现时说明，不空挂）。 */
+const hasMissingTotalC = computed(() =>
+  pairAggregates.value.some(a => a.totalC === undefined))
+
 const tableNote = computed(() => {
   const rows: any[] = r.value.rows ?? []
   const parts = [rows.some((row) => row.dx !== undefined) ? '按来源对聚合，组内按 |c| 降序' : '按 |c| 降序']
-  parts.push('p/q 来源：STP=来源 trail 权重 2^-w（q 取幅值），枚举=①②精确值，现场=三切内补算')
+  parts.push('p/q 来源：STP=trail 聚类（差分 Σ2^-w，线性 Σc 带符号；无 coeff 时幅值回退），枚举=①②精确值，现场=三切内补算')
   return parts.join('；') + '。'
 })
 </script>
@@ -501,6 +487,27 @@ const tableNote = computed(() => {
 // p/q 取值来源标签：STP / 枚举 / 现场
 .src-tag {
   margin-left: 4px;
+}
+
+// 组级聚合列：浅黄底，和明细列区分；单元格由 rowSpan 覆盖整组
+:deep(.el-table__cell.agg-col) {
+  background: #fef9c3;
+}
+
+:deep(.el-table__header .agg-head) {
+  background: #fef3c7;
+}
+
+.agg-mark {
+  color: #b45309;
+  font-weight: 700;
+  margin-right: 2px;
+}
+
+.agg-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  color: #8a8580;
 }
 
 // 表格配色图例：红=负相关，黑=正相关，黄=0

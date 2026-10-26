@@ -66,8 +66,7 @@ describe('DlResearchResult', () => {
   it('three-cut：行数据（δ/μ/p/b/q/c）与整段真值都渲染', () => {
     const w = mountWith({ result: threeCut, kind: 'three-cut' })
     expect(w.text()).toContain('2^-16.795')
-    // 第一个 el-table 是来源对聚合，第二个才是明细表
-    const rows = w.findAll('.tbl-stub')[1]!.findAll('.row-stub')
+    const rows = w.findAll('.tbl-stub')[0]!.findAll('.row-stub')
     expect(rows).toHaveLength(1)
     expect(rows[0]!.text()).toContain('80008000')
     expect(rows[0]!.text()).toContain('00020000')
@@ -94,10 +93,12 @@ describe('DlResearchResult', () => {
       rows: [
         { delta: '00400004', mu: '00020000', dx: '2800', dy: '0010', lam: '00040004',
           p: 0.25, b: -0.875, q: 0.5, c: -0.0546875 },
+        { delta: '81088102', mu: '00020000', dx: '0a04', dy: '0804', lam: '00040004',
+          p: 0.1, b: 0.2, q: 0.5, c: 0.005 },
       ],
     }
     const w = mountWith({ result: withTotals, kind: 'three-cut' })
-    expect(w.text()).toContain('来源对聚合（同一 Δ_in / λ_out 下的 δ×μ 组合）')
+    expect(w.text()).toContain('Σp(δ)')
     expect(w.text()).toContain('2^-15.89')
     expect(w.text()).toContain('2^-14.42')
     // b 列 2^ 形式在真实 el-table 列模板里（本测试 el-table 为 JSON stub，浏览器验收核实）
@@ -124,7 +125,7 @@ describe('DlResearchResult', () => {
       ],
     }
     const w = mountWith({ result: mixed, kind: 'three-cut' })
-    const rows = w.findAll('.tbl-stub')[1]!.findAll('.row-stub')
+    const rows = w.findAll('.tbl-stub')[0]!.findAll('.row-stub')
     expect(rows).toHaveLength(2)
     expect(rows[0]!.text()).toContain('00000001')
     expect(rows[1]!.text()).toContain('80008000')
@@ -157,7 +158,7 @@ describe('DlResearchResult', () => {
     }
     const w = mountWith({ result: withKeyed, kind: 'three-cut' })
     // threeCut 无 totals → 表顺序：0=主行表，1=keyed top
-    const labels = w.findAll('.tbl-stub')[2]!
+    const labels = w.findAll('.tbl-stub')[1]!
       .findAll('.col-h').map(c => c.attributes('data-label'))
     expect(labels).toContain('Δ_in')
     expect(labels).toContain('λ_out')
@@ -201,7 +202,8 @@ describe('DlResearchResult', () => {
     expect(a.qAbsSum).toBeCloseTo(0.75)
     expect(a.cSum).toBeCloseTo(0.078125)
     expect(a.totalC).toBeCloseTo(0.07)
-    expect(w.text()).toContain('来源对聚合')
+    expect(vm.groupedRows.rows[0]._agg.pSum).toBeCloseTo(0.375)
+    expect(w.text()).toContain('Σp(δ)')
   })
 
   it('p/q 来源标签映射与图例（STP / 枚举 / 现场）', () => {
@@ -223,7 +225,7 @@ describe('DlResearchResult', () => {
       ],
     }
     const w = mountWith({ result: withTotals, kind: 'three-cut' })
-    expect(w.text()).toContain('整段真值为引擎全枚举')
+    expect(w.text()).toContain('整段真值 C 为引擎全枚举对照值')
   })
 
   it('mask-scan：两比特/单比特掩码行与 |C| 渲染', () => {
