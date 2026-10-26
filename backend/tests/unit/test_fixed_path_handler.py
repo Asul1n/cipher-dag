@@ -133,6 +133,31 @@ class TestFixedDifferentialStpHandler:
         assert 'ASSERT(BVLE(total_weight, 0hex0006));' in cvc_arg
 
 
+    def test_negative_weight_threshold_treated_as_unlimited(self):
+        """负数阈值按 0（不限）处理，不应注入权重上限。"""
+        payload = self._payload()
+        payload['solverConfig'] = {
+            'engine': 'stp', 'timeout': 30,
+            'fixedStrategy': 'enumerate', 'weightThreshold': -5,
+        }
+        handler = FixedDifferentialStpHandler(payload)
+        with patch('services.fixed_path.differential_stp.StpDiffAnalyzer') as MockAnalyzer, \
+             patch('services.fixed_path.differential_stp.STPSolver') as MockSolver:
+            inst = MockAnalyzer.return_value
+            inst.parse.return_value = {
+                'cvc': 'total_weight : BITVECTOR(16);\nQUERY(FALSE);\nCOUNTEREXAMPLE;\n',
+                'file_path': 'x',
+            }
+            inst._input_idx = {'in_a': 1}
+            inst._output_idx = {'out_a': 1}
+            solver = MockSolver.return_value
+            solver.run_fixed_path.return_value = []
+            handler.handle()
+
+        cvc_arg = solver.run_fixed_path.call_args[0][0]
+        assert 'ASSERT(BVLE(total_weight' not in cvc_arg
+
+
 class TestFixedLinearStpHandlerThreshold:
     def test_linear_cvc_gets_weight_cap(self):
         """线性 handler 同样把阈值注入 CVC（线性分析器本身没有该上限）。"""

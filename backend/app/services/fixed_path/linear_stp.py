@@ -38,8 +38,11 @@ class FixedLinearStpHandler:
         strategy = str(solver_config.get('fixedStrategy', 'enumerate'))
         if strategy not in ('enumerate', 'optimal'):
             raise ValueError(f"未知的 fixedStrategy: {strategy}（可选 enumerate/optimal）")
-        # 权重上限（0 = 不限）。仅"只固定输入 + 枚举"时生效。
-        weight_threshold = int(solver_config.get('weightThreshold', 0) or 0)
+        # 权重上限（0 = 不限）。负数/非法值一律按 0 处理。
+        try:
+            weight_threshold = max(0, int(solver_config.get('weightThreshold', 0) or 0))
+        except (TypeError, ValueError):
+            weight_threshold = 0
 
         analyzer = StpLinearAnalyzer(self.payload)
         analyzer.set_user_constraints(self.payload.get('constraints', []) or [])
