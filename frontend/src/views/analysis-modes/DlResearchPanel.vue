@@ -89,19 +89,21 @@
 
         <!-- 来源 A：自定义输入 -->
         <template v-if="deltaSource === 'custom'">
-          <ParamCard label="输入差分 Δ_in" hint="手填 δ 与抽样枚举的计数基准">
-            <div class="xy-row">
-              <el-input v-model="form.dx" maxlength="4" placeholder="0211" />
-              <span class="xy-sep">/</span>
-              <el-input v-model="form.dy" maxlength="4" placeholder="0a04" />
-            </div>
-          </ParamCard>
-          <ParamCard label="切点轮数 r₁" hint="δ 在第 r₁ 轮边界取">
-            <el-input-number v-model="form.r1" :min="1" :max="8" />
-          </ParamCard>
-          <ParamCard label="概率阈值" hint="仅抽样枚举时生效">
-            <el-input-number v-model="deltaThreshold" :min="1" :max="30" />
-          </ParamCard>
+          <div class="custom-form">
+            <ParamCard label="输入差分 Δ_in" hint="手填 δ 与抽样枚举的计数基准">
+              <div class="xy-row">
+                <el-input v-model="form.dx" maxlength="4" placeholder="0211" />
+                <span class="xy-sep">/</span>
+                <el-input v-model="form.dy" maxlength="4" placeholder="0a04" />
+              </div>
+            </ParamCard>
+            <ParamCard label="切点轮数 r₁" hint="δ 在第 r₁ 轮边界取">
+              <el-input-number v-model="form.r1" :min="1" :max="8" />
+            </ParamCard>
+            <ParamCard label="概率阈值" hint="仅抽样枚举时生效">
+              <el-input-number v-model="deltaThreshold" :min="1" :max="30" />
+            </ParamCard>
+          </div>
           <div class="btn-row">
             <el-button :loading="deltaRunning" data-testid="enum-delta" @click="submitDeltaDist">
               {{ explicitDeltas.length ? `精确计数 ${explicitDeltas.length} 个 δ` : '精确枚举 δ' }}
@@ -179,16 +181,18 @@
 
         <!-- 来源 A：自定义输入 -->
         <template v-if="muSource === 'custom'">
-          <ParamCard label="输出掩码 λ_out" hint="两字十六进制；内部打包 (y<<16)|x">
-            <div class="xy-row">
-              <el-input v-model="form.lamX" maxlength="4" placeholder="7020" />
-              <span class="xy-sep">/</span>
-              <el-input v-model="form.lamY" maxlength="4" placeholder="6020" />
-            </div>
-          </ParamCard>
-          <ParamCard label="末段轮数 r₂" hint="q(μ) 在最后 r₂ 轮上取">
-            <el-input-number v-model="form.r2" :min="1" :max="6" />
-          </ParamCard>
+          <div class="custom-form two-col">
+            <ParamCard label="输出掩码 λ_out" hint="两字十六进制；内部打包 (y<<16)|x">
+              <div class="xy-row">
+                <el-input v-model="form.lamX" maxlength="4" placeholder="7020" />
+                <span class="xy-sep">/</span>
+                <el-input v-model="form.lamY" maxlength="4" placeholder="6020" />
+              </div>
+            </ParamCard>
+            <ParamCard label="末段轮数 r₂" hint="q(μ) 在最后 r₂ 轮上取">
+              <el-input-number v-model="form.r2" :min="1" :max="6" />
+            </ParamCard>
+          </div>
           <div class="btn-row">
             <el-button :loading="linRunning" data-testid="enum-mu" @click="submitLinCorr">
               {{ explicitMus.length ? `精确补全 ${explicitMus.length} 个 μ` : '精确补全 q' }}
@@ -1258,6 +1262,33 @@ defineExpose({
   }
 }
 
+// ①② 自定义输入：短参数两列紧凑排列，避免一个一个竖着堆
+.custom-form {
+  display: grid;
+  grid-template-columns: 240px 140px 140px;
+  column-gap: 24px;
+  row-gap: 10px;
+  justify-content: start;
+  align-items: start;
+  margin-bottom: 4px;
+
+  :deep(.param-card) {
+    margin-bottom: 0;
+  }
+
+  &.two-col {
+    grid-template-columns: 240px 140px;
+  }
+
+  @media (max-width: 720px) {
+    grid-template-columns: 1fr;
+
+    &.two-col {
+      grid-template-columns: 1fr;
+    }
+  }
+}
+
 .xy-row {
   display: flex;
   align-items: center;
@@ -1266,8 +1297,29 @@ defineExpose({
 
 .btn-row {
   display: flex;
-  gap: 8px;
-  margin: 4px 0 8px;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 12px;
+
+  :deep(.el-button) {
+    height: 32px;
+    padding: 0 14px;
+    font-size: 12.5px;
+    border-radius: 7px;
+  }
+
+  // 枚举/导入这类次级动作：软青色描边，与主提交按钮区分
+  :deep(.el-button:not(.el-button--primary)) {
+    color: #0f766e;
+    border-color: rgba(13, 148, 136, 0.35);
+    background: #f0fdfa;
+
+    &:hover {
+      color: #115e59;
+      border-color: #0d9488;
+      background: #ccfbf1;
+    }
+  }
 }
 
 .xy-sep {
@@ -1281,6 +1333,24 @@ defineExpose({
 
 .mode-switch {
   margin-bottom: 16px;
+
+  // 分段控件统一成青绿色，替换 Element 默认的亮蓝
+  :deep(.el-radio-button__inner) {
+    padding: 6px 12px;
+    font-size: 12.5px;
+    color: #475569;
+    background: #fff;
+    border-color: #d6d3d1;
+    box-shadow: none;
+  }
+
+  :deep(.el-radio-button.is-active .el-radio-button__inner) {
+    color: #0f3d37;
+    background: #ccfbf1;
+    border-color: #0d9488;
+    font-weight: 600;
+    box-shadow: none;
+  }
 }
 
 .mono {

@@ -56,29 +56,87 @@
         <el-descriptions-item label="口径">{{ r.params.mode }}</el-descriptions-item>
       </el-descriptions>
 
-      <!-- 整段真值：items 模式按来源对逐对成表；统一基准模式单行 -->
-      <template v-if="r.totals?.length">
-        <div class="sec-title">整段 keyless 真值（按来源对，C = 整段 p·b·q² 的真值）</div>
-        <el-table :data="r.totals" size="small" max-height="240" class="journal">
-          <el-table-column label="Δ_in">
-            <template #default="{ row }"><span class="mono">{{ row.dx }}/{{ row.dy }}</span></template>
-          </el-table-column>
-          <el-table-column label="λ_out">
-            <template #default="{ row }"><span class="mono">{{ prettyMask(row.lam) }}</span></template>
-          </el-table-column>
-          <el-table-column label="C（整段真值）">
+      <!-- 来源对聚合：同一 Δ_in / λ_out 下的 δ×μ 组合汇总（独立表，便于与明细对照） -->
+      <template v-if="pairAggregates.length">
+        <div class="sec-title">来源对聚合（同一 Δ_in / λ_out 下的 δ×μ 组合）</div>
+        <el-table :data="pairAggregates" size="small" max-height="300" class="journal">
+          <el-table-column label="Δ_in" width="100">
             <template #default="{ row }">
-              <span
-                class="mono" :class="{ 'neg-corr': row.c < 0 }"
-                :title="row.c < 0 ? '负相关（整段真值 < 0）' : '正相关'"
-              >{{ fmt(row.c) }}</span>
+              <span class="mono">{{ row.dx && row.dy ? `${row.dx}/${row.dy}` : '—' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="λ_out" width="100">
+            <template #default="{ row }">
+              <span class="mono">{{ row.lam ? prettyMask(row.lam) : '—' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="δ / μ / 组合" width="120">
+            <template #default="{ row }">
+              <span class="mono">{{ row.nDelta }} / {{ row.nMu }} / {{ row.nCombos }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="差分 Σp(δ)" width="150">
+            <template #default="{ row }">
+              <span class="mono">{{ fmt(row.pSum) }}</span>
+              <span v-if="row.pSum !== 0 && row.pSum !== 1" class="mono pow">{{ pow2(row.pSum) }}</span>
+              <el-tag v-if="row.hasStpP" size="small" effect="plain" class="src-tag">STP</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="线性 Σq(μ)" width="170">
+            <template #default="{ row }">
+              <span class="mono" :class="{ 'neg-corr': row.qSum < 0 }">{{ fmt(row.qSum) }}</span>
+              <span v-if="row.qSum !== 0" class="mono pow" :class="{ 'neg-corr': row.qSum < 0 }">
+                {{ pow2(row.qSum) }}
+              </span>
+              <el-tag
+                v-if="row.hasStpQ" size="small" effect="plain" class="src-tag"
+                title="含 STP 来源：幅值按正号相加"
+              >STP</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="线性 Σ|q|" width="130">
+            <template #default="{ row }">
+              <span class="mono">{{ fmt(row.qAbsSum) }}</span>
+              <span v-if="row.qAbsSum !== 0" class="mono pow">{{ pow2(row.qAbsSum) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="三切和 Σc" width="150">
+            <template #default="{ row }">
+              <span class="mono" :class="{ 'neg-corr': row.cSum < 0 }">{{ fmt(row.cSum) }}</span>
+              <span v-if="row.cSum !== 0" class="mono pow" :class="{ 'neg-corr': row.cSum < 0 }">
+                {{ pow2(row.cSum) }}
+              </span>
+            </template>
+          </el-table-column>
+          <el-table-column label="整段真值 C" width="160">
+            <template #default="{ row }">
+              <template v-if="row.totalC !== undefined">
+                <span
+                  class="mono" :class="{ 'neg-corr': row.totalC < 0 }"
+                  :title="row.totalC < 0 ? '负相关（整段真值 < 0）' : '正相关'"
+                >{{ fmt(row.totalC) }}</span>
+                <span class="mono pow">{{ row.totalPower2 ?? pow2(row.totalC) }}</span>
+              </template>
+              <span v-else class="mono src-null">—</span>
             </template>
           </el-table-column>
           <el-table-column label="|C|" width="110">
-            <template #default="{ row }"><span class="mono">{{ row.power2 ?? '-' }}</span></template>
+            <template #default="{ row }">
+              <span class="mono">
+                {{ row.totalPower2 ?? (row.totalC !== undefined ? pow2(row.totalC) : '-') }}
+              </span>
+            </template>
           </el-table-column>
         </el-table>
-        <div class="table-note">整段真值为引擎全枚举（不取自 STP 权重），仅用于对照。</div>
+        <div class="table-note">
+          差分侧 Σp(δ) 为去重 δ 的概率和；线性侧 Σq(μ) 为去重 μ 的带符号相关度和
+          （STP 值只有幅值，按正号相加），Σ|q| 为幅值和；三切和 Σc 为明细 p·b·q² 之和；
+          整段真值为引擎全枚举（不取自 STP 权重），仅用于对照。
+        </div>
+        <div class="table-note">
+          STP 值按每个 δ/μ 的最小 trail 权重（导入去重口径）；需要同一 δ/μ 的多 trail
+          总和/带符号相关度时，请先在①②做精确枚举。
+        </div>
         <div v-if="r.params?.pairs_truncated" class="table-note">
           来源对超过 8 个，仅显示前 8 对的整段真值；其余来源对未计算。
         </div>
@@ -88,6 +146,7 @@
         <span class="mono stat-value">{{ fmt(r.c_total_keyless) }}</span>
         <span v-if="r.power2" class="mono stat-pow">{{ r.power2 }}</span>
       </div>
+
       <div v-if="r.keyed?.c_total_mean !== undefined" class="stat-line">
         <span class="stat-label">keyed 均值</span>
         <span class="mono stat-value">{{ fmt(r.keyed.c_total_mean) }}</span>
@@ -303,6 +362,84 @@ function sourceLabel(s?: string): string {
     ? LAYER_SOURCE_LABELS[s as LayerSource]
     : '现场'
 }
+
+interface PairAgg {
+  key: string
+  dx: string; dy: string; lam: string
+  nDelta: number; nMu: number; nCombos: number
+  pSum: number; qSum: number; qAbsSum: number; cSum: number
+  totalC?: number; totalPower2?: string | null
+  hasStpP: boolean; hasStpQ: boolean
+}
+
+/** 同一 (Δ_in, λ_out) 下 δ/μ 组合的聚合。
+ *  δ/μ 先按值去重再求和——否则 p/q 会被笛卡尔积的组合数重复计数。 */
+const pairAggregates = computed<PairAgg[]>(() => {
+  type Acc = {
+    dx: string; dy: string; lam: string
+    deltas: Map<string, number>; mus: Map<string, number>
+    cSum: number; nCombos: number
+    totalC?: number; totalPower2?: string | null
+    hasStpP: boolean; hasStpQ: boolean
+  }
+  const keyOf = (dx: string, dy: string, lam: string) => `${dx}/${dy}|${lam}`
+  const map = new Map<string, Acc>()
+  for (const row of (r.value.rows ?? [])) {
+    const dx = row.dx ?? '', dy = row.dy ?? '', lam = row.lam ?? ''
+    const key = keyOf(dx, dy, lam)
+    let a = map.get(key)
+    if (!a) {
+      a = {
+        dx, dy, lam, deltas: new Map(), mus: new Map(), cSum: 0, nCombos: 0,
+        hasStpP: false, hasStpQ: false,
+      }
+      map.set(key, a)
+    }
+    if (!a.deltas.has(row.delta)) a.deltas.set(row.delta, row.p)
+    if (!a.mus.has(row.mu)) a.mus.set(row.mu, row.q)
+    a.cSum += row.c
+    a.nCombos++
+    if (row.p_source === 'stp') a.hasStpP = true
+    if (row.q_source === 'stp') a.hasStpQ = true
+  }
+  for (const t of (r.value.totals ?? [])) {
+    const key = keyOf(t.dx, t.dy, t.lam)
+    const a = map.get(key)
+    if (a) {
+      a.totalC = t.c
+      a.totalPower2 = t.power2 ?? null
+    } else {
+      map.set(key, {
+        dx: t.dx, dy: t.dy, lam: t.lam, deltas: new Map(), mus: new Map(),
+        cSum: 0, nCombos: 0, totalC: t.c, totalPower2: t.power2 ?? null,
+        hasStpP: false, hasStpQ: false,
+      })
+    }
+  }
+  // 旧版单来源对三切没有 totals，整段真值在 c_total_keyless
+  if (map.size === 1 && r.value.c_total_keyless !== undefined) {
+    const a = [...map.values()][0]!
+    if (a.totalC === undefined) {
+      a.totalC = r.value.c_total_keyless
+      a.totalPower2 = r.value.power2 ?? null
+    }
+  }
+  const out = [...map.entries()].map(([key, a]) => ({
+    key,
+    dx: a.dx, dy: a.dy, lam: a.lam,
+    nDelta: a.deltas.size, nMu: a.mus.size, nCombos: a.nCombos,
+    pSum: [...a.deltas.values()].reduce((s, v) => s + v, 0),
+    qSum: [...a.mus.values()].reduce((s, v) => s + v, 0),
+    qAbsSum: [...a.mus.values()].reduce((s, v) => s + Math.abs(v), 0),
+    cSum: a.cSum,
+    totalC: a.totalC,
+    totalPower2: a.totalPower2,
+    hasStpP: a.hasStpP,
+    hasStpQ: a.hasStpQ,
+  }))
+  out.sort((a, b) => Math.abs(b.totalC ?? b.cSum) - Math.abs(a.totalC ?? a.cSum))
+  return out
+})
 
 /** 三切行：按 (Δ_in, λ_out) 来源对聚合排列（同组内 |c| 降序）；
  *  keyed top 按 |c_keyed| 降序。 */

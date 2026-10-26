@@ -66,7 +66,8 @@ describe('DlResearchResult', () => {
   it('three-cut：行数据（δ/μ/p/b/q/c）与整段真值都渲染', () => {
     const w = mountWith({ result: threeCut, kind: 'three-cut' })
     expect(w.text()).toContain('2^-16.795')
-    const rows = w.findAll('.row-stub')
+    // 第一个 el-table 是来源对聚合，第二个才是明细表
+    const rows = w.findAll('.tbl-stub')[1]!.findAll('.row-stub')
     expect(rows).toHaveLength(1)
     expect(rows[0]!.text()).toContain('80008000')
     expect(rows[0]!.text()).toContain('00020000')
@@ -96,7 +97,7 @@ describe('DlResearchResult', () => {
       ],
     }
     const w = mountWith({ result: withTotals, kind: 'three-cut' })
-    expect(w.text()).toContain('整段 keyless 真值（按来源对，C = 整段 p·b·q² 的真值）')
+    expect(w.text()).toContain('来源对聚合（同一 Δ_in / λ_out 下的 δ×μ 组合）')
     expect(w.text()).toContain('2^-15.89')
     expect(w.text()).toContain('2^-14.42')
     // b 列 2^ 形式在真实 el-table 列模板里（本测试 el-table 为 JSON stub，浏览器验收核实）
@@ -123,7 +124,7 @@ describe('DlResearchResult', () => {
       ],
     }
     const w = mountWith({ result: mixed, kind: 'three-cut' })
-    const rows = w.findAll('.row-stub')
+    const rows = w.findAll('.tbl-stub')[1]!.findAll('.row-stub')
     expect(rows).toHaveLength(2)
     expect(rows[0]!.text()).toContain('00000001')
     expect(rows[1]!.text()).toContain('80008000')
@@ -156,7 +157,7 @@ describe('DlResearchResult', () => {
     }
     const w = mountWith({ result: withKeyed, kind: 'three-cut' })
     // threeCut 无 totals → 表顺序：0=主行表，1=keyed top
-    const labels = w.findAll('.tbl-stub')[1]!
+    const labels = w.findAll('.tbl-stub')[2]!
       .findAll('.col-h').map(c => c.attributes('data-label'))
     expect(labels).toContain('Δ_in')
     expect(labels).toContain('λ_out')
@@ -167,6 +168,40 @@ describe('DlResearchResult', () => {
     expect(w.text()).toContain('红字 = 负相关')
     expect(w.text()).toContain('黑字 = 正相关')
     expect(w.text()).toContain('黄标 = 0')
+  })
+
+  it('来源对聚合：δ/μ 去重求和，Σp/Σq/Σ|q|/Σc/真值 C 同表', () => {
+    const agg: ThreeCutResult = {
+      ...threeCut,
+      warnings: undefined,
+      params: { r1: 1, rm: 1, r2: 1, mode: 'keyless' },
+      c_total_keyless: undefined as unknown as number,
+      power2: undefined,
+      rows: [
+        { delta: 'd1', mu: 'm1', dx: '2800', dy: '0010', lam: '00040004',
+          p: 0.25, b: 1, q: 0.5, c: 0.0625 },
+        { delta: 'd2', mu: 'm1', dx: '2800', dy: '0010', lam: '00040004',
+          p: 0.125, b: 1, q: 0.5, c: 0.03125 },
+        { delta: 'd1', mu: 'm2', dx: '2800', dy: '0010', lam: '00040004',
+          p: 0.25, b: 1, q: -0.25, c: -0.015625 },
+      ],
+      totals: [
+        { dx: '2800', dy: '0010', lam: '00040004', c: 0.07, power2: '2^-3.84' },
+      ],
+    }
+    const w = mountWith({ result: agg, kind: 'three-cut' })
+    const vm = w.vm as any
+    expect(vm.pairAggregates).toHaveLength(1)
+    const a = vm.pairAggregates[0]
+    expect(a.nDelta).toBe(2)
+    expect(a.nMu).toBe(2)
+    expect(a.nCombos).toBe(3)
+    expect(a.pSum).toBeCloseTo(0.375)
+    expect(a.qSum).toBeCloseTo(0.25)
+    expect(a.qAbsSum).toBeCloseTo(0.75)
+    expect(a.cSum).toBeCloseTo(0.078125)
+    expect(a.totalC).toBeCloseTo(0.07)
+    expect(w.text()).toContain('来源对聚合')
   })
 
   it('p/q 来源标签映射与图例（STP / 枚举 / 现场）', () => {
