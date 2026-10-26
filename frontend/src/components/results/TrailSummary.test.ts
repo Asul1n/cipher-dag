@@ -75,4 +75,15 @@ describe('TrailSummary', () => {
     expect(truncated.find('.sample-warning').exists()).toBe(true)
     expect(truncated.text()).toContain('已返回路径的样本')
   })
+
+  it('概率阈值 > 0 时说明聚合只是阈值内轨迹之和', () => {
+    const w = mount(TrailSummary, {
+      props: {
+        trails: buildTrails([sol(5, 'a'), sol(6, 'b')]),
+        weightThreshold: 32,
+      },
+      global: { plugins: [ElementPlus] },
+    })
+    expect(w.text()).toContain('已按概率阈值 2^-32 剪枝')
+  })
 })

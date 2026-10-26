@@ -173,6 +173,7 @@
             :engine="data.data?.engine"
             :truncated="data.data?.truncated"
             :weights-ordered="weightsOrdered"
+            :weight-threshold="data.data?.weight_threshold"
           />
           <el-alert
             v-if="data.data?.truncated"

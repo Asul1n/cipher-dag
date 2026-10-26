@@ -43,6 +43,9 @@
       <template v-if="truncated || !weightsOrdered">
         —— <em>有截断/阈值，故它只是本结果集的部分和，不是完整的 Pr[ΔX→ΔY]</em>
       </template>
+      <template v-else-if="weightThreshold > 0">
+        —— <em>已按概率阈值 2^-{{ weightThreshold }} 剪枝，聚合值只是阈值内轨迹之和</em>
+      </template>
     </div>
 
     <div v-if="weightsNotOrdered" class="sample-warning">
@@ -86,6 +89,8 @@ const props = withDefaults(
     engine?: string
     /** 后端标记：枚举因撞上返回上限而提前停止 → 分布只是样本 */
     truncated?: boolean
+    /** 概率阈值 2^-N；>0 时聚合值只是阈值内轨迹之和 */
+    weightThreshold?: number
     /**
      * 返回的轨迹是否按权重有序。为 false 时「最优权重」只是**样本里最小的那条**，
      * 不能称作最优（固定路径的枚举不排序：STP 返回任意满足解）。
@@ -93,7 +98,7 @@ const props = withDefaults(
      */
     weightsOrdered?: boolean
   }>(),
-  { mode: 'diff', executionTime: undefined, engine: 'stp', truncated: false, weightsOrdered: true },
+  { mode: 'diff', executionTime: undefined, engine: 'stp', truncated: false, weightsOrdered: true, weightThreshold: 0 },
 )
 
 const optimalWeight = computed(() =>
