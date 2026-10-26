@@ -15,9 +15,6 @@ vi.mock('@/components/analysis/ConfigCard.vue', () => ({
 vi.mock('@/components/analysis/ParamCard.vue', () => ({
   default: { props: ['label', 'hint'], template: '<div><span>{{ label }}</span><slot /></div>' },
 }))
-vi.mock('@/components/analysis/SummaryPanel.vue', () => ({
-  default: { template: '<div><slot name="actions" /></div>' },
-}))
 vi.mock('@/components/results/DlResearchResult.vue', () => ({
   default: { template: '<div data-testid="dl-research-result" />' },
 }))
@@ -198,8 +195,16 @@ describe('DlResearchPanel', () => {
     await vm.$nextTick()
     // 预览 = 2 δ × 1 μ，权重溯源保留；导入 meta 为 null → 来源端显示 —
     expect(vm.comboPreview).toEqual([
-      { delta: '80008000', mu: '00020000', deltaWeight: 5, muWeight: 3, deltaSrc: null, muSrc: null },
-      { delta: '81028100', mu: '00020000', deltaWeight: 7, muWeight: 3, deltaSrc: null, muSrc: null },
+      {
+        delta: '80008000', mu: '00020000', deltaWeight: 5, muWeight: 3,
+        p: 0.03125, pSource: 'stp', q: 0.125, qSource: 'stp',
+        deltaSrc: null, muSrc: null,
+      },
+      {
+        delta: '81028100', mu: '00020000', deltaWeight: 7, muWeight: 3,
+        p: 0.0078125, pSource: 'stp', q: 0.125, qSource: 'stp',
+        deltaSrc: null, muSrc: null,
+      },
     ])
     // 计数行是普通 div（不依赖 el-table 渲染），DOM 可断言
     expect(w.text()).toContain('= 2 组合')
@@ -271,6 +276,40 @@ describe('DlResearchPanel', () => {
     expect(w.text()).toContain('LJC')
     expect(w.text()).toContain('-5.4865')
   })
+
+  it('三切提交：导入 trail 权重作为 p/q（STP），不要求现场计数', async () => {
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    await vm.applyDiffImport(importPayload(['80008000'], { '80008000': 5 }, { x: '2800', y: '0010' }, 4))
+    await vm.applyLinImport(importPayload(['00020000'], { '00020000': 3 }, { x: '0004', y: '0004' }, 2))
+    vm.form.rm = 3
+    await vm.submitThreeCut()
+    await flushPromises()
+    expect(startThreeCutSpy).toHaveBeenCalledWith(expect.objectContaining({
+      r1: 4, rm: 3, r2: 2,
+      deltaItems: [{ dx: '2800', dy: '0010', delta: '80008000', p: 0.03125, pSource: 'stp' }],
+      muItems: [{ lam: '00040004', mu: '00020000', q: 0.125, qSource: 'stp' }],
+    }))
+  })
+
+  it('三切提交：①②精确枚举值优先于 trail 权重', async () => {
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    vm.deltaRows = [{ delta: '80008000', count: 100, prob: 0.5, src: { x: '2800', y: '0010' } }]
+    vm.linRows = [{ mu: '00020000', q: -0.25, src: { x: '0004', y: '0004' } }]
+    vm.selectedDeltas = ['80008000']
+    vm.selectedMus = ['00020000']
+    vm.form.r1 = 4; vm.form.rm = 3; vm.form.r2 = 2
+    await vm.submitThreeCut()
+    await flushPromises()
+    expect(startThreeCutSpy).toHaveBeenCalledWith(expect.objectContaining({
+      deltaItems: [{ dx: '2800', dy: '0010', delta: '80008000', p: 0.5, pSource: 'exact' }],
+      muItems: [{ lam: '00040004', mu: '00020000', q: -0.25, qSource: 'exact' }],
+    }))
+  })
+
 })
 
 describe('DlResearchPanel 候选表来源分组', () => {
@@ -480,5 +519,72 @@ describe('DlResearchPanel 候选表来源分组', () => {
     expect(vm.deltaSpanMethod({ rowIndex: 0, columnIndex: 0 })).toEqual({ rowspan: 3, colspan: 1 })
     expect(vm.deltaSpanMethod({ rowIndex: 1, columnIndex: 0 })).toEqual({ rowspan: 0, colspan: 0 })
     expect(vm.deltaSpanMethod({ rowIndex: 2, columnIndex: 0 })).toEqual({ rowspan: 0, colspan: 0 })
+  })
+})
+
+describe('DlResearchPanel 审查回归', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    startThreeCutSpy.mockReset().mockResolvedValue('job-2')
+    getBaselinesSpy.mockReset().mockResolvedValue({ cipher: 'Speck-32', note: '', entries: [] })
+    getJobSpy.mockReset().mockResolvedValue({ status: 'done', progress: 1, result: {}, error: null })
+  })
+
+  it('导入来源轮数混合时仍告警（任一来源与 r₁ 不一致）', async () => {
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    await vm.applyDiffImport(importPayload(['80008000'], { '80008000': 5 }, { x: '2800', y: '0010' }, 5))
+    await vm.applyDiffImport(importPayload(['81028100'], { '81028100': 6 }, { x: '0211', y: '0a04' }, 4))
+    vm.selectedDeltas = ['80008000', '81028100']
+    vm.computeMode = 'three-cut'
+    await vm.$nextTick()
+    expect(vm.cutWarnings).toHaveLength(1)
+    expect(vm.cutWarnings[0]).toContain('5')
+    expect(vm.cutWarnings[0]).toContain('r₁=4')
+  })
+
+  it('导入 μ 来源轮数混合时仍告警（任一来源与 r₂ 不一致）', async () => {
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    await vm.applyLinImport(importPayload(['00020000'], { '00020000': 3 }, { x: '7020', y: '6020' }, 5))
+    await vm.applyLinImport(importPayload(['00020001'], { '00020001': 4 }, { x: '0008', y: '0008' }, 4))
+    vm.selectedMus = ['00020000', '00020001']
+    vm.computeMode = 'three-cut'
+    await vm.$nextTick()
+    expect(vm.cutWarnings.some((msg: string) => msg.includes('r₂=4') && msg.includes('5'))).toBe(true)
+  })
+
+  it('δ 为空时拒绝提交三切，不拉起作业', async () => {
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    vm.deltaManual = ''
+    vm.selectedDeltas = []
+    vm.muManual = ''
+    vm.selectedMus = ['00020000']
+    vm.form.r1 = 3; vm.form.rm = 2; vm.form.r2 = 2
+    await vm.submitThreeCut()
+    expect(startThreeCutSpy).not.toHaveBeenCalled()
+    expect(vm.jobError).toContain('δ 列表为空')
+    expect(vm.running).toBe(false)
+  })
+
+  it('组合预览只渲染前 50 条（与提示一致）', async () => {
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    const values = Array.from({ length: 60 }, (_, i) => (0x80000000 + i).toString(16).padStart(8, '0'))
+    const weights = Object.fromEntries(values.map(v => [v, 5]))
+    await vm.applyDiffImport(importPayload(values, weights, null, 4))
+    await vm.applyLinImport(importPayload(['00020000'], { '00020000': 3 }, null, 4))
+    vm.computeMode = 'three-cut'
+    await vm.$nextTick()
+    expect(vm.comboPreview).toHaveLength(60)
+    const tables = w.findAll('.tbl-stub')
+    // 0=δ 候选（60），1=μ 候选（1），2=③ 组合预览
+    expect(tables[2]!.findAll('.row-stub')).toHaveLength(50)
+    expect(w.text()).toContain('预览前 50 条，共 60 组合')
   })
 })

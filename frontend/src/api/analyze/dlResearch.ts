@@ -40,6 +40,15 @@ export interface CorrelateResult {
   elapsed_sec: number
 }
 
+/** p/q 的取值来源：STP trail 权重 / ①②精确枚举 / 三切内现场补算 */
+export type LayerSource = 'stp' | 'exact' | 'engine'
+
+export const LAYER_SOURCE_LABELS: Record<LayerSource, string> = {
+  stp: 'STP',
+  exact: '枚举',
+  engine: '现场',
+}
+
 export interface ThreeCutRow {
   delta: string
   mu: string
@@ -51,6 +60,9 @@ export interface ThreeCutRow {
   b: number
   q: number
   c: number
+  /** p/q 取值来源（旧结果缺省时按「现场」显示） */
+  p_source?: LayerSource
+  q_source?: LayerSource
 }
 
 export interface ThreeCutTotal { dx: string; dy: string; lam: string; c: number; power2?: string | null }
@@ -62,6 +74,10 @@ export interface ThreeCutResult {
     dx?: string; dy?: string; lam?: string
     r1: number; rm: number; r2: number
     mode: 'keyless' | 'keyed'
+    /** items 模式（逐候选携带来源端） */
+    items?: boolean
+    /** 来源对超过 8 个：totals 只算了前 8 对 */
+    pairs_truncated?: boolean
   }
   c_total_keyless?: number
   power2?: string | null
@@ -185,9 +201,15 @@ export async function startThreeCut(params: {
   lam?: string
   deltas?: string[]
   mus?: string[]
-  /** items 形态：逐候选携带来源端（导入候选各按其来源 Δ_in/λ_out 计 p/q） */
-  deltaItems?: { dx: string; dy: string; delta: string }[]
-  muItems?: { lam: string; mu: string }[]
+  /** items 形态：逐候选携带来源端 + 可选 p/q（STP 权重或①②精确值；缺省由引擎补算） */
+  deltaItems?: {
+    dx: string; dy: string; delta: string
+    p?: number; pSource?: 'stp' | 'exact'
+  }[]
+  muItems?: {
+    lam: string; mu: string
+    q?: number; qSource?: 'stp' | 'exact'
+  }[]
 }) {
   const { data } = await apiClient.post<{ job_id: string }>('/analyze/dl-research/three-cut', params)
   return data.job_id

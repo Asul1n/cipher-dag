@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 import time
@@ -43,6 +44,84 @@ MAX_N_KEYS = 1000
 _HEX8_LEN = 8
 _HEX_CHARS = set("0123456789abcdefABCDEF")
 
+# 引擎 stage 名 → 日志里的中文阶段名（与前端 STAGE_LABELS 同口径）
+_STAGE_LABELS = {
+    "sample": "抽样定候选",
+    "count": "全量精确计数",
+    "scan": "全枚举扫描",
+    "p": "差分层计数",
+    "q": "线性层相关",
+    "b": "中段相关度",
+    "c_total": "整段真值",
+    "keyed": "密钥批次",
+}
+
+
+def _mask_xy(packed: str) -> str:
+    """hex8 打包 (y<<16)|x → x/y 显示。"""
+    try:
+        v = int(packed, 16)
+    except (TypeError, ValueError):
+        return str(packed)
+    return f"{v & 0xffff:04x}/{v >> 16:04x}"
+
+
+def _params_summary(subcommand: str, params: Dict[str, Any]) -> str:
+    """作业启动时的一行可读配置（替代整段 JSON 与 job id）。"""
+    if subcommand == "correlate":
+        s = (f"{params.get('mode', 'keyless')} 直算 {params.get('rounds')} 轮 · "
+             f"Δ {params.get('dx')}/{params.get('dy')} → λ {params.get('mx')}/{params.get('my')}")
+        if params.get("mode") == "keyed":
+            s += f" · {params.get('n')} key"
+        return s
+    if subcommand == "delta-dist":
+        rounds = params.get("rounds")
+        if params.get("items"):
+            srcs = sorted({f"{it.get('dx')}/{it.get('dy')}" for it in params["items"]})
+            shown = "、".join(srcs[:4]) + (" …" if len(srcs) > 4 else "")
+            return (f"精确计数 {len(params['items'])} 个 δ · {rounds} 轮 · "
+                    f"{len(srcs)} 个来源 Δ_in（{shown}）")
+        if params.get("deltas"):
+            return (f"精确计数 {len(params['deltas'])} 个 δ · {rounds} 轮 · "
+                    f"Δ_in {params.get('dx')}/{params.get('dy')}")
+        return (f"抽样枚举 · {rounds} 轮 · Δ_in {params.get('dx')}/{params.get('dy')} · "
+                f"阈值 2^-{params.get('threshold', 10):g}")
+    if subcommand == "lin-corr":
+        rounds = params.get("rounds")
+        if params.get("items"):
+            lams = sorted({_mask_xy(it.get("lam", "")) for it in params["items"]})
+            shown = "、".join(lams[:4]) + (" …" if len(lams) > 4 else "")
+            return (f"精确补全 {len(params['items'])} 个 μ · {rounds} 轮 · "
+                    f"{len(lams)} 个来源 λ_out（{shown}）")
+        return (f"精确补全 {len(params.get('mus') or [])} 个 μ · {rounds} 轮 · "
+                f"λ_out {_mask_xy(params.get('lam', ''))}")
+    if subcommand == "mask-scan":
+        return f"掩码扫描 {params.get('rounds')} 轮 · Δ_in {params.get('dx')}/{params.get('dy')}"
+    if subcommand == "three-cut":
+        split = f"{params.get('r1')}+{params.get('rm')}+{params.get('r2')}"
+        mode = params.get("mode", "keyless")
+        if params.get("deltaItems") or params.get("muItems"):
+            d_items = params.get("deltaItems") or []
+            m_items = params.get("muItems") or []
+            pairs = sorted({(str(d.get("dx")), str(d.get("dy")), str(m.get("lam")))
+                            for d in d_items for m in m_items})
+            shown = "、".join(f"{dx}/{dy}→{_mask_xy(lam)}" for dx, dy, lam in pairs[:4])
+            n_p = sum(1 for d in d_items if d.get("p") is not None)
+            n_q = sum(1 for m in m_items if m.get("q") is not None)
+            return (f"三切 {split} · {mode} · δ {len(d_items)} × μ {len(m_items)} · "
+                    f"{len(pairs)} 个来源对（{shown}{' …' if len(pairs) > 4 else ''}） · "
+                    f"p 已带 {n_p}/{len(d_items)} · q 已带 {n_q}/{len(m_items)}")
+        return (f"三切 {split} · {mode} · Δ_in {params.get('dx')}/{params.get('dy')} → "
+                f"λ_out {_mask_xy(params.get('lam', ''))} · "
+                f"δ {len(params.get('deltas') or [])} × μ {len(params.get('mus') or [])}")
+    return json.dumps(params, ensure_ascii=False)[:200]
+
+
+def _pow2(v: Any) -> str:
+    if not v:
+        return "0"
+    return f"2^{math.log2(abs(v)):.2f}"
+
 
 def _parse_hex8_list(values: Any, field: str, required: bool) -> list:
     if values is None:
@@ -55,14 +134,16 @@ def _parse_hex8_list(values: Any, field: str, required: bool) -> list:
         raise HTTPException(status_code=400, detail=f"{field} 最多 256 个")
     out = []
     for v in values:
-        if not isinstance(v, str) or len(v) > _HEX8_LEN or not all(c in _HEX_CHARS for c in v):
+        if not isinstance(v, str) or not v or len(v) > _HEX8_LEN or not all(c in _HEX_CHARS for c in v):
             raise HTTPException(status_code=400, detail=f"{field} 含非法 hex8：{v!r}")
         out.append(v)
     return out
 
 
 def _parse_hex8(value: Any, field: str) -> str:
-    if not isinstance(value, str) or len(value) > _HEX8_LEN or not all(c in _HEX_CHARS for c in value):
+    # 注意空串：all() 对空序列恒真，必须显式排除，否则会漏到引擎才报错。
+    if (not isinstance(value, str) or not value
+            or len(value) > _HEX8_LEN or not all(c in _HEX_CHARS for c in value)):
         raise HTTPException(status_code=400, detail=f"{field} 必须是 1-8 位十六进制字符串")
     return value
 
@@ -91,11 +172,34 @@ def _result_summary(result: Dict[str, Any]) -> str:
         if isinstance(result.get("keyed"), dict):
             parts.append(f"C_keyed均值={result['keyed'].get('c_total_mean', '-'):+.6g}")
         return " ".join(parts)
+    if "totals" in result:
+        # items 三切：没有单一 c_total_keyless，按来源对给摘要
+        totals = result.get("totals") or []
+        parts = [f"pairs={len(totals)}", f"rows={len(result.get('rows') or [])}"]
+        best = max(totals, key=lambda t: abs(t.get("c") or 0), default=None)
+        if best:
+            parts.append(f"最优|C|={best.get('power2') or '-'}")
+        if (result.get("params") or {}).get("pairs_truncated"):
+            parts.append("来源对截断")
+        if isinstance(result.get("keyed"), dict):
+            parts.append(f"keyed_top={len(result['keyed'].get('top_rows') or [])}")
+        return " ".join(parts)
+    rows = result.get("rows") or []
+    if rows and isinstance(rows[0], dict) and "prob" in rows[0]:
+        # delta-dist：δ 候选的精确计数
+        best = max(rows, key=lambda r: r.get("count") or 0)
+        return (f"δ {len(rows)} 个 · 最大 Pr={_pow2(best.get('prob'))}"
+                f"（δ {best.get('delta')} @ Δ_in {best.get('dx')}/{best.get('dy')}）")
+    if rows and isinstance(rows[0], dict) and "q" in rows[0] and "mu" in rows[0]:
+        # lin-corr：μ 的精确相关度
+        best = max(rows, key=lambda r: abs(r.get("q") or 0))
+        return (f"μ {len(rows)} 个 · 最大 |q|={_pow2(best.get('q'))}"
+                f"（μ {best.get('mu')} @ λ_out {_mask_xy(best.get('lam') or '')}）")
     if "pairs" in result:
         best = (result.get("pairs") or [{}])[0]
         return f"最优掩码={best.get('mask')} |C|={best.get('power2')}"
-    if "rows" in result:
-        return f"rows={len(result['rows'])}"
+    if rows:
+        return f"rows={len(rows)}"
     return str(result)[:120]
 
 
@@ -103,11 +207,13 @@ def _start_job(subcommand: str, params: Dict[str, Any],
                post_process=None) -> Dict[str, str]:
     run_id = str(uuid.uuid4())
     log_path = _JOBS_LOG_DIR / f"{run_id}.ndjson"
-    state = {"last_milestone": -1}  # 每 10% 打一条里程碑，避免逐块刷屏
+    # 日志上下文：当前阶段 + 当前来源对/候选组。进度里程碑按阶段重置。
+    state = {"last_milestone": -1, "stage": "", "group": ""}
+
+    def _ctx() -> str:
+        return " · ".join(p for p in (state["stage"], state["group"]) if p)
 
     def runner_cb(progress_cb):
-        job_id = progress_cb.job_id
-
         def on_event(evt: Dict[str, Any]) -> None:
             etype = evt.get("type")
             if etype == "progress":
@@ -117,10 +223,29 @@ def _start_job(subcommand: str, params: Dict[str, Any],
                     milestone = int(done * 10 // total)
                     if milestone > state["last_milestone"]:
                         state["last_milestone"] = milestone
-                        logger.info(f"[{job_id[:8]}] 进度 {done}/{total}（{done * 100 // total}%）")
+                        ctx = _ctx()
+                        prefix = f"{ctx} · " if ctx else ""
+                        logger.info(f"{prefix}进度 {done}/{total}（{done * 100 // total}%）")
             elif etype == "stage":
-                progress_cb.stage(str(evt.get("name", "")))
-                logger.info(f"[{job_id[:8]}] 阶段 → {evt.get('name')}")
+                name = str(evt.get("name", ""))
+                state["stage"] = _STAGE_LABELS.get(name, name or "作业")
+                state["group"] = ""
+                state["last_milestone"] = -1
+                progress_cb.stage(name)
+                progress_cb.note("")
+                logger.info(f"阶段 → {state['stage']}")
+            elif etype == "group":
+                # 引擎在每组（Δ_in / λ_out / 来源对）开始前发一条，日志据此说明"在算哪对"
+                label = str(evt.get("label") or "")
+                detail = str(evt.get("detail") or "")
+                idx, tot = evt.get("index"), evt.get("total")
+                if isinstance(idx, int) and isinstance(tot, int) and tot:
+                    state["group"] = f"{label}（{idx}/{tot}）"
+                else:
+                    state["group"] = label
+                progress_cb.note(state["group"])
+                head = f"{state['stage']} · {state['group']}" if state["stage"] else state["group"]
+                logger.info(f"{head}" + (f" · {detail}" if detail else ""))
             elif etype == "key_done":
                 progress_cb.note(f"密钥 {int(evt.get('i', 0)) + 1}")
 
@@ -128,7 +253,7 @@ def _start_job(subcommand: str, params: Dict[str, Any],
         result = run_engine(subcommand, params, on_event=on_event, log_path=log_path)
         if post_process is not None:
             result = post_process(result)
-        logger.info(f"[{job_id[:8]}] 完成，耗时 {time.time() - t0:.1f}s：{_result_summary(result)}")
+        logger.info(f"完成 · {subcommand} · 耗时 {time.time() - t0:.1f}s · {_result_summary(result)}")
         return result
 
     try:
@@ -136,7 +261,8 @@ def _start_job(subcommand: str, params: Dict[str, Any],
                                         "log_file": str(log_path), **params})
     except jobs.BusyError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    logger.info(f"DL 研究作业已启动: {job_id} {subcommand} {params} log={log_path}")
+    logger.info(f"DL 研究作业启动 · {subcommand} · {_params_summary(subcommand, params)}")
+    logger.debug(f"完整参数：{params} · 事件日志：{log_path}")
     return {"job_id": job_id}
 
 
@@ -280,16 +406,47 @@ async def start_three_cut(payload: dict = Body(...)):
                 if not isinstance(it, dict):
                     raise HTTPException(status_code=400, detail=f"{field} 元素必须是 {keys}")
                 if field == "deltaItems":
-                    norm.append({
+                    item = {
                         "dx": f"{_parse_hex4(it.get('dx'), f'{field}.dx'):04x}",
                         "dy": f"{_parse_hex4(it.get('dy'), f'{field}.dy'):04x}",
                         "delta": _parse_hex8(it.get("delta"), f"{field}.delta"),
-                    })
+                    }
+                    # 可选 p(δ)：STP trail 权重 2^-w 或①②的精确枚举值。
+                    # 带 p 时引擎跳过差分层计数；缺省时引擎现场补算。
+                    if it.get("p") is not None:
+                        p = it["p"]
+                        if (isinstance(p, bool) or not isinstance(p, (int, float))
+                                or not (0.0 <= float(p) <= 1.0)):
+                            raise HTTPException(status_code=400,
+                                                detail="deltaItems.p 必须在 0..1")
+                        src = it.get("pSource") or "exact"
+                        if src not in ("stp", "exact"):
+                            raise HTTPException(
+                                status_code=400,
+                                detail="deltaItems.pSource 必须是 stp 或 exact")
+                        item["p"] = float(p)
+                        item["pSource"] = src
+                    norm.append(item)
                 else:
-                    norm.append({
+                    item = {
                         "lam": _parse_hex8(it.get("lam"), f"{field}.lam"),
                         "mu": _parse_hex8(it.get("mu"), f"{field}.mu"),
-                    })
+                    }
+                    # 可选 q(μ)：STP 权重 2^-w（取幅值）或②的精确相关度。
+                    if it.get("q") is not None:
+                        q = it["q"]
+                        if (isinstance(q, bool) or not isinstance(q, (int, float))
+                                or not (-1.0 <= float(q) <= 1.0)):
+                            raise HTTPException(status_code=400,
+                                                detail="muItems.q 必须在 -1..1")
+                        src = it.get("qSource") or "exact"
+                        if src not in ("stp", "exact"):
+                            raise HTTPException(
+                                status_code=400,
+                                detail="muItems.qSource 必须是 stp 或 exact")
+                        item["q"] = float(q)
+                        item["qSource"] = src
+                    norm.append(item)
             params[field] = norm
         n_d = len(params.get("deltaItems") or [])
         n_m = len(params.get("muItems") or [])
@@ -311,10 +468,20 @@ async def start_three_cut(payload: dict = Body(...)):
         params.update({"dx": f"{dx:04x}", "dy": f"{dy:04x}", "lam": lam,
                        "deltas": deltas, "mus": mus})
 
-    if payload.get("topK"):
-        params["topK"] = payload["topK"]
-    if payload.get("n"):
-        params["n"] = payload["n"]
+    if payload.get("topK") is not None:
+        topk = payload["topK"]
+        if not isinstance(topk, int) or not (1 <= topk <= MAX_COMBOS):
+            raise HTTPException(
+                status_code=400,
+                detail=f"topK 必须是 1..{MAX_COMBOS} 的整数")
+        params["topK"] = topk
+    if payload.get("n") is not None:
+        n = payload["n"]
+        if not isinstance(n, int) or not (1 <= n <= MAX_N_KEYS):
+            raise HTTPException(
+                status_code=400,
+                detail=f"n 必须是 1..{MAX_N_KEYS} 的整数")
+        params["n"] = n
     if payload.get("seed"):
         params["seed"] = payload["seed"]
     return _start_job("three-cut", params)

@@ -48,7 +48,7 @@
               {{ explicitDeltas.length ? `精确计数 ${explicitDeltas.length} 个 δ` : '精确枚举 δ' }}
             </el-button>
           </div>
-          <ParamCard label="手填 δ 列表" hint="hex8 空格分隔（(y<<16)|x 打包），填了优先于勾选">
+          <ParamCard label="手填 δ 列表" hint="hex8 空格分隔（(y<<16)|x 打包），填了优先于自动候选">
             <el-input v-model="deltaManual" placeholder="81028100 80008000" />
           </ParamCard>
         </template>
@@ -255,7 +255,7 @@
             已选 δ {{ parsedDeltas.length }} 个 × μ {{ parsedMus.length }} 个 = {{ comboPreview.length }} 组合
           </div>
           <el-table
-            v-if="comboPreview.length" :data="comboPreview"
+            v-if="comboRows.length" :data="comboRows"
             size="small" max-height="260" class="combo-preview" :span-method="comboSpanMethod"
           >
             <el-table-column label="Δ_in" width="100">
@@ -274,15 +274,32 @@
             <el-table-column label="μ (x/y)">
               <template #default="{ row }"><span class="mono">{{ pretty(row.mu) }}</span></template>
             </el-table-column>
-            <el-table-column label="权重来源" width="150">
+            <el-table-column label="p(δ)" width="170">
               <template #default="{ row }">
-                <span class="mono">
-                  {{ row.deltaWeight !== undefined ? `δ:2^-${row.deltaWeight}` : 'δ:—' }}
-                  {{ row.muWeight !== undefined ? ` μ:2^-${row.muWeight}` : ' μ:—' }}
-                </span>
+                <template v-if="row.p !== undefined">
+                  <span class="mono">{{ pow2signed(row.p) }}</span>
+                  <el-tag size="small" effect="plain" class="src-tag">
+                    {{ LAYER_SOURCE_LABELS[row.pSource] }}
+                  </el-tag>
+                </template>
+                <span v-else class="mono src-null">现场枚举</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="q(μ)" width="170">
+              <template #default="{ row }">
+                <template v-if="row.q !== undefined">
+                  <span class="mono">{{ pow2signed(row.q) }}</span>
+                  <el-tag size="small" effect="plain" class="src-tag">
+                    {{ LAYER_SOURCE_LABELS[row.qSource] }}
+                  </el-tag>
+                </template>
+                <span v-else class="mono src-null">现场补全</span>
               </template>
             </el-table-column>
           </el-table>
+          <div v-if="comboPreview.length" class="table-note">
+            p/q 取值：STP = 来源 trail 权重 2^-w（q 取幅值），枚举 = ①②精确值；无值时三切内现场补算。
+          </div>
           <div v-if="comboPreview.length" class="table-note">
             Δ_in/λ_out 相同的组合聚合显示——它们共享同一来源对，可直接对比 |c|。
           </div>
@@ -343,10 +360,6 @@
       <ImportTrailsDialog v-model="linImportOpen" domain="linear"
         @confirm="applyLinImport" />
     </template>
-
-    <template #summary>
-      <SummaryPanel :items="summaryItems" />
-    </template>
   </ConfigPageLayout>
 </template>
 
@@ -355,14 +368,14 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import ConfigPageLayout from '@/components/analysis/ConfigPageLayout.vue'
 import ConfigCard from '@/components/analysis/ConfigCard.vue'
 import ParamCard from '@/components/analysis/ParamCard.vue'
-import SummaryPanel from '@/components/analysis/SummaryPanel.vue'
 import DlResearchResult from '@/components/results/DlResearchResult.vue'
 import ImportTrailsDialog from '@/components/analysis/ImportTrailsDialog.vue'
 import {
-  getBaselines, getJob, packHex, unpackHex,
+  getBaselines, getJob, packHex, unpackHex, LAYER_SOURCE_LABELS,
   startCorrelate, startDeltaDist, startLinCorr, startThreeCut,
   type BaselineEntry, type CorrelateResult, type DeltaItem, type DeltaRowFE,
-  type DlResearchJobStatus, type LinRowFE, type MaskScanResult, type ThreeCutResult,
+  type DlResearchJobStatus, type LayerSource, type LinRowFE,
+  type MaskScanResult, type ThreeCutResult,
 } from '@/api/analyze/dlResearch'
 import { useResultsStore } from '@/stores/useResultsStore'
 
@@ -559,16 +572,34 @@ const shown = 50
 interface ComboRow {
   delta: string; mu: string
   deltaWeight?: number; muWeight?: number
+  deltaProb?: number; muQ?: number
+  /** 预览时 p/q 的取值与来源（精确值优先，其次 STP 权重；都无则现场补算） */
+  p?: number; pSource?: LayerSource
+  q?: number; qSource?: LayerSource
   deltaSrc: SrcMeta; muSrc: SrcMeta
 }
 
+/** p/q 取值：①②精确值优先，其次 STP trail 权重 2^-w；都无则留空（三切现场补算）。 */
+function pOf(d: { prob?: number; weight?: number }): { p?: number; pSource?: LayerSource } {
+  if (typeof d.prob === 'number') return { p: d.prob, pSource: 'exact' }
+  if (typeof d.weight === 'number') return { p: 2 ** -d.weight, pSource: 'stp' }
+  return {}
+}
+function qOf(m: { q?: number; weight?: number }): { q?: number; qSource?: LayerSource } {
+  if (typeof m.q === 'number') return { q: m.q, qSource: 'exact' }
+  if (typeof m.weight === 'number') return { q: 2 ** -m.weight, qSource: 'stp' }
+  return {}
+}
+
 /** 选中值 → 候选项（逐来源）：δ 用 deltaCandidates、μ 用 muCandidates，无候选行的手填值回退表单基准 */
-function expandDeltaItems(values: string[]): { delta: string; src: SrcMeta; weight?: number }[] {
+function expandDeltaItems(values: string[]): {
+  delta: string; src: SrcMeta; weight?: number; prob?: number
+}[] {
   const wanted = new Set(values)
-  const out: { delta: string; src: SrcMeta; weight?: number }[] = []
+  const out: { delta: string; src: SrcMeta; weight?: number; prob?: number }[] = []
   for (const r of deltaCandidates.value) {
     if (!wanted.has(r.delta)) continue
-    out.push({ delta: r.delta, src: r.src, weight: r.weight })
+    out.push({ delta: r.delta, src: r.src, weight: r.weight, prob: r.prob })
   }
   for (const v of values) {
     if (!out.some((o) => o.delta === v)) {
@@ -577,12 +608,14 @@ function expandDeltaItems(values: string[]): { delta: string; src: SrcMeta; weig
   }
   return out
 }
-function expandMuItems(values: string[]): { mu: string; src: SrcMeta; weight?: number }[] {
+function expandMuItems(values: string[]): {
+  mu: string; src: SrcMeta; weight?: number; q?: number
+}[] {
   const wanted = new Set(values)
-  const out: { mu: string; src: SrcMeta; weight?: number }[] = []
+  const out: { mu: string; src: SrcMeta; weight?: number; q?: number }[] = []
   for (const r of muCandidates.value) {
     if (!wanted.has(r.mu)) continue
-    out.push({ mu: r.mu, src: r.src, weight: r.weight })
+    out.push({ mu: r.mu, src: r.src, weight: r.weight, q: r.q })
   }
   for (const v of values) {
     if (!out.some((o) => o.mu === v)) {
@@ -601,6 +634,8 @@ const comboPreview = computed<ComboRow[]>(() => {
       rows.push({
         delta: d.delta, mu: m.mu,
         deltaWeight: d.weight, muWeight: m.weight,
+        deltaProb: d.prob, muQ: m.q,
+        ...pOf(d), ...qOf(m),
         deltaSrc: d.src, muSrc: m.src,
       })
     }
@@ -614,10 +649,13 @@ const comboPreview = computed<ComboRow[]>(() => {
   return rows.sort((a, b) => order.get(key(a))! - order.get(key(b))!)
 })
 
+/** 预览表只渲染前 shown 条；span 合并也基于同一份切片，避免末行 rowspan 越界。 */
+const comboRows = computed(() => comboPreview.value.slice(0, shown))
+
 /** 组合表两级聚合：Δ_in 列按同来源合并；λ_out 列按同 (Δ_in, λ_out) 对合并。 */
 const comboSpanMethod = ({ rowIndex, columnIndex }: { rowIndex: number; columnIndex: number }) => {
   if (columnIndex !== 0 && columnIndex !== 1) return SPAN_DEFAULT
-  const rows = comboPreview.value
+  const rows = comboRows.value
   const sameD = (a: ComboRow, b: ComboRow) => srcKey(a.deltaSrc) === srcKey(b.deltaSrc)
   const samePair = (a: ComboRow, b: ComboRow) =>
     srcKey(a.deltaSrc) === srcKey(b.deltaSrc) && srcKey(a.muSrc) === srcKey(b.muSrc)
@@ -636,23 +674,19 @@ const comboSpanMethod = ({ rowIndex, columnIndex }: { rowIndex: number; columnIn
  *  导入时会自动对齐 r₁/r₂，这里只拦「对齐之后又被手改」的情况。 */
 const cutWarnings = computed(() => {
   const out: string[] = []
+  const sortedCuts = (cuts: Set<number>) => [...cuts].sort((a, b) => a - b).join('/')
   const dCut = new Set(importedDeltas.value.map((d) => d.cut))
-  if (dCut.size && ![...dCut].includes(form.r1)) {
-    out.push(`导入的 δ 来自 ${[...dCut].join('/')} 轮的 trail，当前 r₁=${form.r1}——不一致时这些 δ 在该边界计数为 0（p 全 0）`)
+  // 多来源并存时，只要「有任一来源轮数 ≠ r₁」就必须告警；只判断「有没有一个相等」
+  // 会漏掉混合导入（5 轮 + 4 轮、r₁=4）时 5 轮来源静默算出 p=0 的情况。
+  if (dCut.size && (dCut.size > 1 || !dCut.has(form.r1))) {
+    out.push(`导入的 δ 来自 ${sortedCuts(dCut)} 轮的 trail，当前 r₁=${form.r1}——轮数不一致的来源在该边界计数为 0（p 全 0）`)
   }
   const mCut = new Set(importedMus.value.map((m) => m.cut))
-  if (mCut.size && ![...mCut].includes(form.r2)) {
-    out.push(`导入的 μ 来自 ${[...mCut].join('/')} 轮的 trail，当前 r₂=${form.r2}——不一致时 μ→λ 相关度多为 0（q 全 0）`)
+  if (mCut.size && (mCut.size > 1 || !mCut.has(form.r2))) {
+    out.push(`导入的 μ 来自 ${sortedCuts(mCut)} 轮的 trail，当前 r₂=${form.r2}——轮数不一致的来源相关度多为 0（q 全 0）`)
   }
   return out
 })
-
-const summaryItems = computed(() => [
-  { label: '算法', value: 'Speck-32' },
-  { label: 'λ_out', value: `${form.lamX}/${form.lamY}` },
-  { label: '口径', value: form.mode },
-  { label: '已选 δ×μ', value: `${parsedDeltas.value.length}×${parsedMus.value.length}` },
-])
 
 async function poll(jobId: string, kind: 'correlate' | 'three-cut') {
   const st: DlResearchJobStatus = await getJob(jobId)
@@ -722,7 +756,9 @@ async function submitCorrelate() {
 
 async function submitThreeCut() {
   jobError.value = ''
+  const deltas = parsedDeltas.value
   const mus = parsedMus.value
+  if (!deltas.length) { jobError.value = 'δ 列表为空（先在①填或选）'; return }
   if (!mus.length) { jobError.value = 'μ 列表为空（先在②填或选）'; return }
   if (form.r1 + form.rm + form.r2 > 12) { jobError.value = 'r1+rm+r2 超过 12'; return }
   running.value = true
@@ -732,10 +768,17 @@ async function submitThreeCut() {
   try {
     // 逐候选项携带来源端：δ 按其来源 Δ_in 计 p，μ 按其来源 λ_out 计 q；
     // 无候选行的手填值回退表单基准
-    const deltaItems = expandDeltaItems(parsedDeltas.value)
-      .map(d => ({ dx: d.src?.x ?? form.dx, dy: d.src?.y ?? form.dy, delta: d.delta }))
+    // p/q 优先用①②的精确值，其次 STP trail 权重 2^-w；都没有则引擎现场补算
+    const deltaItems = expandDeltaItems(deltas)
+      .map(d => ({
+        dx: d.src?.x ?? form.dx, dy: d.src?.y ?? form.dy, delta: d.delta,
+        ...pOf(d),
+      }))
     const muItems = expandMuItems(mus)
-      .map(m => ({ lam: m.src ? packHex(m.src.x, m.src.y) : packHex(form.lamX, form.lamY), mu: m.mu }))
+      .map(m => ({
+        lam: m.src ? packHex(m.src.x, m.src.y) : packHex(form.lamX, form.lamY), mu: m.mu,
+        ...qOf(m),
+      }))
     const jobId = await startThreeCut({
       r1: form.r1, rm: form.rm, r2: form.r2,
       deltaItems, muItems,
@@ -749,7 +792,7 @@ async function submitThreeCut() {
   }
 }
 
-/** 手填 δ（优先）或勾选/导入的 δ；空列表 = 无显式候选 */
+/** 手填 δ（优先）或自动候选/导入的 δ；空列表 = 无显式候选 */
 const explicitDeltas = computed(() => {
   const manual = deltaManual.value.trim()
   if (manual) return manual.split(/\s+/)
@@ -763,7 +806,7 @@ async function submitDeltaDist() {
   deltaRows.value = []
   try {
     // 候选两来源并列，各按各的基准计数：
-    // - 导入/勾选的候选 → 逐条按其来源 trail 的 Δ_in（items 模式）
+    // - 导入/自动候选 → 逐条按其来源 trail 的 Δ_in（items 模式）
     // - 手填 δ / 抽样枚举 → 表单的 Δ_in
     const deltas = explicitDeltas.value
     let jobId: string
@@ -804,7 +847,7 @@ async function submitDeltaDist() {
         src: dx !== undefined && dy !== undefined ? { x: dx, y: dy } : { x: form.dx, y: form.dy },
       }))
     if (!deltas.length) {
-      // 抽样枚举模式：默认勾选引擎候选前 8；显式计数模式保持用户勾选不动（幂等重算）
+      // 抽样枚举模式：默认选中引擎候选前 8；显式计数模式保持用户选择不动（幂等重算）
       selectedDeltas.value = deltaRows.value.slice(0, 8).map((r) => r.delta)
     }
   } catch (e) {
@@ -814,7 +857,7 @@ async function submitDeltaDist() {
   }
 }
 
-/** 手填 μ（优先）或勾选/导入的 μ；空列表 = 无显式候选 */
+/** 手填 μ（优先）或自动候选/导入的 μ；空列表 = 无显式候选 */
 const explicitMus = computed(() => {
   const manual = muManual.value.trim()
   if (manual) return manual.split(/\s+/)
@@ -1104,6 +1147,10 @@ defineExpose({
 
 .src-null {
   color: var(--text-muted, #94a3b8);
+}
+
+.src-tag {
+  margin-left: 4px;
 }
 
 // ③ 切分行：r₁/r₂ 只读派生值（芯片），只有 r_m 可编辑

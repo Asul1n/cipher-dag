@@ -83,12 +83,14 @@ def start(runner: Callable[[Callable[[int, int], None]], dict],
 
     def worker() -> None:
         t0 = time.time()
+        sub = (params or {}).get("subcommand", "作业")
         try:
             result = runner(progress_cb)
             _set(job_id, status="done", progress=1.0, result=result)
-            logger.info(f"作业 {job_id} 完成，耗时 {time.time() - t0:.1f}s")
+            # 成功摘要由各 router 打（含结果要点）；这里只留 DEBUG 兜底，避免重复刷屏
+            logger.debug(f"{sub} 作业完成，耗时 {time.time() - t0:.1f}s")
         except Exception as exc:                      # noqa: BLE001 - 作业边界
-            logger.exception(f"作业 {job_id} 失败（耗时 {time.time() - t0:.1f}s）")
+            logger.exception(f"{sub} 作业失败（耗时 {time.time() - t0:.1f}s）")
             _set(job_id, status="error", error=str(exc))
         finally:
             _SEM.release()

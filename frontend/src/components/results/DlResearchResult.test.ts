@@ -13,7 +13,12 @@ import type {
    （仓库先例：FixedModePanel.test 对重组件做同款隔离）。负相关着色在浏览器验收核实。 */
 const elTableStub = {
   props: ['data'],
-  template: '<div class="tbl-stub"><div v-for="row in data" :key="JSON.stringify(row)" class="row-stub">{{ JSON.stringify(row) }}</div></div>',
+  template: '<div class="tbl-stub"><div v-for="row in data" :key="JSON.stringify(row)" class="row-stub">{{ JSON.stringify(row) }}</div><slot /></div>',
+}
+/* 列头 stub：happy-dom 下真实 el-table 不渲染，用 label 断言列结构（来源列等）。 */
+const elTableColumnStub = {
+  props: ['label'],
+  template: '<span class="col-h" :data-label="label">{{ label }}</span>',
 }
 
 const correlate: CorrelateResult = {
@@ -45,7 +50,7 @@ function mountWith(props: { result: CorrelateResult | ThreeCutResult | MaskScanR
     props,
     global: {
       plugins: [ElementPlus],
-      stubs: { 'el-table': elTableStub },
+      stubs: { 'el-table': elTableStub, 'el-table-column': elTableColumnStub },
     },
   })
 }
@@ -76,12 +81,45 @@ describe('DlResearchResult', () => {
     expect(w.text()).toContain('所有 p(δ)=0')
   })
 
-  it('three-cut：行按 |c| 降序排列（最优组合在前）', () => {
+  it('three-cut：整段真值按来源对成表（items 模式），b 列带 2^ 形式', () => {
+    const withTotals: ThreeCutResult = {
+      ...threeCut,
+      c_total_keyless: undefined as unknown as number,
+      power2: undefined,
+      totals: [
+        { dx: '2800', dy: '0010', lam: '00040004', c: -1.6453e-5, power2: '2^-15.89' },
+        { dx: '0a04', dy: '0804', lam: '00040004', c: 4.5713e-5, power2: '2^-14.42' },
+      ],
+      rows: [
+        { delta: '00400004', mu: '00020000', dx: '2800', dy: '0010', lam: '00040004',
+          p: 0.25, b: -0.875, q: 0.5, c: -0.0546875 },
+      ],
+    }
+    const w = mountWith({ result: withTotals, kind: 'three-cut' })
+    expect(w.text()).toContain('整段 keyless 真值（按来源对，C = 整段 p·b·q² 的真值）')
+    expect(w.text()).toContain('2^-15.89')
+    expect(w.text()).toContain('2^-14.42')
+    // b 列 2^ 形式在真实 el-table 列模板里（本测试 el-table 为 JSON stub，浏览器验收核实）
+  })
+
+  it('three-cut：items 模式的配置回显只显示切分与口径', () => {
+    const itemsMode: ThreeCutResult = {
+      ...threeCut,
+      params: { r1: 4, rm: 5, r2: 2, mode: 'keyless' },
+    }
+    const w = mountWith({ result: itemsMode, kind: 'three-cut' })
+    expect(w.text()).toContain('4+5+2')
+    expect(w.text()).toContain('keyless')
+  })
+
+  it('three-cut：同来源对内按 |c| 降序排列', () => {
     const mixed: ThreeCutResult = {
       ...threeCut, warnings: undefined,
       rows: [
-        { delta: '00000001', mu: '00000001', p: 0.5, b: 0.25, q: 0.5, c: 0.03125 },
-        { delta: '80008000', mu: '00020000', p: 0.015625, b: -0.000211, q: 0.5, c: -8.27e-7 },
+        { delta: '00000001', mu: '00000001', dx: '0211', dy: '0a04', lam: '00080008',
+          p: 0.5, b: 0.25, q: 0.5, c: 0.03125 },
+        { delta: '80008000', mu: '00020000', dx: '0211', dy: '0a04', lam: '00080008',
+          p: 0.015625, b: -0.000211, q: 0.5, c: -8.27e-7 },
       ],
     }
     const w = mountWith({ result: mixed, kind: 'three-cut' })
@@ -89,6 +127,68 @@ describe('DlResearchResult', () => {
     expect(rows).toHaveLength(2)
     expect(rows[0]!.text()).toContain('00000001')
     expect(rows[1]!.text()).toContain('80008000')
+  })
+
+  it('来源对超过 8 个时提示整段真值被截断', () => {
+    const truncated: ThreeCutResult = {
+      ...threeCut,
+      params: { r1: 4, rm: 5, r2: 2, mode: 'keyless', pairs_truncated: true },
+      totals: [
+        { dx: '2800', dy: '0010', lam: '00040004', c: 1.6453e-5, power2: '2^-15.89' },
+      ],
+    }
+    const w = mountWith({ result: truncated, kind: 'three-cut' })
+    expect(w.text()).toContain('仅显示前 8 对')
+  })
+
+  it('keyed top 表带 Δ_in/λ_out 来源列（多来源时不再混淆）', () => {
+    const withKeyed: ThreeCutResult = {
+      ...threeCut,
+      warnings: undefined,
+      params: { dx: '0211', dy: '0a04', lam: '00080008', r1: 3, rm: 6, r2: 2, mode: 'keyed' },
+      keyed: {
+        n: 100,
+        top_rows: [
+          { delta: '80008000', mu: '00020000', dx: '2800', dy: '0010', lam: '00080008',
+            b_mean: 0.1, b_std: 0.01, c_keyed: 1e-6 },
+        ],
+      },
+    }
+    const w = mountWith({ result: withKeyed, kind: 'three-cut' })
+    // threeCut 无 totals → 表顺序：0=主行表，1=keyed top
+    const labels = w.findAll('.tbl-stub')[1]!
+      .findAll('.col-h').map(c => c.attributes('data-label'))
+    expect(labels).toContain('Δ_in')
+    expect(labels).toContain('λ_out')
+  })
+
+  it('表格配色图例：红=负相关、黑=正相关、黄=0', () => {
+    const w = mountWith({ result: threeCut, kind: 'three-cut' })
+    expect(w.text()).toContain('红字 = 负相关')
+    expect(w.text()).toContain('黑字 = 正相关')
+    expect(w.text()).toContain('黄标 = 0')
+  })
+
+  it('p/q 来源标签映射与图例（STP / 枚举 / 现场）', () => {
+    const w = mountWith({ result: threeCut, kind: 'three-cut' })
+    const vm = w.vm as any
+    expect(vm.sourceLabel('stp')).toBe('STP')
+    expect(vm.sourceLabel('exact')).toBe('枚举')
+    expect(vm.sourceLabel('engine')).toBe('现场')
+    expect(vm.sourceLabel(undefined)).toBe('现场')
+    expect(w.text()).toContain('p/q 来源')
+  })
+
+  it('整段真值注明为引擎全枚举对照（不取自 STP 权重）', () => {
+    const withTotals: ThreeCutResult = {
+      ...threeCut,
+      warnings: undefined,
+      totals: [
+        { dx: '2800', dy: '0010', lam: '00040004', c: 1.6453e-5, power2: '2^-15.89' },
+      ],
+    }
+    const w = mountWith({ result: withTotals, kind: 'three-cut' })
+    expect(w.text()).toContain('整段真值为引擎全枚举')
   })
 
   it('mask-scan：两比特/单比特掩码行与 |C| 渲染', () => {

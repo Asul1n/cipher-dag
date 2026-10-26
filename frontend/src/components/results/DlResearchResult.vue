@@ -41,42 +41,65 @@
         type="warning" :closable="false" class="warn"
       >{{ wmsg }}</el-alert>
 
-      <el-descriptions v-if="r.params" :column="4" border size="small" class="meta">
-        <el-descriptions-item label="Δ_in">
-          <span class="mono">{{ r.params.dx }}/{{ r.params.dy }}</span>
-        </el-descriptions-item>
-        <el-descriptions-item label="λ_out">
-          <span class="mono">{{ prettyMask(r.params.lam) }}</span>
-        </el-descriptions-item>
+      <el-descriptions v-if="r.params" :column="r.params.dx ? 4 : 2" border size="small" class="meta">
+        <template v-if="r.params.dx">
+          <el-descriptions-item label="Δ_in">
+            <span class="mono">{{ r.params.dx }}/{{ r.params.dy }}</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="λ_out">
+            <span class="mono">{{ prettyMask(r.params.lam) }}</span>
+          </el-descriptions-item>
+        </template>
         <el-descriptions-item label="切分">
           <span class="mono">{{ r.params.r1 }}+{{ r.params.rm }}+{{ r.params.r2 }}</span>
         </el-descriptions-item>
         <el-descriptions-item label="口径">{{ r.params.mode }}</el-descriptions-item>
       </el-descriptions>
 
-      <div class="stat-line" :class="{ 'mt-8': !!r.params }">
-        <template v-if="r.totals?.length">
-          <template v-for="(t, ti) in r.totals" :key="ti">
-            <span v-if="ti !== 0" class="stat-sep">·</span>
-            <span class="stat-label">{{ t.dx }}/{{ t.dy }} → {{ prettyMask(t.lam) }}</span>
-            <span class="mono stat-value">{{ fmt(t.c) }}</span>
-            <span class="mono stat-pow">{{ t.power2 }}</span>
-          </template>
-        </template>
-        <template v-else>
-          <span class="stat-label">整段 keyless 真值</span>
-          <span class="mono stat-value">{{ fmt(r.c_total_keyless) }}</span>
-          <span v-if="r.power2" class="mono stat-pow">{{ r.power2 }}</span>
-        </template>
-        <template v-if="r.keyed?.c_total_mean !== undefined">
-          <span class="stat-sep">·</span>
-          <span class="stat-label">keyed 均值</span>
-          <span class="mono stat-value">{{ fmt(r.keyed.c_total_mean) }}</span>
-          <span class="mono stat-pow">{{ r.keyed.power2 }}</span>
-          <span class="stat-note">（{{ r.keyed.n }} key，σ {{ fmt(r.keyed.std) }}）</span>
-        </template>
+      <!-- 整段真值：items 模式按来源对逐对成表；统一基准模式单行 -->
+      <template v-if="r.totals?.length">
+        <div class="sec-title">整段 keyless 真值（按来源对，C = 整段 p·b·q² 的真值）</div>
+        <el-table :data="r.totals" size="small" max-height="240" class="journal">
+          <el-table-column label="Δ_in">
+            <template #default="{ row }"><span class="mono">{{ row.dx }}/{{ row.dy }}</span></template>
+          </el-table-column>
+          <el-table-column label="λ_out">
+            <template #default="{ row }"><span class="mono">{{ prettyMask(row.lam) }}</span></template>
+          </el-table-column>
+          <el-table-column label="C（整段真值）">
+            <template #default="{ row }">
+              <span
+                class="mono" :class="{ 'neg-corr': row.c < 0 }"
+                :title="row.c < 0 ? '负相关（整段真值 < 0）' : '正相关'"
+              >{{ fmt(row.c) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="|C|" width="110">
+            <template #default="{ row }"><span class="mono">{{ row.power2 ?? '-' }}</span></template>
+          </el-table-column>
+        </el-table>
+        <div class="table-note">整段真值为引擎全枚举（不取自 STP 权重），仅用于对照。</div>
+        <div v-if="r.params?.pairs_truncated" class="table-note">
+          来源对超过 8 个，仅显示前 8 对的整段真值；其余来源对未计算。
+        </div>
+      </template>
+      <div v-else class="stat-line" :class="{ 'mt-8': !!r.params }">
+        <span class="stat-label">整段 keyless 真值</span>
+        <span class="mono stat-value">{{ fmt(r.c_total_keyless) }}</span>
+        <span v-if="r.power2" class="mono stat-pow">{{ r.power2 }}</span>
+      </div>
+      <div v-if="r.keyed?.c_total_mean !== undefined" class="stat-line">
+        <span class="stat-label">keyed 均值</span>
+        <span class="mono stat-value">{{ fmt(r.keyed.c_total_mean) }}</span>
+        <span class="mono stat-pow">{{ r.keyed.power2 }}</span>
+        <span class="stat-note">（{{ r.keyed.n }} key，σ {{ fmt(r.keyed.std) }}）</span>
       </div>
 
+      <div class="tbl-legend">
+        <span><i class="dot neg"></i>红字 = 负相关（符号有意义，幅值看 2^·）</span>
+        <span><i class="dot pos"></i>黑字 = 正相关</span>
+        <span><i class="dot zero"></i>黄标 = 0（p/q 为 0 多为来源轮数与切分不一致）</span>
+      </div>
       <el-table :data="groupedRows.rows" size="small" max-height="380" class="journal" :span-method="rowSpanMethod">
         <el-table-column label="Δ_in" width="100">
           <template #default="{ row }">
@@ -94,26 +117,38 @@
         <el-table-column label="μ (x/y)" width="110">
           <template #default="{ row }"><span class="mono">{{ prettyMask(row.mu) }}</span></template>
         </el-table-column>
-        <el-table-column label="p(δ)" width="150">
+        <el-table-column label="p(δ)" width="200">
           <template #default="{ row }">
             <span class="mono" :class="{ 'zero-val': row.p === 0 }">{{ fmt(row.p) }}</span>
             <span v-if="row.p !== 0 && row.p !== 1" class="mono pow">{{ pow2(row.p) }}</span>
+            <el-tag size="small" effect="plain" class="src-tag">{{ sourceLabel(row.p_source) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="b" width="120">
+        <el-table-column label="b" width="150">
           <template #default="{ row }">
-            <span class="mono" :class="{ 'neg-corr': row.b < 0 }">{{ fmt(row.b) }}</span>
+            <span
+              class="mono" :class="{ 'neg-corr': row.b < 0 }"
+              :title="row.b < 0 ? '负相关（b < 0）' : '正相关（b ≥ 0）'"
+            >{{ fmt(row.b) }}</span>
+            <span v-if="row.b !== 0 && Math.abs(row.b) !== 1" class="mono pow">{{ pow2(row.b) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="q(μ)" width="150">
+        <el-table-column label="q(μ)" width="200">
           <template #default="{ row }">
-            <span class="mono" :class="{ 'zero-val': row.q === 0 }">{{ fmt(row.q) }}</span>
+            <span
+              class="mono" :class="{ 'zero-val': row.q === 0, 'neg-corr': row.q < 0 }"
+              :title="row.q < 0 ? '负相关（q < 0）' : '正相关（q ≥ 0）'"
+            >{{ fmt(row.q) }}</span>
             <span v-if="row.q !== 0 && Math.abs(row.q) !== 1" class="mono pow">{{ pow2(row.q) }}</span>
+            <el-tag size="small" effect="plain" class="src-tag">{{ sourceLabel(row.q_source) }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="c = p·b·q²" min-width="200">
           <template #default="{ row }">
-            <span class="mono" :class="{ 'neg-corr': row.c < 0 }">{{ fmt(row.c) }}</span>
+            <span
+              class="mono" :class="{ 'neg-corr': row.c < 0 }"
+              :title="row.c < 0 ? '负相关（p、q² ≥ 0，符号来自 b）' : '正相关'"
+            >{{ fmt(row.c) }}</span>
             <span v-if="row.c !== 0" class="mono pow" :class="{ 'neg-corr': row.c < 0 }">{{ pow2(row.c) }}</span>
           </template>
         </el-table-column>
@@ -123,6 +158,16 @@
       <template v-if="r.keyed?.top_rows?.length">
         <div class="sec-title">keyed top（按 |c| 预选 {{ r.keyed.top_rows.length }} 对，{{ r.keyed.n }} key 均值）</div>
         <el-table :data="[...r.keyed.top_rows].sort((a: any, b: any) => Math.abs(b.c_keyed) - Math.abs(a.c_keyed))" size="small" max-height="240" class="journal">
+          <el-table-column label="Δ_in" width="100">
+            <template #default="{ row }">
+              <span class="mono">{{ row.dx && row.dy ? `${row.dx}/${row.dy}` : '—' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="λ_out" width="100">
+            <template #default="{ row }">
+              <span class="mono">{{ row.lam ? prettyMask(row.lam) : '—' }}</span>
+            </template>
+          </el-table-column>
           <el-table-column label="δ (x/y)" width="110">
             <template #default="{ row }"><span class="mono">{{ prettyMask(row.delta) }}</span></template>
           </el-table-column>
@@ -131,12 +176,19 @@
           </el-table-column>
           <el-table-column label="b 均值 ± σ">
             <template #default="{ row }">
-              <span class="mono">{{ fmt(row.b_mean) }} ± {{ fmt(row.b_std) }}</span>
+              <span
+                class="mono" :class="{ 'neg-corr': row.b_mean < 0 }"
+                :title="row.b_mean < 0 ? '负相关（keyed b 均值 < 0）' : '正相关（keyed b 均值 ≥ 0）'"
+              >{{ fmt(row.b_mean) }}</span>
+              <span class="mono"> ± {{ fmt(row.b_std) }}</span>
             </template>
           </el-table-column>
           <el-table-column label="c（keyed）" min-width="150">
             <template #default="{ row }">
-              <span class="mono" :class="{ 'neg-corr': row.c_keyed < 0 }">{{ fmt(row.c_keyed) }}</span>
+              <span
+                class="mono" :class="{ 'neg-corr': row.c_keyed < 0 }"
+                :title="row.c_keyed < 0 ? '负相关（keyed 均值 < 0）' : '正相关'"
+              >{{ fmt(row.c_keyed) }}</span>
               <span v-if="row.c_keyed !== 0" class="mono pow" :class="{ 'neg-corr': row.c_keyed < 0 }">{{ pow2(row.c_keyed) }}</span>
             </template>
           </el-table-column>
@@ -210,10 +262,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import {
-  unpackHex,
-  type CorrelateResult,
-  type MaskScanResult,
-  type ThreeCutResult,
+  unpackHex, LAYER_SOURCE_LABELS,
+  type CorrelateResult, type LayerSource,
+  type MaskScanResult, type ThreeCutResult,
 } from '@/api/analyze/dlResearch'
 
 const props = defineProps<{
@@ -244,6 +295,13 @@ function pow2(v: number | null | undefined): string {
 function prettyMask(hex8: string): string {
   const { x, y } = unpackHex(hex8)
   return `${x}/${y}`
+}
+
+/** p/q 取值来源标签；旧结果没有来源字段，按「现场」（引擎补算）显示。 */
+function sourceLabel(s?: string): string {
+  return s === 'stp' || s === 'exact' || s === 'engine'
+    ? LAYER_SOURCE_LABELS[s as LayerSource]
+    : '现场'
 }
 
 /** 三切行：按 (Δ_in, λ_out) 来源对聚合排列（同组内 |c| 降序）；
@@ -286,12 +344,7 @@ const SPAN_DEFAULT = { rowspan: 1, colspan: 1 }
 const tableNote = computed(() => {
   const rows: any[] = r.value.rows ?? []
   const parts = [rows.some((row) => row.dx !== undefined) ? '按来源对聚合，组内按 |c| 降序' : '按 |c| 降序']
-  if (rows.some((row) => row.p === 0 || row.q === 0)) {
-    parts.push('p/q 为 0（黄标）多为来源轮数与切分不一致')
-  }
-  if (rows.some((row) => row.b < 0 || row.c < 0)) {
-    parts.push('红字为负相关')
-  }
+  parts.push('p/q 来源：STP=来源 trail 权重 2^-w（q 取幅值），枚举=①②精确值，现场=三切内补算')
   return parts.join('；') + '。'
 })
 </script>
@@ -306,6 +359,33 @@ const tableNote = computed(() => {
 
 .neg-corr {
   color: #b42318;
+}
+
+// p/q 取值来源标签：STP / 枚举 / 现场
+.src-tag {
+  margin-left: 4px;
+}
+
+// 表格配色图例：红=负相关，黑=正相关，黄=0
+.tbl-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 6px 0 4px;
+  font-size: 11.5px;
+  color: var(--text-muted, #94a3b8);
+
+  .dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    margin-right: 4px;
+    vertical-align: 1px;
+  }
+  .dot.neg { background: #b42318; }
+  .dot.pos { background: var(--text-primary, #1f2937); }
+  .dot.zero { background: #b45309; }
 }
 
 // p/q 为 0：切点失配的典型症状，黄标而非隐藏

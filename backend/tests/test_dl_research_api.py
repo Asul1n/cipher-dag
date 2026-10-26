@@ -248,3 +248,191 @@ def test_job_exposes_stage_note_and_log_file(monkeypatch, tmp_path):
     assert st["stage"] == "b"           # stage 事件透传到作业记录
     assert st["note"] == "密钥 12"       # key_done → note
     assert st["log_file"] and st["log_file"].endswith(".ndjson")
+
+
+def test_three_cut_rejects_empty_hex8(monkeypatch):
+    """空字符串不是合法 hex（此前会通过 API 校验、到引擎才失败）。"""
+    from app.api import dl_research_router as router
+
+    def fake_run(subcommand, params, on_event=None, timeout_s=None, log_path=None):
+        return {"type": "result"}
+
+    monkeypatch.setattr(router, "run_engine", fake_run)
+
+    res = client.post("/analyze/dl-research/three-cut", json={
+        "inputDiff": {"x": "0211", "y": "0a04"},
+        "lam": "", "r1": 3, "rm": 6, "r2": 2,
+        "mus": ["00020000"]})
+    assert res.status_code == 400
+
+    res = client.post("/analyze/dl-research/three-cut", json={
+        "r1": 3, "rm": 6, "r2": 2,
+        "deltaItems": [{"dx": "0211", "dy": "0a04", "delta": ""}],
+        "muItems": [{"lam": "00080008", "mu": "00020000"}]})
+    assert res.status_code == 400
+
+
+def test_three_cut_validates_n_and_topk(monkeypatch):
+    """三切的 n/topK 与 correlate 一样在 API 层校验，不把非法值透传给引擎。"""
+    from app.api import dl_research_router as router
+
+    captured = {}
+
+    def fake_run(subcommand, params, on_event=None, timeout_s=None, log_path=None):
+        captured.update(params)
+        return {"type": "result"}
+
+    monkeypatch.setattr(router, "run_engine", fake_run)
+    base = {
+        "inputDiff": {"x": "0211", "y": "0a04"},
+        "lam": "60207020", "r1": 3, "rm": 6, "r2": 2,
+        "mus": ["00020000"], "deltas": ["80008000"]}
+
+    for bad in ({"n": 0}, {"n": 1001}, {"topK": 0}, {"topK": -1}, {"topK": 501}):
+        res = client.post("/analyze/dl-research/three-cut", json={**base, **bad})
+        assert res.status_code == 400, bad
+
+    res = client.post("/analyze/dl-research/three-cut", json={
+        **base, "n": 100, "topK": 10})
+    assert res.status_code == 200
+    _wait_done(res.json()["job_id"])
+    assert captured["n"] == 100 and captured["topK"] == 10
+
+
+def test_result_summary_items_three_cut():
+    """items 三切没有 c_total_keyless：摘要应给出来源对数/行数/最优 |C|/截断标记。"""
+    from app.api.dl_research_router import _result_summary
+
+    summary = _result_summary({
+        "params": {"items": True, "pairs_truncated": True},
+        "totals": [
+            {"dx": "2800", "dy": "0010", "lam": "00040004", "c": -4.6453e-5, "power2": "2^-14.4200"},
+            {"dx": "0211", "dy": "0a04", "lam": "00040004", "c": 1.5713e-5, "power2": "2^-15.8900"},
+        ],
+        "rows": [{}, {}, {}],
+        "elapsed_sec": 12.3,
+    })
+    assert "pairs=2" in summary
+    assert "rows=3" in summary
+    assert "2^-14.4200" in summary   # 按 |C| 取最大（忽略符号）
+    assert "截断" in summary
+
+
+def test_job_logs_meaningful_context_without_job_id(monkeypatch):
+    """日志要说清「哪个阶段、哪对 Δ_in/λ_out、进度」，且不刷 job id。"""
+    from loguru import logger as loguru_logger
+    from app.api import dl_research_router as router
+
+    lines: list[str] = []
+    # 只看路由自己的日志（httpx 的 INFO 会带 job id，但它不是我们的日志）
+    sink_id = loguru_logger.add(
+        lambda m: lines.append(m), level="INFO", format="{message}",
+        filter=lambda r: r["name"].startswith("api.dl_research_router"))
+    try:
+        def fake_run(subcommand, params, on_event=None, timeout_s=None, log_path=None):
+            for evt in [
+                {"type": "stage", "name": "p"},
+                {"type": "group", "stage": "p", "index": 1, "total": 2,
+                 "label": "Δ_in 2800/0010", "detail": "4 个 δ（840a8000 81088102 …）"},
+                {"type": "progress", "done": 8, "total": 16},
+                {"type": "stage", "name": "q"},
+                {"type": "group", "stage": "q", "index": 1, "total": 1,
+                 "label": "λ_out 0004/0004", "detail": "2 个 μ（00020000 …）"},
+                {"type": "progress", "done": 8, "total": 16},
+                {"type": "stage", "name": "c_total"},
+                {"type": "group", "stage": "c_total", "index": 1, "total": 1,
+                 "label": "Δ_in 2800/0010 → λ_out 0004/0004", "detail": "整段 7 轮"},
+            ]:
+                if on_event:
+                    on_event(evt)
+            return {"type": "result", "totals": [], "rows": [], "params": {}}
+
+        monkeypatch.setattr(router, "run_engine", fake_run)
+        res = client.post("/analyze/dl-research/three-cut", json={
+            "r1": 3, "rm": 2, "r2": 2,
+            "deltaItems": [{"dx": "2800", "dy": "0010", "delta": "840a8000"}],
+            "muItems": [{"lam": "00040004", "mu": "00020000"}]})
+        assert res.status_code == 200
+        job_id = res.json()["job_id"]
+        _wait_done(job_id)
+    finally:
+        loguru_logger.remove(sink_id)
+
+    text = "\n".join(lines)
+    assert "阶段 → 差分层计数" in text
+    assert "Δ_in 2800/0010（1/2）" in text
+    assert "4 个 δ（840a8000 81088102 …）" in text
+    assert "阶段 → 线性层相关" in text
+    assert "λ_out 0004/0004（1/1）" in text
+    assert "阶段 → 整段真值" in text
+    assert "Δ_in 2800/0010 → λ_out 0004/0004（1/1）" in text
+    # 每个阶段都要有进度（此前 last_milestone 不重置，第二个阶段起不再打印）
+    assert text.count("进度 8/16（50%）") == 2
+    # 不要 job id
+    assert job_id not in text
+
+
+def test_polling_requests_are_not_info_logged():
+    """前端每 2 秒轮询作业状态：不应刷 INFO 访问日志。"""
+    from loguru import logger as loguru_logger
+
+    lines: list[str] = []
+    sink_id = loguru_logger.add(lambda m: lines.append(m), level="INFO", format="{message}")
+    try:
+        res = client.get("/analyze/dl-research/jobs/nope")
+        assert res.status_code == 404
+    finally:
+        loguru_logger.remove(sink_id)
+    assert not any("GET /analyze/dl-research/jobs/" in ln for ln in lines)
+
+
+def test_three_cut_passes_layer_values_with_sources(monkeypatch):
+    """三切 items 可携带 p/q（STP 权重或①②精确值），后端归一化并透传。"""
+    from app.api import dl_research_router as router
+
+    captured = {}
+
+    def fake_run(subcommand, params, on_event=None, timeout_s=None, log_path=None):
+        captured.update(params)
+        return {"type": "result"}
+
+    monkeypatch.setattr(router, "run_engine", fake_run)
+    res = client.post("/analyze/dl-research/three-cut", json={
+        "r1": 3, "rm": 2, "r2": 2,
+        "deltaItems": [
+            {"dx": "2800", "dy": "0010", "delta": "840a8000",
+             "p": 0.03125, "pSource": "stp"},
+        ],
+        "muItems": [
+            {"lam": "00040004", "mu": "00020000",
+             "q": -0.125, "qSource": "exact"},
+        ]})
+    assert res.status_code == 200
+    _wait_done(res.json()["job_id"])
+    assert captured["deltaItems"] == [
+        {"dx": "2800", "dy": "0010", "delta": "840a8000", "p": 0.03125, "pSource": "stp"}]
+    assert captured["muItems"] == [
+        {"lam": "00040004", "mu": "00020000", "q": -0.125, "qSource": "exact"}]
+
+    # 非法 p/q 与来源
+    for bad_delta in (
+        {"p": 1.5, "pSource": "stp"},
+        {"p": -0.1, "pSource": "stp"},
+        {"p": 0.5, "pSource": "cache"},
+    ):
+        res = client.post("/analyze/dl-research/three-cut", json={
+            "r1": 3, "rm": 2, "r2": 2,
+            "deltaItems": [{"dx": "2800", "dy": "0010", "delta": "840a8000", **bad_delta}],
+            "muItems": [{"lam": "00040004", "mu": "00020000"}]})
+        assert res.status_code == 400, bad_delta
+
+    for bad_mu in (
+        {"q": 2.0, "qSource": "exact"},
+        {"q": -1.1, "qSource": "exact"},
+        {"q": 0.5, "qSource": "cache"},
+    ):
+        res = client.post("/analyze/dl-research/three-cut", json={
+            "r1": 3, "rm": 2, "r2": 2,
+            "deltaItems": [{"dx": "2800", "dy": "0010", "delta": "840a8000"}],
+            "muItems": [{"lam": "00040004", "mu": "00020000", **bad_mu}]})
+        assert res.status_code == 400, bad_mu

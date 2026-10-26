@@ -1,11 +1,13 @@
 // engine —— SPECK32 DL 研究计算引擎 CLI。
 //
 // 协议：参数从 stdin 读一行 JSON；stdout 逐行输出 NDJSON 事件（即时 flush）：
-//   {"type":"stage","name":"p"|"q"|"b"|"c_total"|"keyed"|"scan"}   阶段切换
-//   {"type":"progress","done":n,"total":m}                          阶段内进度
-//   {"type":"key_done","i":k,"corr":c}                              keyed 逐 key
-//   {"type":"result", ...命令专属字段...}                            最后一条
-//   {"type":"error","message":"..."} 后跟退出码 1
+//
+//	{"type":"stage","name":"p"|"q"|"b"|"c_total"|"keyed"|"scan"}   阶段切换
+//	{"type":"group","stage":s,"index":i,"total":n,"label":"Δ_in …","detail":"…"}  当前来源对/候选组
+//	{"type":"progress","done":n,"total":m}                          阶段内进度
+//	{"type":"key_done","i":k,"corr":c}                              keyed 逐 key
+//	{"type":"result", ...命令专属字段...}                            最后一条
+//	{"type":"error","message":"..."} 后跟退出码 1
 //
 // 子命令：correlate | delta-dist | lin-corr | mask-scan | three-cut
 package main
@@ -19,6 +21,7 @@ import (
 	"runtime"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -46,6 +49,84 @@ func (w *eventWriter) progress() dl.Progress {
 	return func(done, total int) {
 		w.emit(map[string]any{"type": "progress", "done": done, "total": total})
 	}
+}
+
+// progressGroup 把「多组各自的 chunk 进度」归一成整个阶段的进度。
+// dl 包的回调按组内 chunk 片上报（done: 0..chunkTotal，通常是 16 片）；
+// items 模式有多组时不能用候选数做偏移（会把 chunk 数当候选数，导致进度倒退/超 100%）。
+type progressGroup struct {
+	groups     int
+	base       int
+	chunkTotal int
+	emit       func(done, total int)
+}
+
+func newProgressGroup(groups int, emit func(done, total int)) *progressGroup {
+	if groups < 1 {
+		groups = 1
+	}
+	if emit == nil {
+		emit = func(int, int) {}
+	}
+	return &progressGroup{groups: groups, emit: emit}
+}
+
+// cb 返回当前组的回调。组内 chunk 总数由回调参数给出并记住，供 next 推进偏移。
+func (g *progressGroup) cb() func(done, total int) {
+	base := g.base
+	return func(done, chunkTotal int) {
+		if chunkTotal > 0 {
+			g.chunkTotal = chunkTotal
+		}
+		total := g.groups * g.chunkTotal
+		if total <= 0 {
+			return
+		}
+		g.emit(base+done, total)
+	}
+}
+
+func (g *progressGroup) next() { g.base += g.chunkTotal }
+
+// group 在每组（Δ_in / λ_out / 来源对）计算前发一条上下文事件；
+// 后端日志据此说明「正在算哪对差分/掩码」，而不是只报百分比。
+func (w *eventWriter) group(stage string, index, total int, label, detail string) {
+	w.emit(map[string]any{
+		"type": "group", "stage": stage,
+		"index": index, "total": total,
+		"label": label, "detail": detail,
+	})
+}
+
+// hexPreview 把候选值压成一行（最多 max 个，超出加省略号）。
+func hexPreview(vs []uint32, max int) string {
+	if len(vs) == 0 {
+		return ""
+	}
+	if max > len(vs) {
+		max = len(vs)
+	}
+	parts := make([]string, 0, max)
+	for i, v := range vs {
+		if i >= max {
+			break
+		}
+		parts = append(parts, hex32(v))
+	}
+	s := strings.Join(parts, " ")
+	if len(vs) > max {
+		s += " …"
+	}
+	return "（" + s + "）"
+}
+
+func deltaLabel(dx, dy uint16) string {
+	return fmt.Sprintf("Δ_in %04x/%04x", dx, dy)
+}
+
+func maskLabel(lam uint32) string {
+	x, y := dl.Unpack(lam)
+	return fmt.Sprintf("λ_out %04x/%04x", x, y)
 }
 
 func fatalf(w *eventWriter, format string, args ...any) {
@@ -135,8 +216,10 @@ func runCorrelate(w *eventWriter, p correlateParams) {
 		"mx": fmt.Sprintf("%04x", mx), "my": fmt.Sprintf("%04x", my),
 		"rounds": p.Rounds,
 	}
+	corrLabel := fmt.Sprintf("Δ %04x/%04x → λ %04x/%04x", dx, dy, mx, my)
 	if p.Mode == "keyless" {
 		w.emit(map[string]any{"type": "stage", "name": "scan"})
+		w.group("scan", 1, 1, corrLabel, fmt.Sprintf("%d 轮 keyless", p.Rounds))
 		c := speck.DlCorrelationKeylessChunked(dx, dy, mx, my, p.Rounds, w.progress())
 		w.emit(map[string]any{"type": "result", "mode": "keyless", "corr": c,
 			"params": corrParams,
@@ -153,6 +236,8 @@ func runCorrelate(w *eventWriter, p correlateParams) {
 		p.Seed = defaultSeed
 	}
 	keys := keygen.Keys22(p.N, p.Seed)
+	w.emit(map[string]any{"type": "stage", "name": "keyed"})
+	w.group("keyed", 1, 1, corrLabel, fmt.Sprintf("%d 轮 · %d key", p.Rounds, p.N))
 	corrs := make([]float64, p.N)
 	done := 0
 	var mu sync.Mutex
@@ -190,7 +275,7 @@ func runCorrelate(w *eventWriter, p correlateParams) {
 	}
 	w.emit(map[string]any{"type": "result", "mode": "keyed", "n": p.N, "seed": p.Seed,
 		"params": corrParams,
-		"keys": keyRows, "mean": mean, "power2": power2(mean), "std": std,
+		"keys":   keyRows, "mean": mean, "power2": power2(mean), "std": std,
 		"se": std / math.Sqrt(float64(p.N)), "min": lo, "max": hi,
 		"elapsed_sec": time.Since(t0).Seconds()})
 }
@@ -232,9 +317,9 @@ func runDeltaDist(w *eventWriter, p deltaDistParams) {
 	// 模式：items（逐候选来源 Δ_in）> deltas（统一 dx/dy）> 抽样枚举。
 	// 三种模式的输出行统一带 dx/dy，前端据此回填来源。
 	type outRow struct {
-		delta string
-		count uint64
-		prob  float64
+		delta  string
+		count  uint64
+		prob   float64
 		dx, dy string
 	}
 	var rows []outRow
@@ -275,14 +360,13 @@ func runDeltaDist(w *eventWriter, p deltaDistParams) {
 			total += len(groups[k])
 		}
 		w.emit(map[string]any{"type": "stage", "name": "count", "candidates": total})
-		doneBase := 0
-		for _, k := range order {
+		pg := newProgressGroup(len(order), w.progress())
+		for i, k := range order {
 			gd := groups[k]
-			off := doneBase
-			rs := dl.DeltaCount(k.dx, k.dy, p.Rounds, gd, func(done, tot int) {
-				w.emit(map[string]any{"type": "progress", "done": off + done, "total": total})
-			})
-			doneBase += len(gd)
+			w.group("count", i+1, len(order), deltaLabel(k.dx, k.dy),
+				fmt.Sprintf("%d 个 δ%s", len(gd), hexPreview(gd, 4)))
+			rs := dl.DeltaCount(k.dx, k.dy, p.Rounds, gd, pg.cb())
+			pg.next()
 			for _, r := range rs {
 				rows = append(rows, outRow{delta: hex32(r.Delta), count: r.Count, prob: r.Prob, dx: fmt.Sprintf("%04x", k.dx), dy: fmt.Sprintf("%04x", k.dy)})
 			}
@@ -305,6 +389,8 @@ func runDeltaDist(w *eventWriter, p deltaDistParams) {
 		}
 		cands = uniq
 		w.emit(map[string]any{"type": "stage", "name": "count", "candidates": len(cands)})
+		w.group("count", 1, 1, deltaLabel(dx, dy),
+			fmt.Sprintf("%d 个 δ%s", len(cands), hexPreview(cands, 4)))
 		rs := dl.DeltaCount(dx, dy, p.Rounds, cands, w.progress())
 		for _, r := range rs {
 			rows = append(rows, outRow{delta: hex32(r.Delta), count: r.Count, prob: r.Prob, dx: fmt.Sprintf("%04x", dx), dy: fmt.Sprintf("%04x", dy)})
@@ -318,8 +404,12 @@ func runDeltaDist(w *eventWriter, p deltaDistParams) {
 			p.Threshold = 10
 		}
 		w.emit(map[string]any{"type": "stage", "name": "sample"})
+		w.group("sample", 1, 1, deltaLabel(dx, dy),
+			fmt.Sprintf("阈值 2^-%g 抽样定候选", p.Threshold))
 		cands := dl.SampleCandidates(dx, dy, p.Rounds, p.Threshold)
 		w.emit(map[string]any{"type": "stage", "name": "count", "candidates": len(cands)})
+		w.group("count", 1, 1, deltaLabel(dx, dy),
+			fmt.Sprintf("%d 个候选%s", len(cands), hexPreview(cands, 4)))
 		rs := dl.DeltaCount(dx, dy, p.Rounds, cands, w.progress())
 		sort.Slice(rs, func(i, j int) bool { return rs[i].Count > rs[j].Count })
 		if len(rs) > p.TopK {
@@ -352,8 +442,8 @@ type linItem struct {
 }
 
 type linCorrParams struct {
-	Mus    []string  `json:"mus"`  // hex8 打包列表（统一 lam）
-	Lam    string    `json:"lam"`  // hex8
+	Mus    []string  `json:"mus"` // hex8 打包列表（统一 lam）
+	Lam    string    `json:"lam"` // hex8
 	Rounds int       `json:"rounds"`
 	Items  []linItem `json:"items"` // 逐候选携带来源 λ_out：各按其自己的 lam 计算
 }
@@ -398,8 +488,12 @@ func runLinCorr(w *eventWriter, p linCorrParams) {
 			seen[k][m] = struct{}{}
 			groups[k] = append(groups[k], m)
 		}
-		for _, k := range order {
-			rs := dl.LinCorr(groups[k], k.lam, p.Rounds, w.progress())
+		pg := newProgressGroup(len(order), w.progress())
+		for i, k := range order {
+			w.group("scan", i+1, len(order), maskLabel(k.lam),
+				fmt.Sprintf("%d 个 μ%s", len(groups[k]), hexPreview(groups[k], 4)))
+			rs := dl.LinCorr(groups[k], k.lam, p.Rounds, pg.cb())
+			pg.next()
 			for _, r := range rs {
 				outRows = append(outRows, outRowT{mu: hex32(r.Mu), q: r.Q, lam: hex32(k.lam)})
 			}
@@ -416,6 +510,8 @@ func runLinCorr(w *eventWriter, p linCorrParams) {
 		if err != nil {
 			fatalf(w, "mus 含非法 hex8")
 		}
+		w.group("scan", 1, 1, maskLabel(lam),
+			fmt.Sprintf("%d 个 μ%s · %d 轮", len(mus), hexPreview(mus, 4), p.Rounds))
 		rs := dl.LinCorr(mus, lam, p.Rounds, w.progress())
 		for _, r := range rs {
 			outRows = append(outRows, outRowT{mu: hex32(r.Mu), q: r.Q, lam: hex32(lam)})
@@ -456,6 +552,8 @@ func runMaskScan(w *eventWriter, p maskScanParams) {
 	}
 	t0 := time.Now()
 	w.emit(map[string]any{"type": "stage", "name": "scan"})
+	w.group("scan", 1, 1, deltaLabel(dx, dy),
+		fmt.Sprintf("%d 轮 · 单/双比特掩码全枚举 · 额外 %d 个", p.Rounds, len(extra)))
 	singles, pairs, extras := dl.MaskScan(dx, dy, p.Rounds, extra, w.progress())
 	dl.SortByAbsDesc(singles)
 	dl.SortByAbsDesc(pairs)
@@ -491,14 +589,93 @@ func threeCutCombos(deltas, mus []uint32) []pairIdx {
 }
 
 type deltaSrcItem struct {
-	Dx    string `json:"dx"`
-	Dy    string `json:"dy"`
-	Delta string `json:"delta"`
+	Dx      string   `json:"dx"`
+	Dy      string   `json:"dy"`
+	Delta   string   `json:"delta"`
+	P       *float64 `json:"p,omitempty"`       // 可选：STP 权重 2^-w 或①②精确 Pr
+	PSource string   `json:"pSource,omitempty"` // stp | exact；缺省视为 exact
 }
 
 type muSrcItem struct {
-	Lam string `json:"lam"`
-	Mu  string `json:"mu"`
+	Lam     string   `json:"lam"`
+	Mu      string   `json:"mu"`
+	Q       *float64 `json:"q,omitempty"`       // 可选：STP 权重 2^-w（幅值）或②精确 q
+	QSource string   `json:"qSource,omitempty"` // stp | exact；缺省视为 exact
+}
+
+// 三切 items 的中间表示：p/q 为 nil 表示需要现场补算（引擎枚举）。
+type dkey struct{ dx, dy uint16 }
+type lkey struct{ lam uint32 }
+
+type dItem struct {
+	dx, dy  uint16
+	delta   uint32
+	p       *float64
+	pSource string
+}
+
+type mItem struct {
+	lam, mu uint32
+	q       *float64
+	qSource string
+}
+
+type dGroupPlan struct {
+	key     dkey
+	indexes []int
+	missing []uint32 // 需要现场计数的 δ（p 缺省）
+}
+
+type mGroupPlan struct {
+	key     lkey
+	indexes []int
+	missing []uint32 // 需要现场补全的 μ（q 缺省）
+}
+
+func planDeltaGroups(items []dItem) []dGroupPlan {
+	groups := map[dkey]*dGroupPlan{}
+	order := []dkey{}
+	for i, it := range items {
+		k := dkey{it.dx, it.dy}
+		g, ok := groups[k]
+		if !ok {
+			g = &dGroupPlan{key: k}
+			groups[k] = g
+			order = append(order, k)
+		}
+		g.indexes = append(g.indexes, i)
+		if it.p == nil {
+			g.missing = append(g.missing, it.delta)
+		}
+	}
+	out := make([]dGroupPlan, len(order))
+	for i, k := range order {
+		out[i] = *groups[k]
+	}
+	return out
+}
+
+func planMuGroups(items []mItem) []mGroupPlan {
+	groups := map[lkey]*mGroupPlan{}
+	order := []lkey{}
+	for i, it := range items {
+		k := lkey{it.lam}
+		g, ok := groups[k]
+		if !ok {
+			g = &mGroupPlan{key: k}
+			groups[k] = g
+			order = append(order, k)
+		}
+		g.indexes = append(g.indexes, i)
+		if it.q == nil {
+			g.missing = append(g.missing, it.mu)
+		}
+	}
+	out := make([]mGroupPlan, len(order))
+	for i, k := range order {
+		out[i] = *groups[k]
+	}
+	return out
 }
 
 type threeCutParams struct {
@@ -520,15 +697,17 @@ type threeCutParams struct {
 }
 
 type threeCutRow struct {
-	Delta string  `json:"delta"`
-	Mu    string  `json:"mu"`
-	Dx    string  `json:"dx"` // 该行 δ 的来源 Δ_in（items 模式逐行回显；统一基准模式为表单值）
-	Dy    string  `json:"dy"`
-	Lam   string  `json:"lam"` // 该行 μ 的来源 λ_out
-	P     float64 `json:"p"`
-	B     float64 `json:"b"`
-	Q     float64 `json:"q"`
-	C     float64 `json:"c"` // p·b·q²
+	Delta   string  `json:"delta"`
+	Mu      string  `json:"mu"`
+	Dx      string  `json:"dx"` // 该行 δ 的来源 Δ_in（items 模式逐行回显；统一基准模式为表单值）
+	Dy      string  `json:"dy"`
+	Lam     string  `json:"lam"` // 该行 μ 的来源 λ_out
+	P       float64 `json:"p"`
+	B       float64 `json:"b"`
+	Q       float64 `json:"q"`
+	C       float64 `json:"c"`                  // p·b·q²
+	PSource string  `json:"p_source,omitempty"` // stp | exact | engine
+	QSource string  `json:"q_source,omitempty"`
 }
 
 func runThreeCut(w *eventWriter, p threeCutParams) {
@@ -584,6 +763,8 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 			fatalf(w, "deltas 含非法 hex8")
 		}
 		deltas = ds
+		w.group("p", 1, 1, deltaLabel(dx, dy),
+			fmt.Sprintf("%d 个 δ%s · %d 轮", len(ds), hexPreview(ds, 4), p.R1))
 		pRows = dl.DeltaCount(dx, dy, p.R1, ds, w.progress())
 	} else {
 		pRows = dl.DeltaDist(dx, dy, p.R1, 64, 10, w.progress())
@@ -591,6 +772,8 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 		for i, r := range pRows {
 			deltas[i] = r.Delta
 		}
+		w.group("p", 1, 1, deltaLabel(dx, dy),
+			fmt.Sprintf("抽样候选 %d 个%s · %d 轮", len(pRows), hexPreview(deltas, 4), p.R1))
 	}
 	prob := make(map[uint32]float64, len(pRows))
 	for _, r := range pRows {
@@ -599,6 +782,8 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 
 	// 阶段 q：μ → λ 相关系
 	w.emit(map[string]any{"type": "stage", "name": "q"})
+	w.group("q", 1, 1, maskLabel(lam),
+		fmt.Sprintf("%d 个 μ%s · %d 轮", len(mus), hexPreview(mus, 4), p.R2))
 	qRows := dl.LinCorr(mus, lam, p.R2, w.progress())
 	qval := make(map[uint32]float64, len(qRows))
 	for _, r := range qRows {
@@ -608,6 +793,8 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 	// 阶段 b：每个 (δ,μ) 的中段 keyless 相关度（并行）
 	w.emit(map[string]any{"type": "stage", "name": "b"})
 	combos := threeCutCombos(deltas, mus)
+	w.group("b", 1, 1, "中段 δ → μ",
+		fmt.Sprintf("%d δ × %d μ = %d 组合 · %d 轮", len(deltas), len(mus), len(combos), p.Rm))
 	bVal := make([]float64, len(combos))
 	{
 		sem := make(chan struct{}, clampJobs(0))
@@ -640,6 +827,7 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 			Delta: hex32(deltas[cb.di]), Mu: hex32(mus[cb.mi]),
 			Dx: fmt.Sprintf("%04x", dx), Dy: fmt.Sprintf("%04x", dy), Lam: hex32(lam),
 			P: pp, B: bVal[ci], Q: q, C: pp * bVal[ci] * q * q,
+			PSource: "engine", QSource: "engine",
 		}
 	}
 
@@ -667,13 +855,15 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 	// 阶段 c_total：整段 keyless 真值（分块并行，带进度）
 	w.emit(map[string]any{"type": "stage", "name": "c_total"})
 	lamX, lamY := dl.Unpack(lam)
+	w.group("c_total", 1, 1, fmt.Sprintf("%s → %s", deltaLabel(dx, dy), maskLabel(lam)),
+		fmt.Sprintf("整段 %d 轮 keyless", total))
 	cTotal := speck.DlCorrelationKeylessChunked(dx, dy, lamX, lamY, total, w.progress())
 
 	result := map[string]any{
 		"params": map[string]any{
 			"dx": fmt.Sprintf("%04x", dx), "dy": fmt.Sprintf("%04x", dy),
 			"lam": hex32(lam),
-			"r1": p.R1, "rm": p.Rm, "r2": p.R2, "mode": p.Mode,
+			"r1":  p.R1, "rm": p.Rm, "r2": p.R2, "mode": p.Mode,
 		},
 		"c_total_keyless": cTotal, "power2": power2(cTotal),
 		"rows": rows, "warnings": warnings,
@@ -694,11 +884,13 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 		if len(order) > p.TopK {
 			order = order[:p.TopK]
 		}
+		w.group("keyed", 1, 2, "keyed 中段（按 |c| 预选）",
+			fmt.Sprintf("top %d 对 × %d key · %d 轮", len(order), p.N, p.Rm))
 		keys := keygen.Keys22(p.N, p.Seed)
 		type keyAgg struct {
-			delta, mu string
+			delta, mu  string
 			sum, sumSq float64
-			cnt       int
+			cnt        int
 		}
 		aggs := make([]keyAgg, len(order))
 		for oi, ri := range order {
@@ -744,6 +936,8 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 			}
 		}
 		// keyed C_total（整段，逐 key 全枚举）
+		w.group("keyed", 2, 2, fmt.Sprintf("%s → %s", deltaLabel(dx, dy), maskLabel(lam)),
+			fmt.Sprintf("整段 keyed 真值 · %d key · %d 轮", p.N, total))
 		corrs := make([]float64, p.N)
 		for i := range keys {
 			wg.Add(1)
@@ -794,17 +988,18 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 	t0 := time.Now()
 	total := p.R1 + p.Rm + p.R2
 
-	// δ 候选项：items 优先，缺省时从 deltas[] + 顶层 dx/dy 合成（部分 items 也可混用）
-	type dItem struct {
-		dx, dy uint16
-		delta  uint32
-	}
+	// δ 候选项：items 优先，缺省时从 deltas[] + 顶层 dx/dy 合成（部分 items 也可混用）。
+	// 每项可带 p（STP 权重 2^-w 或①②精确值）；带 p 的不再现场计数。
 	dItems := make([]dItem, 0, len(p.DeltaItems))
 	if len(p.DeltaItems) > 0 {
 		if len(p.DeltaItems) > 256 {
 			fatalf(w, "deltaItems 最多 256 个")
 		}
-		seen := map[dItem]struct{}{}
+		type dkeyFull struct {
+			dx, dy uint16
+			delta  uint32
+		}
+		idx := map[dkeyFull]int{}
 		for _, it := range p.DeltaItems {
 			gx, e1 := parseHex16(it.Dx)
 			gy, e2 := parseHex16(it.Dy)
@@ -812,12 +1007,30 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 			if e1 != nil || e2 != nil || e3 != nil {
 				fatalf(w, "deltaItems 含非法 hex（dx/dy hex4，delta hex8）")
 			}
-			key := dItem{gx, gy, d}
-			if _, dup := seen[key]; dup {
+			src := it.PSource
+			if it.P != nil {
+				if math.IsNaN(*it.P) || *it.P < 0 || *it.P > 1 {
+					fatalf(w, "deltaItems.p 必须在 0..1")
+				}
+				if src == "" {
+					src = "exact"
+				}
+				if src != "stp" && src != "exact" {
+					fatalf(w, "deltaItems.pSource 必须是 stp 或 exact")
+				}
+			} else if src != "" {
+				fatalf(w, "deltaItems.pSource 需要配合 p")
+			}
+			key := dkeyFull{gx, gy, d}
+			if i, dup := idx[key]; dup {
+				// 重复项优先保留带 p 的（前端已按来源去重，这里兜底）
+				if dItems[i].p == nil && it.P != nil {
+					dItems[i].p, dItems[i].pSource = it.P, src
+				}
 				continue
 			}
-			seen[key] = struct{}{}
-			dItems = append(dItems, key)
+			idx[key] = len(dItems)
+			dItems = append(dItems, dItem{dx: gx, dy: gy, delta: d, p: it.P, pSource: src})
 		}
 	} else {
 		dx, e1 := parseHex16(p.Dx)
@@ -830,33 +1043,48 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 			fatalf(w, "deltas 含非法 hex8 或为空")
 		}
 		for _, d := range ds {
-			dItems = append(dItems, dItem{dx, dy, d})
+			dItems = append(dItems, dItem{dx: dx, dy: dy, delta: d})
 		}
 	}
 
-	// μ 候选项：同上，缺省时从 mus[] + 顶层 lam 合成
-	type mItem struct {
-		lam uint32
-		mu  uint32
-	}
+	// μ 候选项：同上，缺省时从 mus[] + 顶层 lam 合成。
+	// 每项可带 q（STP 权重幅值 2^-w 或②精确相关度）。
 	mItems := make([]mItem, 0, len(p.MuItems))
 	if len(p.MuItems) > 0 {
 		if len(p.MuItems) > 256 {
 			fatalf(w, "muItems 最多 256 个")
 		}
-		seen := map[mItem]struct{}{}
+		type mkeyFull struct{ lam, mu uint32 }
+		idx := map[mkeyFull]int{}
 		for _, it := range p.MuItems {
 			l, e1 := parseHex32(it.Lam)
 			m, e2 := parseHex32(it.Mu)
 			if e1 != nil || e2 != nil {
 				fatalf(w, "muItems 含非法 hex8（lam/mu）")
 			}
-			key := mItem{l, m}
-			if _, dup := seen[key]; dup {
+			src := it.QSource
+			if it.Q != nil {
+				if math.IsNaN(*it.Q) || *it.Q < -1 || *it.Q > 1 {
+					fatalf(w, "muItems.q 必须在 -1..1")
+				}
+				if src == "" {
+					src = "exact"
+				}
+				if src != "stp" && src != "exact" {
+					fatalf(w, "muItems.qSource 必须是 stp 或 exact")
+				}
+			} else if src != "" {
+				fatalf(w, "muItems.qSource 需要配合 q")
+			}
+			key := mkeyFull{l, m}
+			if i, dup := idx[key]; dup {
+				if mItems[i].q == nil && it.Q != nil {
+					mItems[i].q, mItems[i].qSource = it.Q, src
+				}
 				continue
 			}
-			seen[key] = struct{}{}
-			mItems = append(mItems, key)
+			idx[key] = len(mItems)
+			mItems = append(mItems, mItem{lam: l, mu: m, q: it.Q, qSource: src})
 		}
 	} else {
 		lam, e1 := parseHex32(p.Lam)
@@ -868,61 +1096,102 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 			fatalf(w, "mus 含非法 hex8 或为空")
 		}
 		for _, m := range ms {
-			mItems = append(mItems, mItem{lam, m})
+			mItems = append(mItems, mItem{lam: lam, mu: m})
 		}
 	}
 
-	// 阶段 p：按 (dx,dy) 分组精确计数
+	// 阶段 p：按 (dx,dy) 分组；带 p 的（STP/精确枚举）直接用，缺的才现场计数。
 	w.emit(map[string]any{"type": "stage", "name": "p"})
-	type dkey struct{ dx, dy uint16 }
-	dGroups := map[dkey][]uint32{}
-	dOrder := []dkey{}
-	for _, it := range dItems {
-		k := dkey{it.dx, it.dy}
-		if _, ok := dGroups[k]; !ok {
-			dGroups[k] = nil
-			dOrder = append(dOrder, k)
+	dPlans := planDeltaGroups(dItems)
+	computingP := 0
+	for _, g := range dPlans {
+		if len(g.missing) > 0 {
+			computingP++
 		}
-		dGroups[k] = append(dGroups[k], it.delta)
+	}
+	var pProgress *progressGroup
+	if computingP > 0 {
+		pProgress = newProgressGroup(computingP, w.progress())
 	}
 	prob := map[dkey]map[uint32]float64{}
-	pDone := 0
-	pTotal := len(dItems)
-	for _, k := range dOrder {
-		gd := dGroups[k]
-		off := pDone
-		rs := dl.DeltaCount(k.dx, k.dy, p.R1, gd, func(done, tot int) {
-			w.emit(map[string]any{"type": "progress", "done": off + done, "total": pTotal})
-		})
-		pDone += len(gd)
-		m := make(map[uint32]float64, len(rs))
-		for _, r := range rs {
-			m[r.Delta] = r.Prob
+	pSource := map[dkey]map[uint32]string{}
+	for gi, g := range dPlans {
+		prob[g.key] = make(map[uint32]float64, len(g.indexes))
+		pSource[g.key] = make(map[uint32]string, len(g.indexes))
+		nCached := len(g.indexes) - len(g.missing)
+		for _, ii := range g.indexes {
+			it := dItems[ii]
+			if it.p != nil {
+				prob[g.key][it.delta] = *it.p
+				pSource[g.key][it.delta] = it.pSource
+			}
 		}
-		prob[k] = m
+		var detail string
+		switch {
+		case len(g.missing) == 0:
+			detail = fmt.Sprintf("%d 个 δ · p 取自 STP/枚举，跳过计数", len(g.indexes))
+		case nCached == 0:
+			detail = fmt.Sprintf("%d 个 δ%s · %d 轮", len(g.indexes), hexPreview(g.missing, 4), p.R1)
+		default:
+			detail = fmt.Sprintf("%d 个 δ · %d 个用已有值，%d 个现场枚举",
+				len(g.indexes), nCached, len(g.missing))
+		}
+		w.group("p", gi+1, len(dPlans), deltaLabel(g.key.dx, g.key.dy), detail)
+		if len(g.missing) > 0 {
+			rs := dl.DeltaCount(g.key.dx, g.key.dy, p.R1, g.missing, pProgress.cb())
+			pProgress.next()
+			for _, r := range rs {
+				prob[g.key][r.Delta] = r.Prob
+				pSource[g.key][r.Delta] = "engine"
+			}
+		}
 	}
 
-	// 阶段 q：按 lam 分组
+	// 阶段 q：按 lam 分组；带 q 的（STP/精确枚举）直接用，缺的才现场补全。
 	w.emit(map[string]any{"type": "stage", "name": "q"})
-	type lkey struct{ lam uint32 }
-	lGroups := map[lkey][]uint32{}
-	lOrder := []lkey{}
-	for _, it := range mItems {
-		k := lkey{it.lam}
-		if _, ok := lGroups[k]; !ok {
-			lGroups[k] = nil
-			lOrder = append(lOrder, k)
+	mPlans := planMuGroups(mItems)
+	computingQ := 0
+	for _, g := range mPlans {
+		if len(g.missing) > 0 {
+			computingQ++
 		}
-		lGroups[k] = append(lGroups[k], it.mu)
+	}
+	var qProgress *progressGroup
+	if computingQ > 0 {
+		qProgress = newProgressGroup(computingQ, w.progress())
 	}
 	qval := map[lkey]map[uint32]float64{}
-	for _, k := range lOrder {
-		rs := dl.LinCorr(lGroups[k], k.lam, p.R2, w.progress())
-		m := make(map[uint32]float64, len(rs))
-		for _, r := range rs {
-			m[r.Mu] = r.Q
+	qSource := map[lkey]map[uint32]string{}
+	for gi, g := range mPlans {
+		qval[g.key] = make(map[uint32]float64, len(g.indexes))
+		qSource[g.key] = make(map[uint32]string, len(g.indexes))
+		nCached := len(g.indexes) - len(g.missing)
+		for _, ii := range g.indexes {
+			it := mItems[ii]
+			if it.q != nil {
+				qval[g.key][it.mu] = *it.q
+				qSource[g.key][it.mu] = it.qSource
+			}
 		}
-		qval[k] = m
+		var detail string
+		switch {
+		case len(g.missing) == 0:
+			detail = fmt.Sprintf("%d 个 μ · q 取自 STP/枚举，跳过计数", len(g.indexes))
+		case nCached == 0:
+			detail = fmt.Sprintf("%d 个 μ%s · %d 轮", len(g.indexes), hexPreview(g.missing, 4), p.R2)
+		default:
+			detail = fmt.Sprintf("%d 个 μ · %d 个用已有值，%d 个现场枚举",
+				len(g.indexes), nCached, len(g.missing))
+		}
+		w.group("q", gi+1, len(mPlans), maskLabel(g.key.lam), detail)
+		if len(g.missing) > 0 {
+			rs := dl.LinCorr(g.missing, g.key.lam, p.R2, qProgress.cb())
+			qProgress.next()
+			for _, r := range rs {
+				qval[g.key][r.Mu] = r.Q
+				qSource[g.key][r.Mu] = "engine"
+			}
+		}
 	}
 
 	// 阶段 b：每个 (δ, μ) 组合的中段相关度（并行）
@@ -934,6 +1203,8 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 			combos = append(combos, combo{di, mi})
 		}
 	}
+	w.group("b", 1, 1, "中段 δ → μ",
+		fmt.Sprintf("%d δ × %d μ = %d 组合 · %d 轮", len(dItems), len(mItems), len(combos), p.Rm))
 	bVal := make([]float64, len(combos))
 	{
 		sem := make(chan struct{}, clampJobs(0))
@@ -965,10 +1236,19 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 		d, m := dItems[cb.di], mItems[cb.mi]
 		pp := prob[dkey{d.dx, d.dy}][d.delta]
 		q := qval[lkey{m.lam}][m.mu]
+		ps := pSource[dkey{d.dx, d.dy}][d.delta]
+		if ps == "" {
+			ps = "engine"
+		}
+		qs := qSource[lkey{m.lam}][m.mu]
+		if qs == "" {
+			qs = "engine"
+		}
 		rows[ci] = threeCutRow{
 			Delta: hex32(d.delta), Mu: hex32(m.mu),
 			Dx: fmt.Sprintf("%04x", d.dx), Dy: fmt.Sprintf("%04x", d.dy), Lam: hex32(m.lam),
 			P: pp, B: bVal[ci], Q: q, C: pp * bVal[ci] * q * q,
+			PSource: ps, QSource: qs,
 		}
 	}
 
@@ -994,7 +1274,10 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 
 	// 阶段 totals：整段 keyless 真值按 (Δ_in, λ_out) 来源对逐对计算（上限 8 对）
 	pairSeen := map[string]struct{}{}
-	type pair struct{ dx, dy uint16; lam uint32 }
+	type pair struct {
+		dx, dy uint16
+		lam    uint32
+	}
 	var pairs []pair
 	for _, cb := range combos {
 		d, m := dItems[cb.di], mItems[cb.mi]
@@ -1010,9 +1293,14 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 	}
 	w.emit(map[string]any{"type": "stage", "name": "c_total"})
 	totals := make([]map[string]any, 0, len(pairs))
-	for _, pr := range pairs {
+	totalProgress := newProgressGroup(len(pairs), w.progress())
+	for i, pr := range pairs {
+		w.group("c_total", i+1, len(pairs),
+			fmt.Sprintf("%s → %s", deltaLabel(pr.dx, pr.dy), maskLabel(pr.lam)),
+			fmt.Sprintf("整段 %d 轮 keyless", total))
 		lamX, lamY := dl.Unpack(pr.lam)
-		c := speck.DlCorrelationKeylessChunked(pr.dx, pr.dy, lamX, lamY, total, w.progress())
+		c := speck.DlCorrelationKeylessChunked(pr.dx, pr.dy, lamX, lamY, total, totalProgress.cb())
+		totalProgress.next()
 		totals = append(totals, map[string]any{
 			"dx": fmt.Sprintf("%04x", pr.dx), "dy": fmt.Sprintf("%04x", pr.dy), "lam": hex32(pr.lam),
 			"c": c, "power2": power2(c),
@@ -1043,6 +1331,8 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 		if len(order) > p.TopK {
 			order = order[:p.TopK]
 		}
+		w.group("keyed", 1, 2, "keyed 中段（按 |c| 预选）",
+			fmt.Sprintf("top %d 对 × %d key · %d 轮", len(order), p.N, p.Rm))
 		keys := keygen.Keys22(p.N, p.Seed)
 		type keyAgg struct {
 			delta, mu  string
@@ -1098,6 +1388,9 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 		}
 		keyed := map[string]any{"n": p.N, "seed": p.Seed, "top_rows": outKey}
 		if len(pairs) == 1 {
+			w.group("keyed", 2, 2,
+				fmt.Sprintf("%s → %s", deltaLabel(pairs[0].dx, pairs[0].dy), maskLabel(pairs[0].lam)),
+				fmt.Sprintf("整段 keyed 真值 · %d key · %d 轮", p.N, total))
 			lamX, lamY := dl.Unpack(pairs[0].lam)
 			corrs := make([]float64, p.N)
 			for i := range keys {
@@ -1118,6 +1411,9 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 			keyed["c_total_mean"] = mean
 			keyed["power2"] = power2(mean)
 			keyed["std"] = std
+		} else {
+			w.group("keyed", 2, 2, "整段 keyed 真值",
+				fmt.Sprintf("多来源对（%d 个），跳过逐 key 全枚举", len(pairs)))
 		}
 		result["keyed"] = keyed
 	}

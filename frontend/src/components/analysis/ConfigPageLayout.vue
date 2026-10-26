@@ -12,11 +12,11 @@
       </div>
     </header>
 
-    <div class="page-body">
+    <div class="page-body" :class="{ 'no-summary': !hasSummary }">
       <div class="content-col">
         <slot name="content"></slot>
       </div>
-      <aside class="summary-col">
+      <aside v-if="hasSummary" class="summary-col">
         <div class="summary-sticky">
           <slot name="summary"></slot>
         </div>
@@ -26,12 +26,18 @@
 </template>
 
 <script setup lang="ts">
+import { computed, useSlots } from 'vue'
+
 interface Props {
   title: string
   subtitle?: string
 }
 
 defineProps<Props>()
+
+// 没有 #summary 槽时不再保留 264px 空列，内容（表格）占满整行
+const slots = useSlots()
+const hasSummary = computed(() => Boolean(slots.summary))
 </script>
 
 <style scoped lang="scss">
@@ -113,6 +119,11 @@ defineProps<Props>()
   grid-template-columns: 1fr 264px;
   gap: 22px;
   align-items: start;
+
+  // 无右侧摘要时内容占满（高优先级于媒体查询里的两栏规则）
+  &.no-summary {
+    grid-template-columns: 1fr;
+  }
 }
 
 .content-col {

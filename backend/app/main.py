@@ -53,15 +53,18 @@ async def validation_exception_handler(request, exc):
 async def log_requests(request: Request, call_next):
     # 请求级访问日志：方法 路径 → 状态码 + 耗时；/health 之类的探活不打，避免刷屏
     import time
-    if request.url.path in ("/health", "/") or request.url.path.startswith("/docs"):
+    path = request.url.path
+    if path in ("/health", "/") or path.startswith("/docs"):
         return await call_next(request)
+    # 前端每 2s 轮询作业状态 + CORS 预检：都是噪声，降到 DEBUG
+    quiet = request.method == "OPTIONS" or path.startswith("/analyze/dl-research/jobs/")
     t0 = time.perf_counter()
     response = await call_next(request)
     dur_ms = (time.perf_counter() - t0) * 1000
-    logger.info(f"{request.method} {request.url.path} -> {response.status_code} ({dur_ms:.0f}ms)")
-    if "/analyze/algebric" in request.url.path:
-        body = await request.body()
-        logger.debug(f"原始 Body: {body.decode(errors='replace')[:500]}")
+    log = logger.debug if quiet else logger.info
+    log(f"{request.method} {path} -> {response.status_code} ({dur_ms:.0f}ms)")
+    # 注意：不要在 call_next 之后读 request.body()——下游可能已消费请求流，
+    # 再读会阻塞等 http.disconnect 或抛 Stream consumed（原 /analyze/algebric 分支已移除）。
     return response
 
 if __name__ == "__main__":

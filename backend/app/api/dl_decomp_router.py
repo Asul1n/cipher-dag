@@ -6,6 +6,7 @@ import math
 import os
 import re
 import sys
+import time
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Body, HTTPException
@@ -131,13 +132,16 @@ async def start_dl_decomposition(payload: dict = Body(...)):
               "rounds": rounds, "split_round": split_round}
 
     def runner(progress_cb):
-        return _run({**params, "progress_cb": progress_cb})
+        t0 = time.time()
+        result = _run({**params, "progress_cb": progress_cb})
+        logger.info(f"DL 分解完成 · 耗时 {time.time() - t0:.1f}s")
+        return result
 
     try:
-        job_id = jobs.start(runner, params)
+        job_id = jobs.start(runner, {"subcommand": "dl-decomp", **params})
     except jobs.BusyError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    logger.info(f"DL 分解作业已启动: {job_id} {params}")
+    logger.info(f"DL 分解作业启动 · {params}")
     return {"job_id": job_id}
 
 
