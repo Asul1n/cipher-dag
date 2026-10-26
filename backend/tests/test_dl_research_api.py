@@ -62,15 +62,44 @@ def test_correlate_rejects_bad_mode():
     assert res.status_code == 400
 
 
-def test_three_cut_rejects_combo_over_500(monkeypatch):
-    # 各列表 ≤256（不触发明细校验），但组合 100×100=10000 > 500
+def test_three_cut_rejects_combo_over_5000(monkeypatch):
+    # 各列表 ≤5000（不触发明细校验），但组合 100×100=10000 > 5000
     res = client.post("/analyze/dl-research/three-cut", json={
         "inputDiff": {"x": "0211", "y": "0a04"},
         "lam": "60207020", "r1": 3, "rm": 6, "r2": 2,
         "mus": [f"{i:08x}" for i in range(100)],
         "deltas": [f"{i:08x}" for i in range(100)]})
     assert res.status_code == 400
-    assert "500" in res.json()["detail"]
+    assert "5000" in res.json()["detail"]
+
+
+def test_three_cut_accepts_4x1000_items(monkeypatch):
+    """4 个 δ × 1000 个 μ = 4000 组合：列表与组合数都在新上限 5000 内。"""
+    from app.api import dl_research_router as router
+
+    captured = {}
+
+    def fake_run(subcommand, params, on_event=None, timeout_s=None, log_path=None):
+        captured.update(params)
+        return {"type": "result"}
+
+    monkeypatch.setattr(router, "run_engine", fake_run)
+    res = client.post("/analyze/dl-research/three-cut", json={
+        "r1": 3, "rm": 2, "r2": 2,
+        "deltaItems": [
+            {"dx": "2800", "dy": "0010", "delta": "840a8000"},
+            {"dx": "2800", "dy": "0010", "delta": "80008001"},
+            {"dx": "0211", "dy": "0a04", "delta": "80008000"},
+            {"dx": "0a04", "dy": "0211", "delta": "81008102"},
+        ],
+        "muItems": [
+            {"lam": "00040004", "mu": f"{i:08x}"} for i in range(1000)
+        ],
+    })
+    assert res.status_code == 200
+    _wait_done(res.json()["job_id"])
+    assert len(captured["deltaItems"]) == 4
+    assert len(captured["muItems"]) == 1000
 
 
 def test_correlate_job_roundtrip(monkeypatch):
@@ -288,7 +317,7 @@ def test_three_cut_validates_n_and_topk(monkeypatch):
         "lam": "60207020", "r1": 3, "rm": 6, "r2": 2,
         "mus": ["00020000"], "deltas": ["80008000"]}
 
-    for bad in ({"n": 0}, {"n": 1001}, {"topK": 0}, {"topK": -1}, {"topK": 501}):
+    for bad in ({"n": 0}, {"n": 1001}, {"topK": 0}, {"topK": -1}, {"topK": 5001}):
         res = client.post("/analyze/dl-research/three-cut", json={**base, **bad})
         assert res.status_code == 400, bad
 

@@ -41,7 +41,8 @@ router = APIRouter(tags=["dl-research"])
 _BASELINES_PATH = Path(__file__).resolve().parent / "dl_baselines.json"
 # 每个作业一份 NDJSON 事件日志（进度/阶段/逐 key/结果），出问题可整段回放。
 _JOBS_LOG_DIR = Path(__file__).resolve().parents[2] / "logs" / "jobs"
-MAX_COMBOS = 500
+MAX_COMBOS = 5000
+MAX_ITEMS = 5000
 MAX_N_KEYS = 1000
 _HEX8_LEN = 8
 _HEX_CHARS = set("0123456789abcdefABCDEF")
@@ -132,8 +133,8 @@ def _parse_hex8_list(values: Any, field: str, required: bool) -> list:
         return []
     if not isinstance(values, list) or not values:
         raise HTTPException(status_code=400, detail=f"{field} 必须是非空列表")
-    if len(values) > 256:
-        raise HTTPException(status_code=400, detail=f"{field} 最多 256 个")
+    if len(values) > MAX_ITEMS:
+        raise HTTPException(status_code=400, detail=f"{field} 最多 {MAX_ITEMS} 个")
     out = []
     for v in values:
         if not isinstance(v, str) or not v or len(v) > _HEX8_LEN or not all(c in _HEX_CHARS for c in v):
@@ -509,8 +510,8 @@ async def start_delta_dist(payload: dict = Body(...)):
         params["deltas"] = _parse_hex8_list(payload["deltas"], "deltas", required=False)
     if payload.get("items"):
         items = payload["items"]
-        if not isinstance(items, list) or len(items) > 256:
-            raise HTTPException(status_code=400, detail="items 必须是 ≤256 的列表")
+        if not isinstance(items, list) or len(items) > MAX_ITEMS:
+            raise HTTPException(status_code=400, detail=f"items 必须是 ≤{MAX_ITEMS} 的列表")
         norm = []
         for it in items:
             if not isinstance(it, dict):
@@ -535,8 +536,8 @@ async def start_lin_corr(payload: dict = Body(...)):
     # items 模式：逐候选携带来源 λ_out（导入 μ 各按其 trail 的 λ_out 计算）
     if payload.get("items"):
         items = payload["items"]
-        if not isinstance(items, list) or len(items) > 256:
-            raise HTTPException(status_code=400, detail="items 必须是 ≤256 的列表")
+        if not isinstance(items, list) or len(items) > MAX_ITEMS:
+            raise HTTPException(status_code=400, detail=f"items 必须是 ≤{MAX_ITEMS} 的列表")
         norm = []
         for it in items:
             if not isinstance(it, dict):
@@ -584,8 +585,8 @@ async def start_three_cut(payload: dict = Body(...)):
     if payload.get("deltaItems") or payload.get("muItems"):
         for field, keys in (("deltaItems", ("dx", "dy", "delta")), ("muItems", ("lam", "mu"))):
             items = payload.get(field) or []
-            if not isinstance(items, list) or len(items) > 256:
-                raise HTTPException(status_code=400, detail=f"{field} 必须是 ≤256 的列表")
+            if not isinstance(items, list) or len(items) > MAX_ITEMS:
+                raise HTTPException(status_code=400, detail=f"{field} 必须是 ≤{MAX_ITEMS} 的列表")
             norm = []
             for it in items:
                 if not isinstance(it, dict):

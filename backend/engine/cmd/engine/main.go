@@ -33,6 +33,9 @@ import (
 
 const defaultSeed = 20261008
 
+// maxItems 是单个列表（δ/μ/items 等）的提交上限；组合数另由后端 MAX_COMBOS 限制。
+const maxItems = 5000
+
 // ---------- 事件输出 ----------
 
 type eventWriter struct {
@@ -440,8 +443,8 @@ func runDeltaDist(w *eventWriter, p deltaDistParams) {
 
 	switch {
 	case len(p.Items) > 0:
-		if len(p.Items) > 256 {
-			fatalf(w, "items 最多 256 个")
+		if len(p.Items) > maxItems {
+			fatalf(w, "items 最多 %d 个", maxItems)
 		}
 		mode = "items"
 		// 按 (dx,dy) 分组，组内一次 DeltaCount；跨组累进进度
@@ -486,8 +489,8 @@ func runDeltaDist(w *eventWriter, p deltaDistParams) {
 		}
 
 	case len(p.Deltas) > 0:
-		if len(p.Deltas) > 256 {
-			fatalf(w, "deltas 最多 256 个")
+		if len(p.Deltas) > maxItems {
+			fatalf(w, "deltas 最多 %d 个", maxItems)
 		}
 		mode = "explicit"
 		cands, _ := parseHex32List(p.Deltas)
@@ -585,8 +588,8 @@ func runLinCorr(w *eventWriter, p linCorrParams) {
 	var outRows []outRowT
 	if len(p.Items) > 0 {
 		// items 模式：按 lam 分组，各组一次 LinCorr；行回显 lam
-		if len(p.Items) > 256 {
-			fatalf(w, "items 最多 256 个")
+		if len(p.Items) > maxItems {
+			fatalf(w, "items 最多 %d 个", maxItems)
 		}
 		type lkey struct{ lam uint32 }
 		groups := map[lkey][]uint32{}
@@ -621,8 +624,8 @@ func runLinCorr(w *eventWriter, p linCorrParams) {
 			}
 		}
 	} else {
-		if len(p.Mus) == 0 || len(p.Mus) > 256 {
-			fatalf(w, "mus 数量须在 1..256")
+		if len(p.Mus) == 0 || len(p.Mus) > maxItems {
+			fatalf(w, "mus 数量须在 1..%d", maxItems)
 		}
 		lam, err := parseHex32(p.Lam)
 		if err != nil {
@@ -655,7 +658,7 @@ type maskScanParams struct {
 	Dx     string   `json:"dx"`
 	Dy     string   `json:"dy"`
 	Rounds int      `json:"rounds"`
-	Extra  []string `json:"extra"` // 额外掩码 hex8，≤256
+	Extra  []string `json:"extra"` // 额外掩码 hex8，最多 maxItems 个
 }
 
 func runMaskScan(w *eventWriter, p maskScanParams) {
@@ -667,8 +670,8 @@ func runMaskScan(w *eventWriter, p maskScanParams) {
 	if p.Rounds < 1 || p.Rounds > 12 {
 		fatalf(w, "rounds 必须在 1..12")
 	}
-	if len(p.Extra) > 256 {
-		fatalf(w, "extra 掩码最多 256 个")
+	if len(p.Extra) > maxItems {
+		fatalf(w, "extra 掩码最多 %d 个", maxItems)
 	}
 	extra, err := parseHex32List(p.Extra)
 	if err != nil {
@@ -859,8 +862,8 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 	if p.R1 < 1 || p.Rm < 1 || p.R2 < 1 || p.R1+p.Rm+p.R2 > 12 {
 		fatalf(w, "r1/rm/r2 必须 ≥1 且总和 ≤12")
 	}
-	if len(p.Mus) == 0 || len(p.Mus) > 256 {
-		fatalf(w, "mus 必填且 ≤256 个")
+	if len(p.Mus) == 0 || len(p.Mus) > maxItems {
+		fatalf(w, "mus 必填且 ≤%d 个", maxItems)
 	}
 	mus, err := parseHex32List(p.Mus)
 	if err != nil {
@@ -1110,8 +1113,8 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 	// 每项可带 p（STP 权重 2^-w 或①②精确值）；带 p 的不再现场计数。
 	dItems := make([]dItem, 0, len(p.DeltaItems))
 	if len(p.DeltaItems) > 0 {
-		if len(p.DeltaItems) > 256 {
-			fatalf(w, "deltaItems 最多 256 个")
+		if len(p.DeltaItems) > maxItems {
+			fatalf(w, "deltaItems 最多 %d 个", maxItems)
 		}
 		type dkeyFull struct {
 			dx, dy uint16
@@ -1169,8 +1172,8 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 	// 每项可带 q（STP 权重幅值 2^-w 或②精确相关度）。
 	mItems := make([]mItem, 0, len(p.MuItems))
 	if len(p.MuItems) > 0 {
-		if len(p.MuItems) > 256 {
-			fatalf(w, "muItems 最多 256 个")
+		if len(p.MuItems) > maxItems {
+			fatalf(w, "muItems 最多 %d 个", maxItems)
 		}
 		type mkeyFull struct{ lam, mu uint32 }
 		idx := map[mkeyFull]int{}
