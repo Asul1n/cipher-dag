@@ -137,24 +137,21 @@
 
         <ConfigCard title="搜索参数" cardId="fixed-search-params" :index="3" :defaultCollapsed="true">
           <div class="param-grid">
-            <ParamCard label="搜索深度" unit="轮" hint="范围 1-32">
+            <ParamCard label="搜索深度" unit="轮" hint="与密码设置轮数一致；修改会弹窗同步">
               <el-input-number
-                v-model="store.fixedParams.searchDepth"
-                :min="1" :max="32" :step="1"
+                v-model="searchDepth"
+                :min="1" :max="64" :step="1"
+                class="full-width"
+                @change="onDepthChange"
+              />
+            </ParamCard>
+            <ParamCard label="概率阈值" unit="2^-N" hint="2^-N；0 = 不限；只保留 weight ≤ N 的轨迹">
+              <el-input-number
+                v-model="store.fixedParams.weightThreshold"
+                :min="0" :max="64" :step="1"
                 class="full-width"
               />
             </ParamCard>
-            <ParamCard label="最大活跃 S-box 数" unit="个" hint="范围 0-100">
-              <el-input-number
-                v-model="store.fixedParams.maxActiveSBoxes"
-                :min="0" :max="100" :step="1"
-                class="full-width"
-              />
-            </ParamCard>
-          </div>
-          <div class="threshold-row">
-            <label class="group-label">概率阈值</label>
-            <el-input v-model="store.fixedParams.threshold" placeholder="例如: 2^-32" />
           </div>
 
           <div class="strategy-row">
@@ -171,17 +168,6 @@
                 </el-radio>
               </el-radio-group>
             </div>
-
-            <ParamCard
-              label="权重阈值"
-              hint="只列 weight ≤ 该值的路径；0 = 不限（只给最好的 N 条）。仅“输出自由 + 枚举”时生效"
-            >
-              <el-input-number
-                v-model="store.fixedParams.weightThreshold"
-                :min="0" :max="64" :step="1"
-                class="full-width"
-              />
-            </ParamCard>
           </div>
         </ConfigCard>
 
@@ -236,7 +222,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { VideoPlay, Plus } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAnalysisStore } from '@/stores/useAnalysisStore'
 import { useConstraintStore } from '@/stores/useConstraintStore'
 import { useProjectStore } from '@/stores/useProjectStore'
@@ -271,6 +257,35 @@ const showTemplates = ref(false)
 
 // 分支数来自基本参数配置
 const branchNum = computed(() => projectStore.config.branchNum)
+
+/** 搜索深度 = 密码设置轮数（单一事实源）；修改时弹窗同步。 */
+const searchDepth = ref(projectStore.config.roundNum)
+watch(() => projectStore.config.roundNum, (v) => {
+  searchDepth.value = v
+})
+
+async function onDepthChange(value: number | null | undefined) {
+  const cur = projectStore.config.roundNum
+  const next = Number(value)
+  if (!Number.isFinite(next) || next < 1 || next > 64) {
+    searchDepth.value = cur
+    return
+  }
+  if (next === cur) return
+  try {
+    await ElMessageBox.confirm(
+      `搜索深度必须与密码设置轮数一致。是否将密码轮数从 ${cur} 改为 ${next}？`,
+      '同步修改密码轮数',
+      { type: 'warning', confirmButtonText: '同步修改', cancelButtonText: '取消' },
+    )
+    projectStore.updateConfig({ roundNum: next })
+    searchDepth.value = next
+    ElMessage.success(`密码轮数已更新为 ${next}`)
+  } catch {
+    // 取消：回退到密码设置的原轮数
+    searchDepth.value = cur
+  }
+}
 
 function makeBranches(): Array<{ value: string; format: 'hex' | 'bin' | 'dec' }> {
   return Array.from({ length: branchNum.value }, () => ({ value: '', format: 'hex' }))
@@ -345,13 +360,13 @@ const summaryItems = computed(() => [
   { label: store.fixedParams.analysisType === 'linear' ? '输入掩码' : '输入差分', value: currentInputDisplay() },
   { label: store.fixedParams.analysisType === 'linear' ? '输出掩码' : '输出差分', value: currentOutputDisplay() },
   { label: '搜索策略', value: store.fixedParams.fixedStrategy === 'optimal' ? '只求最优' : '枚举所有轨迹' },
-  { label: '权重阈值', value: weightThresholdDisplay() },
+  { label: '概率阈值', value: weightThresholdDisplay() },
   { label: '轮数', value: `${projectStore.config.roundNum} 轮` }
 ])
 
 function weightThresholdDisplay(): string {
   const t = store.fixedParams.weightThreshold
-  return t > 0 ? String(t) : '不限'
+  return t > 0 ? `2^-${t}` : '不限'
 }
 
 function currentInputDisplay(): string {
@@ -524,9 +539,7 @@ function buildFixedPath(): FixedPathParams {
     const params: FixedPathParams = {
       domain: store.fixedParams.analysisType === 'linear' ? 'linear' : 'differential',
       inputMode: 'branch',
-      searchDepth: store.fixedParams.searchDepth,
-      maxActiveSBoxes: store.fixedParams.maxActiveSBoxes,
-      threshold: store.fixedParams.threshold,
+      searchDepth: projectStore.config.roundNum,
       fixedStrategy: store.fixedParams.fixedStrategy,
       weightThreshold: store.fixedParams.weightThreshold,
     }
@@ -538,9 +551,7 @@ function buildFixedPath(): FixedPathParams {
   const params: FixedPathParams = {
     domain: store.fixedParams.analysisType === 'linear' ? 'linear' : 'differential',
     inputMode: 'state',
-    searchDepth: store.fixedParams.searchDepth,
-    maxActiveSBoxes: store.fixedParams.maxActiveSBoxes,
-    threshold: store.fixedParams.threshold,
+    searchDepth: projectStore.config.roundNum,
     fixedStrategy: store.fixedParams.fixedStrategy,
     weightThreshold: store.fixedParams.weightThreshold,
   }
@@ -672,35 +683,12 @@ async function submitAnalysis() {
   margin-bottom: $spacing-lg;
 }
 
-.threshold-row {
-  margin-top: $spacing-lg;
-  padding-top: $spacing-lg;
-  border-top: 1px solid var(--border);
-
-  :deep(.el-input__wrapper) {
-    box-shadow: 0 0 0 1px var(--border) inset !important;
-    border-radius: var(--radius-sm);
-
-    &.is-focus {
-      box-shadow: 0 0 0 1px $color-primary inset !important;
-    }
-  }
-}
-
-.inline-constraints {
-  .constraint-toolbar {
-    display: flex;
-    gap: $spacing-sm;
-    margin-bottom: $spacing-lg;
-  }
-}
-
 .strategy-row {
   margin-top: $spacing-lg;
   padding-top: $spacing-lg;
   border-top: 1px solid var(--border);
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: $spacing-lg;
   align-items: start;
 }

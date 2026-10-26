@@ -11,19 +11,14 @@ export const useAnalysisStore = defineStore('analysisStore', {
         },
         fixedParams: {
             analysisType: 'diff',
-            searchDepth: 8,
-            threshold: '2^-32',
             inputDiff: '0x0001',
             outputDiff: '0x1000',
             // 固定哪端：'input' 只固定输入 | 'output' 只固定输出 | 'both' 两端都固定
             fixedSide: 'both' as 'input' | 'output' | 'both',
-            // 搜索策略：'enumerate' 枚举从该输入出发的所有轨迹（不按权重排序）
-            //          'optimal'   只求该输入下的最小权重（更快，仅返回 1 条）
+            // 搜索策略：'enumerate' 枚举轨迹 | 'optimal' 只求最小权重
             fixedStrategy: 'enumerate' as 'enumerate' | 'optimal',
-            // 权重阈值：只列 weight ≤ 该值的路径。0 = 不限（只给最好的 N 条）
-            // 仅「只固定一端 + 枚举」时生效
+            // 概率阈值：只搜索/返回 weight ≤ 该值的路径。0 = 不限
             weightThreshold: 0,
-            maxActiveSBoxes: 40,
             sparsityConstraint: 'all',
             ignoreConflicts: false
         },

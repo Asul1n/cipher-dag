@@ -14,11 +14,9 @@ export interface FixedPathParams {
   /** 输出差分/掩码：只固定输入时省略，后端据此不注入输出约束 */
   outputDiff?: string | string[]
   searchDepth?: number
-  maxActiveSBoxes?: number
-  threshold?: string
   /** 搜索策略：'enumerate' 枚举轨迹 | 'optimal' 只求最小权重 */
   fixedStrategy?: 'enumerate' | 'optimal'
-  /** 权重阈值：只列 weight ≤ 该值的路径。0 = 不限（只给最好的 N 条） */
+  /** 概率阈值：只搜索/返回 weight ≤ 该值的路径。0 = 不限 */
   weightThreshold?: number
 }
 
@@ -35,8 +33,6 @@ export function buildFixedPathExtras(fp: FixedPathParams): Record<string, any> {
     domain: fp.domain || 'differential',
     inputMode: fp.inputMode,
     searchDepth: fp.searchDepth,
-    maxActiveSBoxes: fp.maxActiveSBoxes,
-    threshold: fp.threshold,
   }
   // 只把被固定的一端放进 payload：后端按"哪端有值"决定固定哪端
   if (hasSideValue(fp.inputDiff)) extras.inputDiff = fp.inputDiff

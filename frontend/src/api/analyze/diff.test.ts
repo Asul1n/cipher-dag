@@ -26,17 +26,16 @@ describe('buildFixedPathExtras', () => {
     expect(extras.outputDiff).toBe('0x80000000')
   })
 
-  it('携带搜索参数', () => {
+  it('携带搜索深度，不再发送已删除的最大活跃 S-box / 字符串阈值', () => {
     const extras = buildFixedPathExtras({
       inputMode: 'state',
       inputDiff: '0x1',
       outputDiff: '0x0',
       searchDepth: 8,
-      maxActiveSBoxes: 10,
-      threshold: '2^-32',
     })
     expect(extras.searchDepth).toBe(8)
-    expect(extras.threshold).toBe('2^-32')
+    expect('maxActiveSBoxes' in extras).toBe(false)
+    expect('threshold' in extras).toBe(false)
   })
 
   it('outputDiff 为 undefined 时整个省略该键（后端据此不注入输出约束）', () => {

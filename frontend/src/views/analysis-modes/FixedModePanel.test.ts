@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import ElementPlus from 'element-plus'
+import ElementPlus, { ElMessageBox } from 'element-plus'
 
 // 采集提交给服务的固定路径参数
 const { startDiffSpy, startLinearSpy } = vi.hoisted(() => ({
@@ -185,7 +185,7 @@ describe('FixedModePanel 固定输出差分与搜索策略', () => {
   })
 })
 
-describe('FixedModePanel 权重阈值', () => {
+describe('FixedModePanel 概率阈值', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     startDiffSpy.mockReset().mockResolvedValue({})
@@ -196,17 +196,22 @@ describe('FixedModePanel 权重阈值', () => {
     return mount(FixedModePanel, { global: { plugins: [ElementPlus] } })
   }
 
-  it('提供「权重阈值」数字输入（默认 0 = 不限）并带生效范围提示', async () => {
+  it('提供「概率阈值 2^-N」数字输入，0 = 不限，并说明生效范围', async () => {
     const wrapper = mountPanel()
     await flushPromises()
     const store = useAnalysisStore()
 
-    expect(wrapper.text()).toContain('权重阈值')
+    expect(wrapper.text()).toContain('概率阈值')
+    expect(wrapper.text()).toContain('2^-N')
     expect(wrapper.text()).toContain('0 = 不限')
-    expect(wrapper.text()).toContain('仅“输出自由 + 枚举”时生效')
+    expect(wrapper.text()).toContain('只保留 weight ≤ N')
     expect(store.fixedParams.weightThreshold).toBe(0)
-    // 控件与「搜索策略」同排
-    expect(wrapper.find('.strategy-row input[type="number"], .strategy-row .el-input-number').exists()).toBe(true)
+  })
+
+  it('不再渲染「最大活跃 S-box 数」', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('最大活跃 S-box')
   })
 
   it('buildFixedPath 携带 weightThreshold，并随提交传给服务', async () => {
@@ -223,5 +228,58 @@ describe('FixedModePanel 权重阈值', () => {
     expect(startDiffSpy).toHaveBeenCalledTimes(1)
     const sent = startDiffSpy.mock.calls[0]?.[1] as Record<string, any>
     expect(sent.weightThreshold).toBe(12)
+  })
+})
+
+describe('FixedModePanel 搜索深度与密码轮数联动', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    startDiffSpy.mockReset().mockResolvedValue({})
+    startLinearSpy.mockReset().mockResolvedValue({})
+  })
+
+  function mountPanel() {
+    return mount(FixedModePanel, { global: { plugins: [ElementPlus] } })
+  }
+
+  it('默认显示密码轮数，payload 的 searchDepth 同值', async () => {
+    const projectStore = useProjectStore()
+    projectStore.updateConfig({ roundNum: 7 })
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect((wrapper.vm as any).searchDepth).toBe(7)
+    const payload = (wrapper.vm as any).buildFixedPath()
+    expect(payload.searchDepth).toBe(7)
+    expect('maxActiveSBoxes' in payload).toBe(false)
+    expect('threshold' in payload).toBe(false)
+  })
+
+  it('确认弹窗后同步修改密码设置轮数', async () => {
+    const projectStore = useProjectStore()
+    projectStore.updateConfig({ roundNum: 5 })
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const confirmSpy = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as any)
+    await (wrapper.vm as any).onDepthChange(9)
+
+    expect(projectStore.config.roundNum).toBe(9)
+    expect((wrapper.vm as any).searchDepth).toBe(9)
+    confirmSpy.mockRestore()
+  })
+
+  it('取消弹窗后回退到密码设置轮数', async () => {
+    const projectStore = useProjectStore()
+    projectStore.updateConfig({ roundNum: 5 })
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const confirmSpy = vi.spyOn(ElMessageBox, 'confirm').mockRejectedValue(new Error('cancel'))
+    await (wrapper.vm as any).onDepthChange(9)
+
+    expect(projectStore.config.roundNum).toBe(5)
+    expect((wrapper.vm as any).searchDepth).toBe(5)
+    confirmSpy.mockRestore()
   })
 })
