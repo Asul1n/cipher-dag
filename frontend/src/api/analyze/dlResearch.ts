@@ -78,8 +78,12 @@ export interface ThreeCutResult {
     mode: 'keyless' | 'keyed'
     /** items 模式（逐候选携带来源端） */
     items?: boolean
-    /** 来源对超过 8 个：totals 只算了前 8 对 */
+    /** 来源对超过 maxTotalPairs：totals 只计算了上限内的前 N 对 */
     pairs_truncated?: boolean
+    /** 真值 C 逐对计算上限；0 = 全部来源对 */
+    maxTotalPairs?: number
+    /** 本次可选来源对总数（items 模式） */
+    totalPairs?: number
   }
   c_total_keyless?: number
   power2?: string | null
@@ -218,6 +222,8 @@ export async function startThreeCut(params: {
     lam: string; mu: string
     q?: number; qSource?: 'stp' | 'exact'
   }[]
+  /** 真值 C 逐对计算上限；0 = 全部来源对 */
+  maxTotalPairs?: number
   /** 并发 worker 数（1..CPU） */
   jobs?: number
 }) {

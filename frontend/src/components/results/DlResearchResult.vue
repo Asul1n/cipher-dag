@@ -32,6 +32,53 @@
           <span class="mono">{{ fmt(r.theory.correlation) }}</span>
         </el-descriptions-item>
       </el-descriptions>
+
+      <!-- 逐密钥分布：keyed 结果里 keys[] 是每个密钥各自的 C_k -->
+      <template v-if="r.mode === 'keyed' && keyRows.length">
+        <div class="sec-title">逐密钥相关度（{{ keyRows.length }} key）</div>
+        <div class="key-stats">
+          <span>最大 <span class="mono">{{ fmt(maxAbsKey) }}</span>
+            <span class="mono pow">{{ pow2(maxAbsKey) }}</span></span>
+          <span>过 2^-16 的密钥 <b class="mono">{{ keysOverValid }}</b>/{{ keyRows.length }}</span>
+          <span>最小 <span class="mono">{{ fmt(minAbsKey) }}</span>
+            <span class="mono pow">{{ pow2(minAbsKey) }}</span></span>
+        </div>
+        <div class="hist">
+          <div
+            v-for="b in keyHist" :key="b.label"
+            class="hist-col" :class="{ 'valid-line': b.hasValid }"
+            :title="`${b.label}：${b.n} 个密钥`"
+          >
+            <div class="hist-bar" :style="{ height: `${(b.n / histMax) * 100}%` }" />
+            <div v-if="b.n" class="hist-n mono">{{ b.n }}</div>
+          </div>
+        </div>
+        <div class="hist-axis mono">
+          <span>{{ keyHist[0]?.label }}</span>
+          <span class="valid-key">▮ = 含 2^-16 有效线的区间</span>
+          <span>{{ keyHist[keyHist.length - 1]?.label }}</span>
+        </div>
+        <el-table :data="keyRows" size="small" max-height="300" class="journal">
+          <el-table-column label="key #" width="90">
+            <template #default="{ row }"><span class="mono">{{ row.i }}</span></template>
+          </el-table-column>
+          <el-table-column label="C_k">
+            <template #default="{ row }">
+              <span class="mono" :class="{ 'neg-corr': row.corr < 0 }">{{ fmt(row.corr) }}</span>
+              <span v-if="row.corr !== 0" class="mono pow" :class="{ 'neg-corr': row.corr < 0 }">
+                {{ pow2(row.corr) }}
+              </span>
+            </template>
+          </el-table-column>
+          <el-table-column label="过 2^-16" width="120">
+            <template #default="{ row }">
+              <span class="mono" :class="{ 'pass-tag': Math.abs(row.corr) >= VALID_LINE }">
+                {{ Math.abs(row.corr) >= VALID_LINE ? '是' : '—' }}
+              </span>
+            </template>
+          </el-table-column>
+        </el-table>
+      </template>
     </template>
 
     <!-- three-cut -->
@@ -54,6 +101,9 @@
           <span class="mono">{{ r.params.r1 }}+{{ r.params.rm }}+{{ r.params.r2 }}</span>
         </el-descriptions-item>
         <el-descriptions-item label="口径">{{ r.params.mode }}</el-descriptions-item>
+        <el-descriptions-item v-if="r.params.totalPairs !== undefined" label="真值 C 对数">
+          <span class="mono">{{ r.totals?.length ?? 0 }}/{{ r.params.totalPairs }}</span>
+        </el-descriptions-item>
       </el-descriptions>
 
       <div v-if="r.keyed?.c_total_mean !== undefined" class="stat-line">
@@ -170,7 +220,7 @@
                   <span :class="{ 'neg-corr': row._agg.totalC < 0 }">{{ fmt(row._agg.totalC) }}</span>
                   <span class="pow">{{ row._agg.totalPower2 ?? pow2(row._agg.totalC) }}</span>
                 </template>
-                <span v-else class="src-null">—（未计算，重跑可得）</span>
+                <span v-else class="src-null">{{ missingTotalLabel }}</span>
               </div>
             </template>
           </template>
@@ -191,10 +241,12 @@
         对照基准（三层方法本身输出 Σc）。
       </div>
       <div v-if="hasMissingTotalC" class="table-note">
-        部分来源对没有真值 C（旧结果或超过 8 对上限）；该对无法评估逼近效果。当前引擎会为最多 8 对计算 C。
+        部分来源对没有真值 C（旧结果，或受「真值 C 对数」上限限制）；该对无法评估逼近效果。
+        当前引擎按运行设置中的「真值 C 对数」计算，0 表示全部来源对。
       </div>
       <div v-if="r.params?.pairs_truncated" class="table-note">
-        来源对超过 8 个，仅显示前 8 对的真值；其余来源对未计算。
+        来源对超过「真值 C 对数」上限：本次共 {{ r.params.totalPairs ?? '—' }} 个来源对，
+        已计算 {{ r.totals?.length ?? 0 }} 对。可在运行设置中调大上限或设为 0（全部）后重跑。
       </div>
 
       <template v-if="r.keyed?.top_rows?.length">
@@ -238,8 +290,64 @@
       </template>
     </template>
 
+    <!-- delta-dist：Δ_in 的 r 轮输出差分分布 -->
+    <template v-else-if="kind === 'delta-dist'">
+      <el-descriptions :column="4" border size="small" class="meta">
+        <el-descriptions-item label="Δ_in">
+          <span class="mono">{{ r.params?.dx ?? r.rows?.[0]?.dx ?? '—' }}/{{ r.params?.dy ?? r.rows?.[0]?.dy ?? '—' }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item label="轮数">{{ r.params?.rounds ?? '—' }}</el-descriptions-item>
+        <el-descriptions-item label="口径">
+          {{ r.params?.deltas?.length ? `精确（指定 ${r.params.deltas.length} 个 δ）` : (r.mode ?? '—') }}
+        </el-descriptions-item>
+        <el-descriptions-item label="行数">{{ (r.rows ?? []).length }}</el-descriptions-item>
+      </el-descriptions>
+      <el-table :data="(r.rows ?? []).slice(0, 200)" size="small" max-height="420" class="journal">
+        <el-table-column label="Δ_in" width="120">
+          <template #default="{ row }">
+            <span class="mono">{{ row.dx ? `${row.dx}/${row.dy}` : '—' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="输出差分 δ" width="130">
+          <template #default="{ row }"><span class="mono">{{ prettyMask(row.delta) }}</span></template>
+        </el-table-column>
+        <el-table-column label="count" width="140">
+          <template #default="{ row }"><span class="mono">{{ row.count }}</span></template>
+        </el-table-column>
+        <el-table-column label="概率 p">
+          <template #default="{ row }">
+            <span class="mono">{{ fmt(row.prob) }}</span>
+            <span v-if="row.prob !== 0" class="mono pow">{{ pow2(row.prob) }}</span>
+          </template>
+        </el-table-column>
+      </el-table>
+    </template>
+
+    <!-- lin-corr：λ_out 的 r 轮输入掩码相关度 -->
+    <template v-else-if="kind === 'lin-corr'">
+      <el-descriptions :column="4" border size="small" class="meta">
+        <el-descriptions-item label="λ_out">
+          <span class="mono">{{ prettyMask(r.params?.lam ?? r.rows?.[0]?.lam ?? '') }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item label="轮数">{{ r.params?.rounds ?? '—' }}</el-descriptions-item>
+        <el-descriptions-item label="候选 μ 数">{{ r.params?.mus?.length ?? (r.rows ?? []).length }}</el-descriptions-item>
+        <el-descriptions-item label="行数">{{ (r.rows ?? []).length }}</el-descriptions-item>
+      </el-descriptions>
+      <el-table :data="(r.rows ?? []).slice(0, 600)" size="small" max-height="420" class="journal">
+        <el-table-column label="μ (x/y)" width="130">
+          <template #default="{ row }"><span class="mono">{{ prettyMask(row.mu) }}</span></template>
+        </el-table-column>
+        <el-table-column label="q(μ)">
+          <template #default="{ row }">
+            <span class="mono" :class="{ 'neg-corr': row.q < 0, 'zero-val': row.q === 0 }">{{ fmt(row.q) }}</span>
+            <span v-if="row.q !== 0" class="mono pow" :class="{ 'neg-corr': row.q < 0 }">{{ pow2(row.q) }}</span>
+          </template>
+        </el-table-column>
+      </el-table>
+    </template>
+
     <!-- mask-scan -->
-    <template v-else>
+    <template v-else-if="kind === 'mask-scan'">
       <el-descriptions v-if="r.params" :column="4" border size="small" class="meta">
         <el-descriptions-item label="Δ_in">
           <span class="mono">{{ r.params.dx }}/{{ r.params.dy }}</span>
@@ -311,8 +419,11 @@ import {
 
 const props = defineProps<{
   result: CorrelateResult | ThreeCutResult | MaskScanResult
-  kind: 'correlate' | 'three-cut' | 'mask-scan'
+  kind: 'correlate' | 'three-cut' | 'mask-scan' | 'delta-dist' | 'lin-corr'
 }>()
+
+/** 11 轮有效线：N·C² ≥ 1 ⇔ |C| ≥ 2^-16（2^32 码本） */
+const VALID_LINE = 2 ** -16
 
 /* eslint-disable @typescript-eslint/no-explicit-any --
    引擎 result 的字段因 mode 而异，组件内按 any 读取、模板里已按形态分派 */
@@ -345,6 +456,35 @@ function sourceLabel(s?: string): string {
     ? LAYER_SOURCE_LABELS[s as LayerSource]
     : '现场'
 }
+
+/* ---- keyed 结果的逐密钥分布 ---- */
+const keyRows = computed(() => {
+  const ks = (r.value.keys ?? []) as { i: number; corr: number }[]
+  return [...ks].sort((a, b) => Math.abs(b.corr) - Math.abs(a.corr))
+})
+const maxAbsKey = computed(() => keyRows.value.reduce((m, k) => Math.max(m, Math.abs(k.corr)), 0))
+const minAbsKey = computed(() =>
+  keyRows.value.reduce((m, k) => Math.min(m, Math.abs(k.corr)), Infinity))
+const keysOverValid = computed(
+  () => keyRows.value.filter(k => Math.abs(k.corr) >= VALID_LINE).length)
+
+/** |C_k| 的 log2 直方图（0.5 bit 一格）；标出含 2^-16 的那格。 */
+const keyHist = computed(() => {
+  const vals = keyRows.value.map(k => Math.abs(k.corr)).filter(v => v > 0)
+  if (!vals.length) return [] as { label: string; n: number; hasValid: boolean }[]
+  const lo = Math.floor(Math.log2(Math.min(...vals)) * 2) / 2
+  const hi = Math.ceil(Math.log2(Math.max(...vals)) * 2) / 2
+  const bins: { label: string; lo: number; n: number; hasValid: boolean }[] = []
+  for (let e = lo; e < hi; e += 0.5) {
+    bins.push({ label: `2^${e.toFixed(1)}`, lo: e, n: 0, hasValid: e <= -16 && -16 < e + 0.5 })
+  }
+  for (const v of vals) {
+    const idx = Math.min(bins.length - 1, Math.max(0, Math.floor((Math.log2(v) - lo) / 0.5)))
+    bins[idx]!.n++
+  }
+  return bins
+})
+const histMax = computed(() => Math.max(1, ...keyHist.value.map(b => b.n)))
 
 interface PairAgg {
   key: string
@@ -463,6 +603,12 @@ const SPAN_DEFAULT = { rowspan: 1, colspan: 1 }
 /** 表格图例：按当前数据动态拼接（黄标/红字只在出现时说明，不空挂）。 */
 const hasMissingTotalC = computed(() =>
   pairAggregates.value.some(a => a.totalC === undefined))
+
+/** 缺真值 C 时的提示：截断（受对数上限）与旧结果（重跑可得）区分开。 */
+const missingTotalLabel = computed(() =>
+  r.value.params?.pairs_truncated
+    ? '—（未计算，受对数上限限制）'
+    : '—（未计算，重跑可得）')
 
 const tableNote = computed(() => {
   const rows: any[] = r.value.rows ?? []
@@ -599,6 +745,73 @@ const tableNote = computed(() => {
   font-size: 12px;
   font-weight: 600;
   color: #52605d;
+}
+
+// keyed 逐密钥分布：统计行 + log2 直方图
+.key-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: #52605d;
+  font-variant-numeric: tabular-nums;
+}
+
+.hist {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 110px;
+  padding: 6px 8px 0;
+  background: #f6f5f1;
+  border: 1px solid rgba(20, 31, 29, 0.08);
+  border-radius: 6px;
+}
+
+.hist-col {
+  position: relative;
+  flex: 1 1 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+
+  // 含 2^-16 有效线的区间：整柱描边提示
+  &.valid-line .hist-bar {
+    background: #b45309;
+  }
+}
+
+.hist-bar {
+  width: 100%;
+  min-height: 1px;
+  background: #0d9488;
+  border-radius: 2px 2px 0 0;
+}
+
+.hist-n {
+  position: absolute;
+  top: -2px;
+  font-size: 10px;
+  color: #52605d;
+}
+
+.hist-axis {
+  display: flex;
+  justify-content: space-between;
+  margin: 4px 0 10px;
+  font-size: 11px;
+  color: var(--text-muted, #94a3b8);
+
+  .valid-key {
+    color: #b45309;
+  }
+}
+
+.pass-tag {
+  color: #b45309;
+  font-weight: 600;
 }
 
 .table-note {

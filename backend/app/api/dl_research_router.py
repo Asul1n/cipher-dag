@@ -200,7 +200,9 @@ def _result_summary(result: Dict[str, Any]) -> str:
     if "totals" in result:
         # items 三切：没有单一 c_total_keyless，按来源对给摘要
         totals = result.get("totals") or []
-        parts = [f"pairs={len(totals)}", f"rows={len(result.get('rows') or [])}"]
+        total_pairs = (result.get("params") or {}).get("totalPairs")
+        pairs_text = f"pairs={len(totals)}" + (f"/{total_pairs}" if total_pairs else "")
+        parts = [pairs_text, f"rows={len(result.get('rows') or [])}"]
         best = max(totals, key=lambda t: abs(t.get("c") or 0), default=None)
         if best:
             parts.append(f"最优|C|={best.get('power2') or '-'}")
@@ -578,7 +580,15 @@ async def start_three_cut(payload: dict = Body(...)):
     mode = payload.get("mode", "keyless")
     if mode not in ("keyless", "keyed"):
         raise HTTPException(status_code=400, detail="mode 必须是 keyless 或 keyed")
+    # 真值 C 逐对计算上限：0 = 全部来源对（默认）；>0 = 最多计算该对数。
+    max_total_pairs = payload.get("maxTotalPairs", 0)
+    if (isinstance(max_total_pairs, bool) or not isinstance(max_total_pairs, int)
+            or max_total_pairs < 0):
+        raise HTTPException(
+            status_code=400,
+            detail="maxTotalPairs 必须是 ≥0 的整数（0 = 全部来源对）")
     params: Dict[str, Any] = {"r1": r1, "rm": rm, "r2": r2, "mode": mode,
+                              "maxTotalPairs": max_total_pairs,
                               "jobs": _parse_jobs(payload)}
 
     # items 模式：逐候选携带来源端（导入候选各按其来源 Δ_in/λ_out 计 p/q）

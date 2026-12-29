@@ -78,6 +78,14 @@
         <el-checkbox v-model="allowLayerEnum" size="small" class="run-check">
           允许现场精确枚举 p/q（仅小轮数）
         </el-checkbox>
+        <template v-if="computeMode === 'three-cut'">
+          <span class="run-label">真值 C 对数</span>
+          <el-input-number
+            v-model="maxTotalPairs" :min="0" :max="5000"
+            size="small" controls-position="right" data-testid="dlr-max-total-pairs"
+          />
+          <span class="run-hint">0 = 全部来源对；每对一次全枚举，越大越慢</span>
+        </template>
       </div>
 
       <!-- ① 差分候选 -->
@@ -548,8 +556,13 @@ const runtimeInfo = ref<RuntimeInfo>({ cpu_count: 0, default_jobs: 4, max_jobs: 
 const runtimeJobs = ref(4)
 /** 默认不在三切里现场精确枚举 p/q；仅小轮数调试时显式允许 */
 const allowLayerEnum = ref(false)
+/** 三切整段真值 C：0 = 全部来源对（默认）；>0 = 最多计算的对数 */
+const maxTotalPairs = ref(0)
 watch(runtimeJobs, (v) => {
   if (v >= 1) localStorage.setItem('dlr_jobs', String(v))
+})
+watch(maxTotalPairs, (v) => {
+  if (Number.isInteger(v) && v >= 0) localStorage.setItem('dlr_max_total_pairs', String(v))
 })
 
 // 未完成作业（后端重启后遗留；Phase 2A 只有 correlate 可继续）
@@ -715,6 +728,11 @@ onMounted(async () => {
     runtimeJobs.value = Number.isFinite(saved) && saved >= 1
       ? Math.min(saved, info.max_jobs)
       : info.default_jobs
+    const savedPairs = localStorage.getItem('dlr_max_total_pairs')
+    if (savedPairs !== null) {
+      const n = Number(savedPairs)
+      if (Number.isInteger(n) && n >= 0) maxTotalPairs.value = n
+    }
   } catch {
     /* 运行设置加载失败时保留保守回退值 */
   }
@@ -1036,6 +1054,7 @@ async function submitThreeCut() {
       r1: form.r1, rm: form.rm, r2: form.r2,
       deltaItems, muItems,
       mode: form.mode,
+      maxTotalPairs: maxTotalPairs.value,
       n: form.mode === 'keyed' ? form.n : undefined,
       jobs: runtimeJobs.value,
     })

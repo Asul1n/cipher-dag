@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -56,7 +55,7 @@ func Open(path, subcommand, paramsHash string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(lf.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := lockExclusive(lf); err != nil {
 		_ = lf.Close()
 		return nil, fmt.Errorf("检查点被占用（可能有旧进程仍在运行）：%w", err)
 	}
@@ -151,7 +150,7 @@ func (s *Store) Close() {
 	}
 	_ = s.Flush()
 	if s.lock != nil {
-		_ = syscall.Flock(int(s.lock.Fd()), syscall.LOCK_UN)
+		_ = unlock(s.lock)
 		_ = s.lock.Close()
 		s.lock = nil
 	}
@@ -167,7 +166,7 @@ func (s *Store) Remove() {
 	s.mu.Unlock()
 	_ = os.Remove(s.path)
 	if s.lock != nil {
-		_ = syscall.Flock(int(s.lock.Fd()), syscall.LOCK_UN)
+		_ = unlock(s.lock)
 		_ = s.lock.Close()
 		s.lock = nil
 	}

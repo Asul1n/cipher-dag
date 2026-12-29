@@ -131,16 +131,21 @@ describe('DlResearchResult', () => {
     expect(rows[1]!.text()).toContain('80008000')
   })
 
-  it('来源对超过 8 个时提示整段真值被截断', () => {
+  it('来源对超过「真值 C 对数」上限时提示截断', () => {
     const truncated: ThreeCutResult = {
       ...threeCut,
-      params: { r1: 4, rm: 5, r2: 2, mode: 'keyless', pairs_truncated: true },
+      params: {
+        r1: 4, rm: 5, r2: 2, mode: 'keyless',
+        pairs_truncated: true, maxTotalPairs: 8, totalPairs: 30,
+      },
       totals: [
         { dx: '2800', dy: '0010', lam: '00040004', c: 1.6453e-5, power2: '2^-15.89' },
       ],
     }
     const w = mountWith({ result: truncated, kind: 'three-cut' })
-    expect(w.text()).toContain('仅显示前 8 对')
+    expect(w.text()).toContain('来源对超过「真值 C 对数」上限')
+    expect(w.text()).toContain('已计算 1 对')
+    expect((w.vm as any).missingTotalLabel).toBe('—（未计算，受对数上限限制）')
   })
 
   it('keyed top 表带 Δ_in/λ_out 来源列（多来源时不再混淆）', () => {

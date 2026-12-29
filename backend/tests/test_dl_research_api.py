@@ -415,6 +415,39 @@ def test_polling_requests_are_not_info_logged():
     assert not any("GET /analyze/dl-research/jobs/" in ln for ln in lines)
 
 
+def test_three_cut_max_total_pairs_passthrough_and_validation(monkeypatch):
+    """真值 C 对数：缺省 0（全部来源对）；显式正整数透传；负数/布尔/浮点/字符串拒绝。"""
+    from app.api import dl_research_router as router
+
+    captured = {}
+
+    def fake_run(subcommand, params, on_event=None, timeout_s=None, log_path=None):
+        captured.update(params)
+        return {"type": "result"}
+
+    monkeypatch.setattr(router, "run_engine", fake_run)
+    base = {
+        "r1": 3, "rm": 2, "r2": 2,
+        "deltaItems": [{"dx": "2800", "dy": "0010", "delta": "840a8000"}],
+        "muItems": [{"lam": "00040004", "mu": "00020000"}],
+    }
+
+    res = client.post("/analyze/dl-research/three-cut", json=base)
+    assert res.status_code == 200
+    _wait_done(res.json()["job_id"])
+    assert captured["maxTotalPairs"] == 0
+
+    res = client.post("/analyze/dl-research/three-cut", json={**base, "maxTotalPairs": 12})
+    assert res.status_code == 200
+    _wait_done(res.json()["job_id"])
+    assert captured["maxTotalPairs"] == 12
+
+    for bad in (-1, True, 1.5, "3"):
+        res = client.post("/analyze/dl-research/three-cut",
+                          json={**base, "maxTotalPairs": bad})
+        assert res.status_code == 400, bad
+
+
 def test_three_cut_passes_layer_values_with_sources(monkeypatch):
     """三切 items 可携带 p/q（STP 权重或①②精确值），后端归一化并透传。"""
     from app.api import dl_research_router as router

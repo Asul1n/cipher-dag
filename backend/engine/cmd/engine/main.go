@@ -140,15 +140,18 @@ func corrLin(w *eventWriter, store *ckpt.Store, stage, unit string, idx, total i
 
 // corrKey 跑一个相关度单元（可断点）；kk 为轮密钥表（keyless 传全 0）。
 func corrKey(w *eventWriter, store *ckpt.Store, stage, unit string, idx, total int,
-	kk []uint16, da, db, ma, mb uint16, r int, label, detail string,
+	kk []uint16, da, db, ma, mb uint16, offset, r int, label, detail string,
 	pg *progressGroup, announce bool) float64 {
+	if offset < 0 || offset+r > len(kk) {
+		fatalf(w, "corrKey 偏移越界：offset=%d r=%d 可用子密钥=%d", offset, r, len(kk))
+	}
 	var st speck.CorrChunkState
 	store.Load(unit, &st)
 	detail += resumeTag(st.Done[:])
 	if announce {
 		w.group(stage, idx, total, label, detail)
 	}
-	c := speck.DlCorrelationChunkedState(kk, da, db, ma, mb, r, &st,
+	c := speck.DlCorrelationChunkedState(kk[offset:offset+r], da, db, ma, mb, r, &st,
 		func() { store.Save(unit, &st) }, pg.cb())
 	pg.next()
 	return c
@@ -722,6 +725,14 @@ func threeCutCombos(deltas, mus []uint32) []pairIdx {
 	return out
 }
 
+// limitTotalPairs 截取前 max 个来源对；max<=0 表示全部（默认）。
+func limitTotalPairs[T any](pairs []T, max int) []T {
+	if max <= 0 || max >= len(pairs) {
+		return pairs
+	}
+	return pairs[:max]
+}
+
 type deltaSrcItem struct {
 	Dx      string   `json:"dx"`
 	Dy      string   `json:"dy"`
@@ -825,6 +836,10 @@ type threeCutParams struct {
 	N      int      `json:"n"`
 	Seed   uint64   `json:"seed"`
 	TopK   int      `json:"topK"` // keyed 时按 keyless |c| 预选的对数，默认 10
+
+	// MaxTotalPairs：items 模式下逐对计算整段真值 C 的上限。
+	// 0 = 全部来源对（默认）；>0 = 最多计算前 N 对，其余标记 pairs_truncated。
+	MaxTotalPairs int `json:"maxTotalPairs"`
 
 	DeltaItems []deltaSrcItem `json:"deltaItems"` // 逐 δ 携带来源 Δ_in（导入候选各按其来源计数）
 	MuItems    []muSrcItem    `json:"muItems"`    // 逐 μ 携带来源 λ_out
@@ -950,7 +965,7 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 		dlx, dly := dl.Unpack(deltas[cb.di])
 		mx, my := dl.Unpack(mus[cb.mi])
 		bVal[ci] = corrKey(w, store, "b", fmt.Sprintf("b:%d", ci), ci+1, len(combos),
-			make([]uint16, 22), dlx, dly, mx, my, p.Rm,
+			make([]uint16, 22), dlx, dly, mx, my, 0, p.Rm,
 			fmt.Sprintf("δ %04x/%04x → μ %04x/%04x", dlx, dly, mx, my),
 			fmt.Sprintf("组合 %d/%d · %d 轮", ci+1, len(combos), p.Rm), bProgress, true)
 	}
@@ -992,7 +1007,7 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 	lamX, lamY := dl.Unpack(lam)
 	totalProgress := newProgressGroup(1, w.progress())
 	cTotal := corrKey(w, store, "c_total", "total:main", 1, 1, make([]uint16, 22),
-		dx, dy, lamX, lamY, total,
+		dx, dy, lamX, lamY, 0, total,
 		fmt.Sprintf("%s → %s", deltaLabel(dx, dy), maskLabel(lam)),
 		fmt.Sprintf("整段 %d 轮 keyless", total), totalProgress, true)
 
@@ -1041,8 +1056,8 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 			for oi, ri := range order {
 				dlx, dly := dl.Unpack(deltas[combos[ri].di])
 				mx, my := dl.Unpack(mus[combos[ri].mi])
-				c := corrKey(w, store, "keyed", fmt.Sprintf("bkey:%d:%d", ri, ki),
-					1, 1, key, dlx, dly, mx, my, p.Rm, "", "", bKeyProgress, false)
+				c := corrKey(w, store, "keyed", fmt.Sprintf("bkey%d:%d:%d", p.R1, ri, ki),
+					1, 1, key, dlx, dly, mx, my, p.R1, p.Rm, "", "", bKeyProgress, false)
 				aggs[oi].sum += c
 				aggs[oi].sumSq += c * c
 				aggs[oi].cnt++
@@ -1068,7 +1083,7 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 			w.group("keyed", i+1, p.N,
 				fmt.Sprintf("整段 key %d/%d", i+1, p.N), fmt.Sprintf("%d 轮", total))
 			corrs[i] = corrKey(w, store, "keyed", fmt.Sprintf("ckey:%d", i),
-				1, 1, key, dx, dy, lamX, lamY, total, "", "", cTotalProgress, false)
+				1, 1, key, dx, dy, lamX, lamY, 0, total, "", "", cTotalProgress, false)
 			w.emit(map[string]any{"type": "key_done", "i": i, "corr": corrs[i]})
 		}
 		mean, std := speck.MeanStd(corrs)
@@ -1084,8 +1099,11 @@ func runThreeCut(w *eventWriter, p threeCutParams) {
 }
 
 // runThreeCutItems：items 模式三切——逐 δ 按其来源 Δ_in 计 p，逐 μ 按其来源 λ_out 计 q，
-// 中段 b 只依赖 (δ, μ, rm)。整段真值按出现过的 (Δ_in, λ_out) 来源对逐对计算（上限 8 对）。
+// 中段 b 只依赖 (δ, μ, rm)。整段真值按出现过的 (Δ_in, λ_out) 来源对逐对计算（对数由 maxTotalPairs 控制，0=全部）。
 func runThreeCutItems(w *eventWriter, p threeCutParams) {
+	if p.MaxTotalPairs < 0 {
+		fatalf(w, "maxTotalPairs 必须 ≥0（0 = 全部来源对）")
+	}
 	if p.R1 < 1 || p.Rm < 1 || p.R2 < 1 || p.R1+p.Rm+p.R2 > 12 {
 		fatalf(w, "r1/rm/r2 必须 ≥1 且总和 ≤12")
 	}
@@ -1336,7 +1354,7 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 		dlx, dly := dl.Unpack(d.delta)
 		mx, my := dl.Unpack(m.mu)
 		bVal[ci] = corrKey(w, store, "b", fmt.Sprintf("b:%d", ci), ci+1, len(combos),
-			make([]uint16, 22), dlx, dly, mx, my, p.Rm,
+			make([]uint16, 22), dlx, dly, mx, my, 0, p.Rm,
 			fmt.Sprintf("δ %04x/%04x → μ %04x/%04x", dlx, dly, mx, my),
 			fmt.Sprintf("组合 %d/%d · %d 轮", ci+1, len(combos), p.Rm), bProgress, true)
 	}
@@ -1382,7 +1400,8 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 		}
 	}
 
-	// 阶段 totals：整段 keyless 真值按 (Δ_in, λ_out) 来源对逐对计算（上限 8 对）
+	// 阶段 totals：整段 keyless 真值按 (Δ_in, λ_out) 来源对逐对计算。
+	// maxTotalPairs=0 表示全部来源对；>0 时只算前 N 对（按候选出现顺序），其余标记截断。
 	pairSeen := map[string]struct{}{}
 	type pair struct {
 		dx, dy uint16
@@ -1397,10 +1416,9 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 			continue
 		}
 		pairSeen[k] = struct{}{}
-		if len(pairs) < 8 {
-			pairs = append(pairs, pr)
-		}
+		pairs = append(pairs, pr)
 	}
+	pairs = limitTotalPairs(pairs, p.MaxTotalPairs)
 	w.emit(map[string]any{"type": "stage", "name": "c_total"})
 	totals := make([]map[string]any, 0, len(pairs))
 	totalProgress := newProgressGroup(len(pairs), w.progress())
@@ -1408,7 +1426,7 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 		lamX, lamY := dl.Unpack(pr.lam)
 		c := corrKey(w, store, "c_total",
 			fmt.Sprintf("total:%04x%04x%08x", pr.dx, pr.dy, pr.lam),
-			i+1, len(pairs), make([]uint16, 22), pr.dx, pr.dy, lamX, lamY, total,
+			i+1, len(pairs), make([]uint16, 22), pr.dx, pr.dy, lamX, lamY, 0, total,
 			fmt.Sprintf("%s → %s", deltaLabel(pr.dx, pr.dy), maskLabel(pr.lam)),
 			fmt.Sprintf("整段 %d 轮 keyless", total), totalProgress, true)
 		totals = append(totals, map[string]any{
@@ -1421,6 +1439,7 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 		"params": map[string]any{
 			"r1": p.R1, "rm": p.Rm, "r2": p.R2, "mode": p.Mode,
 			"items": true, "pairs_truncated": len(pairSeen) > len(pairs),
+			"maxTotalPairs": p.MaxTotalPairs, "totalPairs": len(pairSeen),
 		},
 		"totals": totals, "rows": rows, "warnings": warnings,
 		"elapsed_sec": time.Since(t0).Seconds(),
@@ -1465,8 +1484,8 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 				d := dItems[combos[ri].di]
 				dlx, dly := dl.Unpack(d.delta)
 				mx, my := dl.Unpack(mItems[combos[ri].mi].mu)
-				c := corrKey(w, store, "keyed", fmt.Sprintf("bkey:%d:%d", ri, ki),
-					1, 1, key, dlx, dly, mx, my, p.Rm, "", "", bKeyProgress, false)
+				c := corrKey(w, store, "keyed", fmt.Sprintf("bkey%d:%d:%d", p.R1, ri, ki),
+					1, 1, key, dlx, dly, mx, my, p.R1, p.Rm, "", "", bKeyProgress, false)
 				aggs[oi].sum += c
 				aggs[oi].sumSq += c * c
 				aggs[oi].cnt++
@@ -1495,7 +1514,7 @@ func runThreeCutItems(w *eventWriter, p threeCutParams) {
 				w.group("keyed", i+1, p.N,
 					fmt.Sprintf("整段 key %d/%d", i+1, p.N), fmt.Sprintf("%d 轮", total))
 				corrs[i] = corrKey(w, store, "keyed", fmt.Sprintf("ckey:%d", i),
-					1, 1, key, pairs[0].dx, pairs[0].dy, lamX, lamY, total,
+					1, 1, key, pairs[0].dx, pairs[0].dy, lamX, lamY, 0, total,
 					"", "", cTotalProgress, false)
 				w.emit(map[string]any{"type": "key_done", "i": i, "corr": corrs[i]})
 			}

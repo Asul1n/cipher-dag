@@ -60,3 +60,20 @@ func TestThreeCutCombos(t *testing.T) {
 		t.Fatalf("combos=%+v", combos)
 	}
 }
+
+// 真值 C 对数上限：0/负数 = 全部；正数截前 N；超过总数不补。
+func TestLimitTotalPairs(t *testing.T) {
+	all := []int{1, 2, 3, 4, 5}
+	for _, c := range []struct {
+		max  int
+		want int
+	}{{0, 5}, {-1, 5}, {3, 3}, {5, 5}, {9, 5}} {
+		got := limitTotalPairs(all, c.max)
+		if len(got) != c.want {
+			t.Fatalf("limitTotalPairs(max=%d) len=%d want %d", c.max, len(got), c.want)
+		}
+	}
+	if got := limitTotalPairs(all, 2); got[0] != 1 || got[1] != 2 {
+		t.Fatalf("截取应保留前缀: %v", got)
+	}
+}

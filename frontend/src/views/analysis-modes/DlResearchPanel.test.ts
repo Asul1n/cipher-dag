@@ -243,9 +243,26 @@ describe('DlResearchPanel', () => {
     expect(startThreeCutSpy).toHaveBeenCalledWith(expect.objectContaining({
       r1: 4, rm: 5, r2: 2,
       mode: 'keyless',
+      maxTotalPairs: 0,
       deltaItems: [{ dx: '0211', dy: '0a04', delta: '81028100' }],
       muItems: [{ lam: '60207020', mu: '00020000' }],
       jobs: 4,
+    }))
+  })
+
+  it('三切模式：真值 C 对数设置透传给引擎（0 表示全部）', async () => {
+    const w = mountPanel()
+    await flushPromises()
+    const vm = w.vm as any
+    vm.allowLayerEnum = true
+    vm.selectedDeltas = ['81028100']
+    vm.selectedMus = ['00020000']
+    vm.form.r1 = 4; vm.form.rm = 5; vm.form.r2 = 2
+    vm.maxTotalPairs = 12
+    await vm.submitThreeCut()
+    await flushPromises()
+    expect(startThreeCutSpy).toHaveBeenCalledWith(expect.objectContaining({
+      maxTotalPairs: 12,
     }))
   })
 
