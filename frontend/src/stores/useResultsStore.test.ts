@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
-import { useResultsStore, type AnalysisResult } from './useResultsStore'
+import { useResultsStore, setResultsBackend, type AnalysisResult, type ResultsHistory } from './useResultsStore'
 import { useRoundFunctionStore } from './useRoundFunctionStore'
 
 const baseResult: AnalysisResult = {
@@ -23,6 +23,7 @@ const baseResult: AnalysisResult = {
 describe('useResultsStore.addDlDecomposition', () => {
   beforeEach(() => {
     localStorage.clear()
+    setResultsBackend(null)
     setActivePinia(createPinia())
   })
 
@@ -90,6 +91,7 @@ describe('useResultsStore.addDlDecomposition', () => {
 describe('useResultsStore.setCurrentResult', () => {
   beforeEach(() => {
     localStorage.clear()
+    setResultsBackend(null)
     setActivePinia(createPinia())
   })
 
@@ -142,5 +144,98 @@ describe('useResultsStore.setCurrentResult', () => {
     store.setCurrentResult(noRoundsResult)
     expect(store.currentResult?.data?.rounds).toBe(5)
     expect(store.historyResults[0]?.rounds).toBe(5)
+  })
+})
+
+describe('useResultsStore 后端同步（SQLite）', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    setResultsBackend(null)
+    setActivePinia(createPinia())
+  })
+
+  const historyItem = (id: string): ResultsHistory => ({
+    id,
+    timestamp: new Date('2026-10-26T12:00:00Z'),
+    algorithm: 'Speck-32',
+    rounds: 11,
+    status: 'sat',
+    paths_count: 0,
+    execution_time: 1,
+    dlResearch: {
+      kind: 'three-cut',
+      result: { type: 'result', rows: [], elapsed_sec: 1 } as any,
+    },
+  })
+
+  it('启动时合并后端结果，并回填本地缓存', async () => {
+    const remote = { ...historyItem('b1'), timestamp: '2026-10-26T12:00:00Z' }
+    setResultsBackend({
+      list: async () => ({ items: [remote as unknown as ResultsHistory], total: 1 }),
+      save: vi.fn(), import: vi.fn(), remove: vi.fn(), clear: vi.fn(),
+    })
+    const store = useResultsStore()
+    await store.syncFromBackend()
+    expect(store.historyResults.some(r => r.id === 'b1')).toBe(true)
+    expect(localStorage.getItem('crypto_analysis_results')).toContain('b1')
+  })
+
+  it('本地与后端同内容条目合并为一条（后端条目优先）', async () => {
+    localStorage.setItem('crypto_analysis_results', JSON.stringify([historyItem('local1')]))
+    const remote = { ...historyItem('log:x'), timestamp: '2026-10-26T12:00:00Z' }
+    setResultsBackend({
+      list: async () => ({ items: [remote as unknown as ResultsHistory], total: 1 }),
+      save: vi.fn(), import: vi.fn(async () => ({ imported: 0, skipped: 1 })),
+      remove: vi.fn(), clear: vi.fn(),
+    })
+    const store = useResultsStore()
+    await store.syncFromBackend()
+    expect(store.historyResults).toHaveLength(1)
+    expect(store.historyResults[0]!.id).toBe('log:x')
+  })
+
+  it('本地独有条目会补传后端（首次升级迁移）', async () => {
+    localStorage.setItem('crypto_analysis_results', JSON.stringify([historyItem('l1')]))
+    const importSpy = vi.fn<(items: ResultsHistory[]) => Promise<{ imported: number; skipped: number }>>(
+      async () => ({ imported: 1, skipped: 0 }))
+    setResultsBackend({
+      list: async () => ({ items: [], total: 0 }),
+      save: vi.fn(), import: importSpy, remove: vi.fn(), clear: vi.fn(),
+    })
+    const store = useResultsStore()
+    await store.syncFromBackend()
+    expect(importSpy).toHaveBeenCalled()
+    const firstBatch = importSpy.mock.calls[0]![0] as ResultsHistory[]
+    expect(firstBatch.some(i => i.id === 'l1')).toBe(true)
+  })
+
+  it('新增结果异步写入后端', async () => {
+    const save = vi.fn<(item: ResultsHistory) => Promise<void>>(async () => {})
+    setResultsBackend({
+      list: async () => ({ items: [], total: 0 }),
+      save, import: vi.fn(), remove: vi.fn(), clear: vi.fn(),
+    })
+    const store = useResultsStore()
+    await store.syncFromBackend()
+    store.addDlDecomposition({
+      algorithm: 'Speck-32', rounds: 4, executionTime: 1,
+      dl: { families: { rows: [] } } as any,
+    })
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(save.mock.calls[0]![0]).toMatchObject({ algorithm: 'Speck-32' })
+  })
+
+  it('删除结果会先删后端，再更新本地', async () => {
+    localStorage.setItem('crypto_analysis_results', JSON.stringify([historyItem('l1')]))
+    const remove = vi.fn<(id: string) => Promise<boolean>>(async () => true)
+    setResultsBackend({
+      list: async () => ({ items: [], total: 0 }),
+      save: vi.fn(), import: vi.fn(), remove, clear: vi.fn(),
+    })
+    const store = useResultsStore()
+    await store.syncFromBackend()
+    await store.deleteResult('l1')
+    expect(remove).toHaveBeenCalledWith('l1')
+    expect(store.historyResults.some(r => r.id === 'l1')).toBe(false)
   })
 })

@@ -150,7 +150,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { ElMessageBox, ElMessage } from 'element-plus'
 import { Search, Delete, ScaleToOriginal } from '@element-plus/icons-vue'
 import { useResultsStore, type ResultsHistory } from '@/stores/useResultsStore'
@@ -169,6 +169,9 @@ import type {
 
 const resultsStore = useResultsStore()
 
+// 打开历史时再对齐一次后端：后端刚启动/另一标签页新增/本地缓存缺失都能补上
+onMounted(() => { void resultsStore.syncFromBackend() })
+
 // State
 const searchKeyword = ref('')
 const statusFilter = ref('')
@@ -178,9 +181,9 @@ const showDetailDialog = ref(false)
 const detailData = ref<any>(null)
 /** 差分线性分解结果（与 detailData 互斥：DL 条目只有 dl，没有 data） */
 const detailDl = ref<DlDecompResultData | null>(null)
-/** DL 区分器研究结果（三形态；与前两者互斥） */
+/** DL 区分器研究结果（五种形态；与前两者互斥） */
 const detailDlResearch = ref<{
-  kind: 'correlate' | 'three-cut' | 'mask-scan'
+  kind: 'correlate' | 'three-cut' | 'mask-scan' | 'delta-dist' | 'lin-corr'
   result: CorrelateResult | ThreeCutResult | MaskScanResult
 } | null>(null)
 
@@ -250,10 +253,15 @@ const handleDelete = async (row: ResultsHistory) => {
     await ElMessageBox.confirm('确定删除这条结果吗？', '确认删除', {
       type: 'warning'
     })
-    resultsStore.deleteResult(row.id)
-    ElMessage.success('删除成功')
   } catch {
-    // 用户取消
+    return // 用户取消
+  }
+  try {
+    await resultsStore.deleteResult(row.id)
+    ElMessage.success('删除成功')
+  } catch (e) {
+    console.warn('删除结果失败', e)
+    ElMessage.error('删除失败：后端不可用，结果仍保留')
   }
 }
 
@@ -264,10 +272,15 @@ const handleClearHistory = async () => {
       '确认清空',
       { type: 'warning' }
     )
-    resultsStore.clearHistory()
-    ElMessage.success('历史已清空')
   } catch {
-    // 用户取消
+    return // 用户取消
+  }
+  try {
+    await resultsStore.clearHistory()
+    ElMessage.success('历史已清空')
+  } catch (e) {
+    console.warn('清空历史失败', e)
+    ElMessage.error('清空失败：后端不可用，历史未删除')
   }
 }
 </script>

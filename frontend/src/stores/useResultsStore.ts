@@ -7,6 +7,10 @@ import { useProjectStore } from './useProjectStore'
 import { buildResultContext } from '@/utils/roundfuncGraph'
 import type { RoundFunctionResultContext } from '@/types/roundfunc'
 import type { DlDecompResult } from '@/api/analyze/dlDecomp'
+import {
+  listResults, saveResult, importResults,
+  deleteStoredResult, clearStoredResults,
+} from '@/api/results'
 import type {
   CorrelateResult,
   MaskScanResult,
@@ -85,6 +89,41 @@ export interface ResultsHistory {
 const STORAGE_KEY = 'crypto_analysis_results'
 const MAX_HISTORY = 100
 
+/** 结果后端：SQLite API；localStorage 只作本地缓存与离线降级。 */
+export interface ResultsBackend {
+  list(limit: number): Promise<{ items: ResultsHistory[]; total: number }>
+  save(item: ResultsHistory): Promise<void>
+  import(items: ResultsHistory[]): Promise<{ imported: number; skipped: number }>
+  remove(id: string): Promise<boolean>
+  clear(): Promise<number>
+}
+
+const apiBackend: ResultsBackend = {
+  async list(limit) {
+    const r = await listResults<ResultsHistory>({ limit, include_payload: true })
+    return {
+      items: r.items.map((it) => ({
+        ...it,
+        // 后端存的是 ISO 字符串；store 内统一用 Date
+        timestamp: new Date(it.timestamp as unknown as string),
+      })),
+      total: r.total,
+    }
+  },
+  async save(item) { await saveResult(item) },
+  async import(items) { return importResults(items) },
+  async remove(id) { return deleteStoredResult(id) },
+  async clear() { return clearStoredResults() },
+}
+
+// 测试环境默认走纯本地（现有单测不 mock HTTP）；需要时用 setResultsBackend 注入
+let backend: ResultsBackend | null = import.meta.env.MODE === 'test' ? null : apiBackend
+
+/** 测试 / 离线场景替换或关闭后端。 */
+export function setResultsBackend(b: ResultsBackend | null) {
+  backend = b
+}
+
 export const useResultsStore = defineStore('results', () => {
   // State
   const currentResult = ref<AnalysisResult | null>(null)
@@ -115,6 +154,78 @@ export const useResultsStore = defineStore('results', () => {
   // Generate unique ID
   const generateId = () => {
     return `result_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
+  }
+
+  // ---------- 后端持久化 ----------
+
+  const syncing = ref(false)
+  let syncPromise: Promise<void> | null = null
+
+  /** 稳定序列化：对象键排序，避免本地/后端 JSON 键顺序不同导致误判。 */
+  const stableKey = (value: unknown): string => {
+    if (Array.isArray(value)) return `[${value.map(stableKey).join(',')}]`
+    if (value && typeof value === 'object') {
+      const obj = value as Record<string, unknown>
+      return `{${Object.keys(obj).sort().map(k => `${JSON.stringify(k)}:${stableKey(obj[k])}`).join(',')}}`
+    }
+    return JSON.stringify(value)
+  }
+
+  /** 结果本体身份：忽略 id/timestamp 外壳，用于本地缓存与 SQLite 去重。 */
+  const identityOf = (item: ResultsHistory): string => {
+    const core = item.dlResearch ?? item.dl ?? item.data ?? item
+    try { return stableKey(core) } catch { return item.id }
+  }
+
+  /** 新增结果后异步写 SQLite；失败不影响本地缓存，下次同步会补传。 */
+  const persistToBackend = (item: ResultsHistory) => {
+    if (!backend) return
+    backend.save(item).catch((e) => {
+      console.warn('结果写入后端失败，已保留本地副本，下次同步会补传', e)
+    })
+  }
+
+  /** 拉取后端结果并与本地缓存合并；本地独有条目顺手补传（首次升级迁移）。 */
+  const syncFromBackend = (): Promise<void> => {
+    const b = backend
+    if (!b) return Promise.resolve()
+    if (syncPromise) return syncPromise
+    syncing.value = true
+    syncPromise = (async () => {
+      try {
+        const remote = await b.list(MAX_HISTORY)
+        const backendKeys = new Set(remote.items.map(identityOf))
+        const merged = new Map<string, ResultsHistory>()
+        for (const item of historyResults.value) merged.set(identityOf(item), item)
+        for (const item of remote.items) {
+          merged.set(identityOf(item), { ...item, timestamp: new Date(item.timestamp) })
+        }
+        historyResults.value = [...merged.values()]
+          .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+          .slice(0, MAX_HISTORY)
+        saveToStorage()
+
+        const localOnly = [...merged.values()].filter(i => !backendKeys.has(identityOf(i)))
+        if (localOnly.length) {
+          try {
+            const r = await b.import(localOnly)
+            if (r.skipped) console.info(`结果迁移：导入 ${r.imported} 条，跳过 ${r.skipped} 条`)
+          } catch (e) {
+            console.warn('本地结果补传后端失败，保留本地副本', e)
+          }
+        }
+
+        // 合并后 selected 里可能指向旧对象，按 id 重新映射
+        const selectedIds = new Set(selectedResults.value.map(r => r.id))
+        selectedResults.value = historyResults.value.filter(r => selectedIds.has(r.id))
+      } catch (e) {
+        console.warn('结果历史后端同步失败，继续使用本地缓存', e)
+      } finally {
+        syncing.value = false
+        syncPromise = null
+      }
+    })()
+    return syncPromise
   }
 
   // Actions
@@ -170,6 +281,7 @@ export const useResultsStore = defineStore('results', () => {
     }
 
     saveToStorage()
+    persistToBackend(historyItem)
   }
 
   /** 记录一次差分线性分解结果到历史（与 setCurrentResult 共用持久化与上限截断）。 */
@@ -196,6 +308,7 @@ export const useResultsStore = defineStore('results', () => {
       historyResults.value = historyResults.value.slice(0, MAX_HISTORY)
     }
     saveToStorage()
+    persistToBackend(historyItem)
   }
 
   /** 记录一次 DL 区分器研究结果到历史（correlate/three-cut/mask-scan）。 */
@@ -223,15 +336,19 @@ export const useResultsStore = defineStore('results', () => {
       historyResults.value = historyResults.value.slice(0, MAX_HISTORY)
     }
     saveToStorage()
+    persistToBackend(historyItem)
   }
 
-  const deleteResult = (id: string) => {
+  const deleteResult = async (id: string) => {
+    // 先删后端：后端不可用时抛错，本地保持不变，避免“前端删了、刷新又回来”
+    if (backend) await backend.remove(id)
     historyResults.value = historyResults.value.filter(r => r.id !== id)
     selectedResults.value = selectedResults.value.filter(r => r.id !== id)
     saveToStorage()
   }
 
-  const clearHistory = () => {
+  const clearHistory = async () => {
+    if (backend) await backend.clear()
     historyResults.value = []
     selectedResults.value = []
     saveToStorage()
@@ -246,14 +363,16 @@ export const useResultsStore = defineStore('results', () => {
     }
   }
 
-  // Initialize
+  // Initialize：先本地缓存立即出图，再异步与 SQLite 对齐
   loadFromStorage()
+  if (backend) void syncFromBackend()
 
   return {
     // State
     currentResult,
     historyResults,
     selectedResults,
+    syncing,
 
     // Actions
     setCurrentResult,
@@ -261,6 +380,7 @@ export const useResultsStore = defineStore('results', () => {
     addDlResearch,
     deleteResult,
     clearHistory,
-    toggleSelection
+    toggleSelection,
+    syncFromBackend,
   }
 })
