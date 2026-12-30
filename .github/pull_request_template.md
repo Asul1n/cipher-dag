@@ -24,7 +24,7 @@
 ## 验证与测试证据
 
 - [ ] Go：`cd backend/engine && go vet ./... && go test -race -short ./...`
-- [ ] Python：`cd backend && pytest -m "not slow"`
+- [ ] Python 单元测试：`cd backend && pytest tests/unit -m "not slow"`（涉及 PG/Redis 改动补跑 `pytest tests/integration`）
 - [ ] Frontend：`cd frontend && npm run type-check && npm run test:run`
 - [ ] 其他验证（集成测试 / `pprof` / 故障注入 / Docker 冒烟）：
 

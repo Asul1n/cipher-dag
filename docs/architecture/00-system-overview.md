@@ -103,14 +103,14 @@ sequenceDiagram
     Note over GO: 独立 Heartbeat 协程每 10s 续租 (保持到终态落盘后)<br/>独立 Cancel Listener 订阅 ch:job:cancel:{id}
 
     loop 64-Chunk 有界动态分片 Pool
-        GO->>RD: XADD stream:job:{id} MAXLEN ~1000 * event progress payload '{...}' + EXPIRE 86400
+        GO->>RD: XADD stream:job:{id} MAXLEN ~1000 * attempt <attempt> event progress payload '{...}' + EXPIRE 86400
         RD-->>API: XREAD 返回 (stream_id, event, payload)
         API-->>FE: SSE frame (id: <stream_id>, event: progress, data: ...)
         GO->>GO: 每 500ms 原子 Flush (CreateTemp + fsync + rename)
     end
 
     GO->>PG: BEGIN; INSERT INTO results ON CONFLICT(content_hash) DO UPDATE SET content_hash=results.content_hash RETURNING id;<br/>UPDATE jobs SET status='DONE', result_id=... WHERE id=$1 AND attempt=$2 AND status='RUNNING'; COMMIT;
-    GO->>RD: XADD stream:job:{id} * event result payload '{"result_id":...}' + EXPIRE 86400
+    GO->>RD: XADD stream:job:{id} * attempt <attempt> event result payload '{"result_id":...}' + EXPIRE 86400
     RD-->>API: 推送终态帧
     API-->>FE: SSE frame (event: result) 并关闭流
 ```
@@ -181,7 +181,7 @@ cipher-dag/
 
 ## 5. 小粒度 PR 演进地图（每个 PR 独立可审、可测、可回滚）
 
-根据首轮审核意见（P1-16），将大里程碑拆细为 **12 个高内聚小 PR**：
+根据首轮审核意见（P1-16），将大里程碑拆细为 **13 个高内聚小 PR**：
 
 | PR 序号 | 里程碑 | 分支名 | 单一职责与核心验收门禁 |
 |---|---|---|---|

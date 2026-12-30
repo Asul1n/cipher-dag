@@ -50,7 +50,7 @@ git checkout -b <type>/<topic>
 
 # Step 2: 边讲边做 + 小步提交 + 本地自检
 #   Go:       cd backend/engine && go vet ./... && go test -race -short ./...
-#   Python:   cd backend && pytest -m "not slow"
+#   Python:   cd backend && pytest tests/unit -m "not slow"（集成测试需先 docker compose -f docker/docker-compose.dev.yml up -d 后跑 pytest tests/integration）
 #   Frontend: cd frontend && npm run type-check && npm run test:run
 
 # Step 3: 推送分支并创建 Pull Request（使用 .github/pull_request_template.md）

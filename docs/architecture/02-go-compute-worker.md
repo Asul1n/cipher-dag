@@ -11,7 +11,7 @@
 flowchart TB
     subgraph ENTRY["双入口 (cmd/)"]
         CLI["cmd/engine (CLI 模式)<br/>stdin JSON → stdout NDJSON<br/>本地直调 / Benchmark / 验收"]
-        WKR["cmd/worker (常驻服务模式 · 单进程单作业)<br/>PG SKIP LOCKED 抢单 + Heartbeat 续租 + workers 心跳注册<br/>Redis Streams 推流 + Pub/Sub 取消 + Lua 检查点锁<br/>内网可选 :6060 /debug/pprof + /healthz"]
+        WKR["cmd/worker (常驻服务模式 · 单进程单作业)<br/>PG SKIP LOCKED 抢单 + Heartbeat 续租 + workers 心跳注册<br/>Redis Streams 推流 + Pub/Sub 取消 + Lua 检查点锁<br/>探活 127.0.0.1:8081/healthz · 可选 :6060/debug/pprof"]
     end
 
     subgraph CORE["共享核心层 (internal/)"]
@@ -187,18 +187,36 @@ flowchart LR
      - 若 `attempt != myAttempt` 或其他状态 → `cancelJob(ReasonLeaseLost)`（**绝不再写盘或写 DB，直接退出释放资源**）。
 2. **排空期间保持心跳（解决 `stop_grace_period: 35s` 与 30s 租约矛盾）**：
    - 当收到 `SIGTERM`（`ReasonShutdown`）或用户取消（`ReasonUserCancel`）时，`CALC` 停止派发新片并排空在飞分片，**Heartbeat 协程继续对 `status IN ('RUNNING', 'CANCELLING')` 续租，直到最终状态写回 PG 完成后才通过 `stopHB()` 关闭**！
-3. **优雅退出时的状态回写严格带 `attempt` + `status` 双谓词（修复 P0-5 / P1-3）**：
-   - 若退出原因是 `ReasonLeaseLost`：**不更新 DB、不落盘检查点**，直接丢弃本次计算；
-   - 若退出原因是 `ReasonShutdown` 或 `ReasonUserCancel`：
-     - 有检查点（`checkpoint_path != ""`）：校验检查点锁归属 → `ckptStore.Flush()` → 执行：
-       ```sql
-       UPDATE jobs
-       SET status = 'INTERRUPTED', lease_until = NULL, worker_id = NULL, updated_at = clock_timestamp()
-       WHERE id = $1 AND attempt = $2 AND status IN ('RUNNING', 'CANCELLING');
-       ```
-       并向 Redis Stream 写 `event=interrupted`；
-     - 无检查点：执行同条件 SQL 置 `status = 'CANCELLED'`，并向 Redis Stream 写 `event=cancelled`。
+3. **检查点路径登记与优雅退出写回（严格带 `attempt` + `status` 双谓词，修复 P0-5 / P1-1 / P1-3）**：
+   - **首次检查点落盘登记**：任务刚入队时 `jobs.checkpoint_path` 为 `NULL`；当 `compute-worker` 完成**第一次成功的 `ckptStore.Flush()`**（确认磁盘已有可恢复分片）后，立刻执行登记 SQL：
+     ```sql
+     UPDATE jobs
+     SET checkpoint_path = $3, updated_at = clock_timestamp()
+     WHERE id = $1 AND attempt = $2 AND status IN ('RUNNING', 'CANCELLING');
+     ```
+     这样若 Worker 在写出任何分片前就崩溃，Reaper 看到 `checkpoint_path IS NULL` 不会误标为可续跑的 `INTERRUPTED`。
+   - **退出原因分支处理**：
+     - 若退出原因是 `ReasonLeaseLost`：**不更新 DB、不落盘检查点**，直接丢弃本次计算；
+     - 若退出原因是 `ReasonShutdown` 或 `ReasonUserCancel`：
+       - 有检查点（已落盘过或本次 `Flush()` 成功）：校验检查点锁归属 → `ckptStore.Flush()` → 执行：
+         ```sql
+         UPDATE jobs
+         SET status = 'INTERRUPTED', checkpoint_path = $3,
+             lease_until = NULL, worker_id = NULL, updated_at = clock_timestamp()
+         WHERE id = $1 AND attempt = $2 AND status IN ('RUNNING', 'CANCELLING');
+         ```
+         并向 Redis Stream 写 `attempt=$attempt event=interrupted`；
+       - 无检查点（尚未写出任何分片或不支持检查点的任务）：执行完整终态 SQL：
+         ```sql
+         UPDATE jobs
+         SET status = 'CANCELLED', checkpoint_path = NULL,
+             lease_until = NULL, worker_id = NULL,
+             finished_at = clock_timestamp(), updated_at = clock_timestamp()
+         WHERE id = $1 AND attempt = $2 AND status IN ('RUNNING', 'CANCELLING');
+         ```
+         并向 Redis Stream 写 `attempt=$attempt event=cancelled`。
    - Redis 订阅协程在作业结束时必定执行 `defer pubsub.Close()`，并由 `sync.WaitGroup` 等待 Heartbeat 与 Cancel Listener 全部退出后才认领下一个任务，保证零 Goroutine 与连接泄漏。
+   - **内置探活端口约定**：`compute-worker` 默认通过环境变量 `HEALTH_LISTEN_ADDR=127.0.0.1:8081` 暴露 `/healthz`（返回 PG/Redis 连通与进程存活状态），供 RFC-04 Docker `HEALTHCHECK` 使用。
 
 ---
 

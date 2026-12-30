@@ -1,6 +1,6 @@
 # RFC-03：PostgreSQL + Redis 分布式异步调度与 SSE 协议设计
 
-> **状态**：Draft v2（已响应 Round-1 审核 P0-1、P0-2、P0-5、P1-1 ~ P1-6、P1-10、P1-11、P2-1、P2-2）  
+> **状态**：Draft v3（已闭环 Round-1 及 Round-2 全部 P0/P1/P2，含 P0-6 SSE 游标/attempt 过滤、P1-1~P1-3）  
 > **对应里程碑**：M3-2（PG Schema/队列）+ M3-3（Go Worker 接入）+ M3-4（Redis Streams SSE/取消/锁/缓存）+ M3-5（Python Solver-Worker）
 
 ---
@@ -28,6 +28,8 @@ stateDiagram-v2
     RUNNING --> DONE : 结果落库 + 状态更新 (同事务, 仅允许 status='RUNNING' 且 attempt 匹配)
     RUNNING --> FAILED : 业务/求解器错误 (校验 status='RUNNING' 且 attempt 匹配)
     RUNNING --> CANCELLING : POST /cancel (API 改状态 + Redis PUBLISH)
+    RUNNING --> INTERRUPTED : Worker 收到 SIGTERM 优雅落盘检查点后退出 (校验 attempt, 不递增)
+    RUNNING --> CANCELLED : Worker 收到 SIGTERM 优雅退出且无检查点 (校验 attempt, 不递增)
     RUNNING --> INTERRUPTED : Reaper 租约超时且有检查点 (attempt++, 清 worker_id)
     RUNNING --> FAILED : Reaper 租约超时且无检查点 (attempt++, 清 worker_id)
 
@@ -46,7 +48,8 @@ stateDiagram-v2
 
 > **核心语义契约（修复 P0-2 / P1-3）**：
 > - 完成提交**绝不允许 `CANCELLING → DONE`**（只接受 `status = 'RUNNING'`），一旦用户成功发起取消，计算结果不会反覆盖取消状态；
-> - `INTERRUPTED` 表示**有有效检查点、可继续续跑**的暂停态；`CANCELLED` / `FAILED` / `DONE` 为不可再续跑的终态；Worker 与 Reaper 统一按 `checkpoint_path IS NOT NULL` 决定回退到 `INTERRUPTED` 还是 `CANCELLED/FAILED`。
+> - **Graceful Exit vs Reaper 的 `attempt` 语义区别（回应 P1-2）**：Worker 正常响应 `SIGTERM` 自行优雅退出时，已确保计算停止并清空 `worker_id`/`lease_until`，因此校验 `attempt` 即可无需递增；而 Reaper 面向**无响应的失联僵尸 Worker**，必须递增 `attempt = attempt + 1` 永久作废旧租约令牌。
+> - **`checkpoint_path` 写入责任（回应 P1-1）**：任务入队时 `checkpoint_path` 为 `NULL`；Worker 首次成功 `Flush` 分片后执行 `UPDATE jobs SET checkpoint_path=$3, updated_at=clock_timestamp() WHERE id=$1 AND attempt=$2 AND status IN ('RUNNING','CANCELLING')` 落库，确保只有真实落盘过分片的作业才会在崩溃/停机后迁入 `INTERRUPTED`。
 
 ### 2.2 PostgreSQL 完整 Schema（Alembic 迁移管理，修复 P0-1 / P1-11 / P2-1）
 
@@ -254,7 +257,25 @@ RETURNING id, status, attempt;
 - `QUEUED`：`UPDATE jobs SET status='CANCELLED', finished_at=clock_timestamp(), updated_at=clock_timestamp() WHERE id=$1 AND status='QUEUED' RETURNING id` → 写 Stream `event=cancelled`，返回 `200`；
 - `RUNNING`：`UPDATE jobs SET status='CANCELLING', updated_at=clock_timestamp() WHERE id=$1 AND status='RUNNING' RETURNING id` → `PUBLISH ch:job:cancel:{id}`，返回 `202`；
 - `CANCELLING`：幂等返回 `202`（不重复报错）；
-- `INTERRUPTED`：校验检查点未被占锁 → 清理检查点 → `UPDATE jobs SET status='CANCELLED', finished_at=clock_timestamp() WHERE id=$1 AND status='INTERRUPTED'` → 写 Stream `event=cancelled`，返回 `200`；
+- `INTERRUPTED`：**先原子切换 DB 状态并取回路径，成功后再删磁盘文件（修复 P1-3 与 `/resume` 的并发竞态）**：
+  ```sql
+  WITH old AS (
+      SELECT id, checkpoint_path
+      FROM jobs
+      WHERE id = $1 AND status = 'INTERRUPTED'
+      FOR UPDATE
+  )
+  UPDATE jobs j
+  SET status          = 'CANCELLED',
+      checkpoint_path = NULL,
+      finished_at     = clock_timestamp(),
+      updated_at      = clock_timestamp()
+  FROM old
+  WHERE j.id = old.id
+  RETURNING old.checkpoint_path;
+  ```
+  - 若返回 0 行（例如并发 `/resume` 已抢先迁为 `QUEUED`），返回 `409 Conflict` 且**绝不碰检查点文件**；
+  - 若返回 1 行，再安全删除 `old.checkpoint_path` 对应文件，并向 Stream 写 `attempt=<current_attempt> event=cancelled`，返回 `200`。
 - `DONE` / `FAILED` / `CANCELLED`：返回 `409 Conflict`。
 
 #### ⑥ 原子续跑接口（防并发重复入队，修复 P1-5）
@@ -263,13 +284,14 @@ RETURNING id, status, attempt;
    ```sql
    UPDATE jobs
    SET status        = 'QUEUED',
+       attempt       = attempt + 1,          -- 递增代次，确保旧 attempt 残留的 interrupted 事件被 SSE 严格过滤
        error_message = NULL,
        finished_at   = NULL,
        updated_at    = clock_timestamp()
    WHERE id = $1 AND status = 'INTERRUPTED'
-   RETURNING id;
+   RETURNING id, attempt;
    ```
-   若 `RowsAffected == 0` 返回 `409 Conflict`；成功后向 `stream:job:{id}` 写入 `event=resumed` 通知订阅方。
+   若 `RowsAffected == 0` 返回 `409 Conflict`；成功后向 `stream:job:{id}` 写入 `attempt=<new_attempt> event=resumed` 通知订阅方。
 
 ---
 
@@ -286,51 +308,75 @@ RETURNING id, status, attempt;
 
 ### 3.2 统一 Redis Streams 协议与 SSE 完整兜底（修复 P1-1 / P1-2 / P1-3）
 
-#### 唯一事件字段契约（Go Worker / Python Worker / Reaper / API 全部严格遵守）
-每条 `XADD` 固定 2 个字段：`event` 和 `payload`（JSON 字符串）：
+#### 唯一事件字段契约（Go Worker / Python Worker / Reaper / API 全部严格遵守，修复 P0-6）
+每条 `XADD` 固定 3 个字段：`attempt`（当前作业执行代次，非负整数）、`event` 和 `payload`（JSON 字符串）：
 ```text
-XADD stream:job:{id} MAXLEN ~ 1000 * event <stage|group|progress|key_done|warning|resumed|interrupted|result|error|cancelled> payload '<JSON>'
+XADD stream:job:{id} MAXLEN ~ 1000 * attempt <attempt> event <stage|group|progress|key_done|warning|resumed|interrupted|result|error|cancelled> payload '<JSON>'
 EXPIRE stream:job:{id} 86400   # 每次 XADD 顺带刷新 TTL，避免超过 24 小时的长作业流中途消失
 ```
 
-#### SSE 端点消费逻辑（防建连漏终态 / Stream 过期 / QUEUED 取消）
+#### SSE 端点消费逻辑（防重放旧 `interrupted` / 防建连漏终态 / 支持刷新与续跑，修复 P0-6）
+
+> **为什么无 `Last-Event-ID` 绝不能从 `"0-0"` 回放？**  
+> 作业经历 `RUNNING(attempt=1) → INTERRUPTED → QUEUED → RUNNING(attempt=2)` 续跑后，Redis Stream 中仍保留 attempt 1 写入的 `event=interrupted`。若刷新页面或续跑后不带 `Last-Event-ID` 从 `"0-0"` 开始读，会立刻读到旧的 `interrupted` 并错误断开正在运行的 attempt 2 的 SSE 流！
+
+**正确建连与过滤算法（先取 Stream 尾部游标 → 再读 PG 快照 → 按 `attempt` 过滤过期事件）**：
 ```python
 TERMINAL_EVENTS = {"result", "error", "cancelled"}
-PAUSE_EVENTS = {"interrupted"}  # 可续跑暂停态：通知前端显示“已中断，可续跑”并关闭当前流
+PAUSE_EVENTS = {"interrupted"}
 
 async def stream_job_events(job_id: UUID, last_event_id: str | None):
-    # 1. 建连首查 PG 快照（解决：QUEUED 取消、Reaper 回收、终态先于建连、Stream 过期/被裁剪）
+    stream_key = f"stream:job:{job_id}"
+
+    # 1. 若无 Last-Event-ID，必须在读 PG 快照【之前】先抓取当前 Stream 尾 ID！
+    #    这样建连窗口内新到达的事件要么已被 PG 快照吸收，要么排在 tail_id 之后被 XREAD 捕获（零丢事件）。
+    if last_event_id:
+        cursor = last_event_id
+    else:
+        tail = await redis.xrevrange(stream_key, max="+", min="-", count=1)
+        cursor = tail[0][0] if tail else "0-0"
+
+    # 2. 读取 PG 快照：若已终态/暂停，直接合成帧返回并关闭
     job = await repo.get_job(job_id)
     if job is None:
         raise HTTPException(404)
     if job.status in ("DONE", "FAILED", "CANCELLED", "INTERRUPTED"):
-        yield synthesize_snapshot_frame(job)  # 合成对应 result/error/cancelled/interrupted 帧
+        yield synthesize_snapshot_frame(job)
         return
 
-    # 2. 发送初始快照事件（便于刷新页面丢失 Last-Event-ID 时前端立刻恢复进度条）
-    yield format_sse(event="snapshot", data=job.to_progress_dict())
+    current_attempt = job.attempt
 
-    stream_key = f"stream:job:{job_id}"
-    cursor = last_event_id or "0-0"
+    # 3. 推送当前快照帧（页面刷新后立刻恢复最新进度条，无需重放历史 progress）
+    yield format_sse(id=cursor if cursor != "0-0" else None,
+                     event="snapshot", data=job.to_progress_dict())
 
     while True:
         entries = await redis.xread({stream_key: cursor}, count=50, block=15000)
         if not entries:
-            # 15s 空读：回查 PG 兜底（防漏收终态或 Stream 过期）
+            # 15s 空读：回查 PG 兜底（处理 QUEUED 取消、Reaper 回收或 Stream 过期）
             job = await repo.get_job(job_id)
             if job.status in ("DONE", "FAILED", "CANCELLED", "INTERRUPTED"):
                 yield synthesize_snapshot_frame(job)
                 return
+            current_attempt = max(current_attempt, job.attempt)
             yield f": heartbeat {utc_now_iso()}\n\n"
             continue
 
         for stream_id, fields in entries[0][1]:
             cursor = stream_id
             ev = fields["event"]
+            ev_attempt = int(fields.get("attempt", 0))
+
+            # 过滤旧代次残留事件（例如客户端持旧 Last-Event-ID 跨续跑重连时，忽略旧 attempt 的 interrupted/progress）
+            if ev_attempt < current_attempt:
+                continue
+            current_attempt = max(current_attempt, ev_attempt)
+
             yield f"id: {stream_id}\nevent: {ev}\ndata: {fields['payload']}\n\n"
             if ev in TERMINAL_EVENTS or ev in PAUSE_EVENTS:
                 return
 ```
+- **必配集成测试**：`test_sse_resume_without_last_event_id_ignores_old_interrupted`（完整模拟 `RUNNING(attempt=1) → INTERRUPTED → resume → RUNNING(attempt=2)` 后无 `Last-Event-ID` 建连与持旧 `Last-Event-ID` 重连两种场景，断言均正常收到 attempt 2 的 `progress` 与最终 `result`）。
 
 ### 3.3 分布式检查点互斥锁：Key 修正 + 续期/解锁双 Lua 脚本（修复 P1-6）
 

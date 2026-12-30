@@ -54,8 +54,8 @@ build:
 # Stage 1: 编译阶段
 FROM golang:1.24-alpine AS builder
 WORKDIR /src
-# 使用 go.sum* 兼容无外部依赖与已引入 pgx/go-redis 两个阶段
-COPY backend/engine/go.mod backend/engine/go.sum* ./
+# M3 引入 pgx/go-redis 后 go.sum 必然存在，显式拷贝确保构建可复现
+COPY backend/engine/go.mod backend/engine/go.sum ./
 RUN go mod download
 COPY backend/engine/ .
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/compute-worker ./cmd/worker
