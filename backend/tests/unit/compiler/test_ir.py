@@ -145,3 +145,48 @@ def test_constraint_fields_and_program_hashable_after_boundaries():
 
 def test_freeze_helper_recursively_converts_containers():
     assert _freeze({"a": [1, [2, 3]], "b": {4}}) == (("a", (1, (2, 3))), ("b", (4,)))
+
+
+def test_ir_constraint_bit_map_normalized_and_hashable():
+    value = IRValue(name="v", width=8, round_idx=1, source_node_id="n", role="input")
+    constraint = IRConstraint(
+        kind=BoundaryKind.FIXED_BITS,
+        targets=(value,),
+        bit_map=[[0, 1], [1, 0]],
+    )
+    assert constraint.bit_map == ((0, 1), (1, 0))
+    assert isinstance(constraint.bit_map, tuple)
+    assert all(isinstance(item, tuple) for item in constraint.bit_map)
+    assert isinstance(hash(constraint), int)
+
+    prog = lower_to_ir(_sbox_permute_payload())
+    bounded = apply_boundaries(
+        prog,
+        [
+            IRConstraint(
+                kind=BoundaryKind.FIXED_BITS,
+                targets=(prog.rounds[0].inputs[0],),
+                bit_map=[[0, 1], [1, 0]],
+            )
+        ],
+    )
+    hash(bounded)
+
+
+@pytest.mark.parametrize(
+    "bit_map",
+    [
+        [[0, True]],
+        [[True, 1]],
+        [[0.0, 1]],
+        [[0, 1.0]],
+        [[-1, 0]],
+        [[0, 2]],
+        [[0, 1], [0, 0]],
+        [[0]],
+    ],
+)
+def test_ir_constraint_bit_map_rejects_invalid_entries(bit_map):
+    value = IRValue(name="v", width=8, round_idx=1, source_node_id="n", role="input")
+    with pytest.raises(ValueError):
+        IRConstraint(kind=BoundaryKind.FIXED_BITS, targets=(value,), bit_map=bit_map)

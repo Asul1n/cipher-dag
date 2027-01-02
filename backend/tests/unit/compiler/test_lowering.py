@@ -244,3 +244,93 @@ def test_lower_constraints_argument_preserved():
     constraint = nonzero_input(prog0.rounds[0].inputs[0])
     prog1 = lower_to_ir(payload(passthrough_graph()), constraints=[constraint])
     assert prog1.constraints == (constraint,)
+
+
+def test_fixed_value_validates_hex_and_normalizes_prefix():
+    prog = lower_to_ir(payload(passthrough_graph()))
+    target = prog.rounds[0].inputs[0]
+
+    assert fixed_value(target, "0xFF").hex_value == "ff"
+    assert fixed_value(target, "0hex0f").hex_value == "0f"
+
+    for bad in ("", "   ", "0x", "0hex", "zz", "0x100", "-1"):
+        with pytest.raises(ValueError):
+            fixed_value(target, bad)
+    with pytest.raises(ValueError):
+        fixed_value(target, None)
+    with pytest.raises(ValueError):
+        fixed_value(target, 255)  # type: ignore[arg-type]
+
+
+def test_fixed_bits_validates_strict_ints_and_width():
+    prog = lower_to_ir(payload(passthrough_graph()))
+    target = prog.rounds[-1].outputs[0]
+
+    assert fixed_bits(target, [(0, 1), (7, 0)]).bit_map == ((0, 1), (7, 0))
+    for bad in (
+        [(True, 1)],
+        [(0, True)],
+        [(0.0, 1)],
+        [(0, 1.0)],
+        [(-1, 0)],
+        [(8, 0)],
+        [(0, 2)],
+        [(1, 0), (1, 1)],
+    ):
+        with pytest.raises(ValueError):
+            fixed_bits(target, bad)
+
+
+def test_weight_upper_rejects_non_strict_ints():
+    prog = lower_to_ir(payload(passthrough_graph()))
+    for bad in (-1, True, False, 1.5, "3", None):
+        with pytest.raises(ValueError):
+            weight_upper(prog, bad)  # type: ignore[arg-type]
+    assert weight_upper(prog, 0).bound == 0
+
+
+def test_apply_boundaries_validates_constraint_fields_and_targets():
+    from cipher_dag.compiler import IRConstraint, IRValue
+
+    prog = lower_to_ir(payload(passthrough_graph()))
+    target = prog.rounds[0].inputs[0]
+    foreign = IRValue(name="foreign", width=8, round_idx=1, source_node_id="ghost", role="input")
+
+    bad_constraints = [
+        IRConstraint(kind=BoundaryKind.FIXED_VALUE, targets=(target,)),
+        IRConstraint(kind=BoundaryKind.FIXED_VALUE, targets=(target,), hex_value=""),
+        IRConstraint(kind=BoundaryKind.FIXED_VALUE, targets=(target,), hex_value="zz"),
+        IRConstraint(kind=BoundaryKind.FIXED_VALUE, targets=(target,), hex_value="0x100"),
+        IRConstraint(kind=BoundaryKind.FIXED_BITS, targets=(target,), bit_map=((8, 0),)),
+        IRConstraint(kind=BoundaryKind.WEIGHT_UPPER, targets=(target,)),
+        IRConstraint(kind=BoundaryKind.WEIGHT_UPPER, targets=(target,), bound=-1),
+        IRConstraint(kind=BoundaryKind.WEIGHT_UPPER, targets=(target,), bound=True),  # type: ignore[arg-type]
+        IRConstraint(kind=BoundaryKind.NONZERO_INPUT, targets=(foreign,)),
+        IRConstraint(kind="bogus", targets=(target,)),  # type: ignore[arg-type]
+    ]
+    for constraint in bad_constraints:
+        with pytest.raises(ValueError):
+            apply_boundaries(prog, [constraint])
+        with pytest.raises(ValueError):
+            BoundaryPass.apply(prog, [constraint])
+
+    # 合法直接构造的约束会被归一化后注入
+    ok = apply_boundaries(
+        prog,
+        [IRConstraint(kind=BoundaryKind.FIXED_VALUE, targets=(target,), hex_value="0xAB")],
+    )
+    assert ok.constraints[0].hex_value == "ab"
+
+
+def test_lower_invalid_basic_params_raises_compile_error():
+    for bad_basic in (
+        {"blockSize": 16, "branchNum": 0, "roundNum": 1},
+        {"blockSize": 0, "branchNum": 2, "roundNum": 1},
+        {"blockSize": 16, "branchNum": 2, "roundNum": 0},
+        {"blockSize": 16, "branchNum": 2, "roundNum": "abc"},
+        {"blockSize": 16, "branchNum": True, "roundNum": 1},
+    ):
+        p = payload(passthrough_graph())
+        p["basicParams"] = bad_basic
+        with pytest.raises(CompileError):
+            lower_to_ir(p)

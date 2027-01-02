@@ -54,12 +54,86 @@ def _resolve_targets(
     return tuple(selected)
 
 
+def _require_strict_int(value: Any, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{name} 必须为严格整数，实际为 {value!r}")
+    return value
+
+
+def _require_targets(targets: Tuple[IRValue, ...], name: str) -> None:
+    if not targets:
+        raise ValueError(f"{name} 的 targets 不能为空")
+    for target in targets:
+        if not isinstance(target, IRValue):
+            raise ValueError(f"{name} 的 targets 必须为 IRValue，实际为 {target!r}")
+        if _require_strict_int(target.width, "target.width") <= 0:
+            raise ValueError(f"{name} 的目标位宽必须为正整数，实际为 {target.width}")
+
+
+def _normalize_hex_value(hex_value: Any, width: int | None = None) -> str:
+    if not isinstance(hex_value, str):
+        raise ValueError(f"hex_value 必须为十六进制字符串，实际为 {hex_value!r}")
+    raw = hex_value.strip()
+    if not raw:
+        raise ValueError("hex_value 不能为空")
+    lower = raw.lower()
+    if lower.startswith("0hex"):
+        digits = raw[4:]
+    elif lower.startswith("0x"):
+        digits = raw[2:]
+    else:
+        digits = raw
+    if not digits:
+        raise ValueError(f"hex_value 缺少十六进制数字: {hex_value!r}")
+    if not re.fullmatch(r"[0-9a-fA-F]+", digits):
+        raise ValueError(f"hex_value 不是合法十六进制: {hex_value!r}")
+    normalized = digits.lower()
+    if width is not None:
+        if width <= 0:
+            raise ValueError(f"目标位宽必须为正整数，实际为 {width}")
+        value = int(normalized, 16)
+        if value >= (1 << width):
+            raise ValueError(
+                f"hex_value={hex_value!r} 数值超出目标位宽 width={width}（最大 0x{(1 << width) - 1:x}）"
+            )
+    return normalized
+
+
+def _normalize_bit_map(
+    bit_map: Any,
+    width: int | None = None,
+) -> Tuple[Tuple[int, int], ...]:
+    if not isinstance(bit_map, (list, tuple)):
+        raise ValueError(f"bit_map 必须为 (pos, val) 序列，实际为 {type(bit_map).__name__}")
+    normalized: list[Tuple[int, int]] = []
+    seen: dict[int, int] = {}
+    for entry in bit_map:
+        if not isinstance(entry, (list, tuple)) or len(entry) != 2:
+            raise ValueError(f"bit_map 项必须为 (pos, val) 二元组，实际为 {entry!r}")
+        pos_raw, val_raw = entry
+        pos = _require_strict_int(pos_raw, "bit_map pos")
+        val = _require_strict_int(val_raw, "bit_map val")
+        if pos < 0:
+            raise ValueError(f"位序号不能为负: {pos}")
+        if val not in (0, 1):
+            raise ValueError(f"固定位取值必须为 0 或 1，实际为 {val}")
+        if width is not None and pos >= width:
+            raise ValueError(f"位序号 {pos} 越界，必须满足 0 <= pos < width={width}")
+        if pos in seen and seen[pos] != val:
+            raise ValueError(f"bit_map 存在冲突重复位: pos={pos} 同时取 {seen[pos]} 与 {val}")
+        seen[pos] = val
+        normalized.append((pos, val))
+    return tuple(normalized)
+
+
 def nonzero_input(
     targets: "IRProgram | IRValue | Sequence[IRValue]",
     branches: "Sequence[int] | int | None" = None,
 ) -> IRConstraint:
     """构造 NONZERO_INPUT 约束（输入差分/掩码非零）。"""
-    return IRConstraint(kind=BoundaryKind.NONZERO_INPUT, targets=_resolve_targets(targets, branches))
+    resolved = _resolve_targets(targets, branches)
+    _require_targets(resolved, "nonzero_input")
+    return IRConstraint(kind=BoundaryKind.NONZERO_INPUT, targets=resolved)
 
 
 def fixed_value(
@@ -70,10 +144,16 @@ def fixed_value(
     """构造 FIXED_VALUE 约束（固定整字十六进制值）。"""
     if hex_value is None:
         raise ValueError("fixed_value 必须提供 hex_value")
+    resolved = _resolve_targets(targets, branches)
+    _require_targets(resolved, "fixed_value")
+    normalized = _normalize_hex_value(hex_value)
+    # 依据每个目标的实际位宽校验数值不溢出，并保持归一化结果一致
+    for target in resolved:
+        _normalize_hex_value(hex_value, target.width)
     return IRConstraint(
         kind=BoundaryKind.FIXED_VALUE,
-        targets=_resolve_targets(targets, branches),
-        hex_value=str(hex_value),
+        targets=resolved,
+        hex_value=normalized,
     )
 
 
@@ -83,16 +163,15 @@ def fixed_bits(
     branches: "Sequence[int] | int | None" = None,
 ) -> IRConstraint:
     """构造 FIXED_BITS 约束（仅固定指定位）。"""
-    bit_map_tuple = tuple((int(pos), int(val)) for pos, val in bit_map)
-    for pos, val in bit_map_tuple:
-        if pos < 0:
-            raise ValueError(f"位序号不能为负: {pos}")
-        if val not in (0, 1):
-            raise ValueError(f"固定位取值必须为 0 或 1，实际为 {val}")
+    resolved = _resolve_targets(targets, branches)
+    _require_targets(resolved, "fixed_bits")
+    normalized = _normalize_bit_map(tuple(bit_map))
+    for target in resolved:
+        _normalize_bit_map(normalized, target.width)
     return IRConstraint(
         kind=BoundaryKind.FIXED_BITS,
-        targets=_resolve_targets(targets, branches),
-        bit_map=bit_map_tuple,
+        targets=resolved,
+        bit_map=normalized,
     )
 
 
@@ -102,13 +181,67 @@ def weight_upper(
     branches: "Sequence[int] | int | None" = None,
 ) -> IRConstraint:
     """构造 WEIGHT_UPPER 约束（差分/线性 trail 权重上限）。"""
-    if int(bound) < 0:
+    bound_val = _require_strict_int(bound, "bound")
+    if bound_val < 0:
         raise ValueError(f"权重上限不能为负: {bound}")
+    resolved = _resolve_targets(targets, branches)
+    _require_targets(resolved, "weight_upper")
     return IRConstraint(
         kind=BoundaryKind.WEIGHT_UPPER,
-        targets=_resolve_targets(targets, branches),
-        bound=int(bound),
+        targets=resolved,
+        bound=bound_val,
     )
+
+
+def _program_values(program: IRProgram) -> set[IRValue]:
+    values: set[IRValue] = set()
+    for rnd in program.rounds:
+        values.update(rnd.inputs)
+        values.update(rnd.outputs)
+        for node in rnd.nodes:
+            values.update(node.inputs)
+            values.update(node.outputs)
+    for a, b in program.round_links:
+        values.add(a)
+        values.add(b)
+    return values
+
+
+def _validate_constraint(
+    constraint: IRConstraint,
+    program_values: set[IRValue],
+) -> IRConstraint:
+    if not isinstance(constraint, IRConstraint):
+        raise ValueError(f"约束必须为 IRConstraint，实际为 {type(constraint).__name__}")
+    try:
+        kind = BoundaryKind(constraint.kind)
+    except ValueError as exc:
+        raise ValueError(f"非法约束类型: {constraint.kind!r}") from exc
+
+    targets = tuple(constraint.targets)
+    _require_targets(targets, kind.value)
+    for target in targets:
+        if target not in program_values:
+            raise ValueError(f"{kind.value} 的目标 {target.name!r} 不属于当前 IRProgram")
+
+    if kind == BoundaryKind.FIXED_VALUE:
+        if constraint.hex_value is None:
+            raise ValueError("FIXED_VALUE 约束必须提供 hex_value")
+        normalized = _normalize_hex_value(constraint.hex_value)
+        for target in targets:
+            _normalize_hex_value(normalized, target.width)
+        if constraint.hex_value != normalized:
+            return replace(constraint, hex_value=normalized)
+    elif kind == BoundaryKind.FIXED_BITS:
+        for target in targets:
+            _normalize_bit_map(constraint.bit_map, target.width)
+    elif kind == BoundaryKind.WEIGHT_UPPER:
+        if constraint.bound is None:
+            raise ValueError("WEIGHT_UPPER 约束必须提供 bound")
+        bound = _require_strict_int(constraint.bound, "bound")
+        if bound < 0:
+            raise ValueError(f"权重上限不能为负: {bound}")
+    return constraint
 
 
 def apply_boundaries(
@@ -116,7 +249,14 @@ def apply_boundaries(
     constraints: Sequence[IRConstraint],
 ) -> IRProgram:
     """注入边界约束，返回新的不可变 IRProgram（原程序保持不变）。"""
-    merged = tuple(program.constraints) + tuple(constraints)
+    program_values = _program_values(program)
+    new_constraints = tuple(
+        _validate_constraint(c, program_values) for c in tuple(constraints)
+    )
+    existing = tuple(
+        _validate_constraint(c, program_values) for c in tuple(program.constraints)
+    )
+    merged = existing + new_constraints
     return replace(program, constraints=merged)
 
 

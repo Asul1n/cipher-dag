@@ -139,10 +139,30 @@ class IRConstraint:
     def __post_init__(self) -> None:
         if not isinstance(self.targets, tuple):
             object.__setattr__(self, "targets", tuple(self.targets))
-        if not isinstance(self.bit_map, tuple):
-            object.__setattr__(self, "bit_map", tuple(self.bit_map))
-        else:
-            object.__setattr__(self, "bit_map", tuple((int(p), int(v)) for p, v in self.bit_map))
+        raw_bit_map = self.bit_map
+        if raw_bit_map is None:
+            raw_bit_map = ()
+        if not isinstance(raw_bit_map, (list, tuple)):
+            raise ValueError(f"bit_map 必须为 (pos, val) 序列，实际为 {type(raw_bit_map).__name__}")
+        normalized: list[Tuple[int, int]] = []
+        seen: dict[int, int] = {}
+        for entry in raw_bit_map:
+            if not isinstance(entry, (list, tuple)) or len(entry) != 2:
+                raise ValueError(f"bit_map 项必须为 (pos, val) 二元组，实际为 {entry!r}")
+            pos, val = entry
+            if isinstance(pos, bool) or not isinstance(pos, int):
+                raise ValueError(f"bit_map 位序号必须为整数，实际为 {pos!r}")
+            if isinstance(val, bool) or not isinstance(val, int):
+                raise ValueError(f"bit_map 固定位取值必须为整数，实际为 {val!r}")
+            if pos < 0:
+                raise ValueError(f"bit_map 位序号不能为负: {pos}")
+            if val not in (0, 1):
+                raise ValueError(f"bit_map 固定位取值必须为 0 或 1，实际为 {val}")
+            if pos in seen and seen[pos] != val:
+                raise ValueError(f"bit_map 存在冲突重复位: pos={pos} 同时取 {seen[pos]} 与 {val}")
+            seen[pos] = val
+            normalized.append((pos, val))
+        object.__setattr__(self, "bit_map", tuple(normalized))
 
 
 @dataclass(frozen=True)

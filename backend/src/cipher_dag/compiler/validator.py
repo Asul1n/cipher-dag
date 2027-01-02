@@ -98,71 +98,134 @@ def _lookup_prop(props: Mapping[str, Any], keys: Sequence[str]) -> Any:
     return None
 
 
+def _lookup_scoped(props: Mapping[str, Any], cfg: Mapping[str, Any], keys: Sequence[str]) -> Any:
+    """先在顶层 props 查找非 None 值，缺失或为 None 时回退到嵌套配置。"""
+    value = _lookup_prop(props, keys)
+    if value is not None:
+        return value
+    return _lookup_prop(cfg, keys)
+
+
 def _nested_sbox_config(props: Mapping[str, Any]) -> Dict[str, Any]:
-    cfg = props.get("sboxConfig") or props.get("sbox_config")
+    cfg = props.get("sboxConfig")
+    if cfg is None:
+        cfg = props.get("sbox_config")
     return dict(cfg) if isinstance(cfg, dict) else {}
+
+
+def _coerce_table_int(value: Any) -> Optional[int]:
+    """严格解析表项整数：拒绝 bool/float。"""
+    if isinstance(value, bool) or isinstance(value, float):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            return int(text, 0)
+        except ValueError:
+            try:
+                return int(text, 10)
+            except ValueError:
+                return None
+    return None
+
+
+def _parse_table_values(table: Any, kind: str) -> Tuple[Optional[List[int]], Optional[str]]:
+    if not isinstance(table, (list, tuple)):
+        return None, f"{kind} 必须为数组"
+    flat = _flatten_table(table)
+    values: List[int] = []
+    for item in flat:
+        parsed = _coerce_table_int(item)
+        if parsed is None:
+            return None, f"{kind}包含非法元素 {item!r}（必须为整数，拒绝 bool/float）"
+        values.append(parsed)
+    return values, None
+
+
+def _resolve_preset_sbox(preset_name: Any) -> Tuple[Optional[List[int]], Optional[str]]:
+    try:
+        from cipher_dag.services.sbox.presets import SBoxPresets
+
+        resolved = SBoxPresets.get(str(preset_name))
+    except Exception:
+        try:
+            from cipher_dag.services.sbox.presets import SBoxPresets
+
+            resolved = SBoxPresets.get(str(preset_name).lower())
+        except Exception as exc:
+            return None, f"未知 S-Box 预设 '{preset_name}': {exc}"
+    flat = _flatten_table(resolved)
+    values: List[int] = []
+    for item in flat:
+        parsed = _coerce_table_int(item)
+        if parsed is None:
+            return None, f"S-Box 预设 '{preset_name}' 包含非整数元素"
+        values.append(parsed)
+    return values, None
+
+
+_SBOX_TABLE_KEYS = (
+    "sbox_table",
+    "sboxTable",
+    "sbox_content",
+    "sboxContent",
+    "table",
+    "customTable",
+    "custom_table",
+    "lut",
+    "values",
+)
 
 
 def resolve_sbox_table(props: Mapping[str, Any]) -> Tuple[Optional[List[int]], Optional[str]]:
     """解析 S-Box 置换表。返回 (table, error_message)。
 
-    兼容前端 camelCase、库文件 snake_case 与 `sboxConfig` 嵌套格式。
+    兼容前端 camelCase、库文件 snake_case、`sboxConfig` 嵌套格式与
+    ``useExportGraph`` 导出的 ``sbox_content`` 字段。空表视为未提供。
     """
     cfg = _nested_sbox_config(props)
-    table = _lookup_prop(
-        props,
-        ("sbox_table", "sboxTable", "table", "customTable", "custom_table", "lut", "values"),
-    )
+    sbox_type = _lookup_scoped(props, cfg, ("sboxType", "sbox_type"))
+    preset_name = _lookup_scoped(props, cfg, ("presetName", "preset_name"))
+
+    table = _lookup_prop(props, _SBOX_TABLE_KEYS)
+    if table is not None and not _flatten_table(table):
+        table = None
     if table is None:
-        table = _lookup_prop(
-            cfg,
-            ("sbox_table", "sboxTable", "table", "customTable", "custom_table", "lut", "values"),
-        )
+        table = _lookup_prop(cfg, _SBOX_TABLE_KEYS)
+        if table is not None and not _flatten_table(table):
+            table = None
+
+    # preset 类型且 presetName 非空：优先解析 preset，不受残留 customTable 影响
+    if sbox_type == "preset" and preset_name:
+        return _resolve_preset_sbox(preset_name)
 
     if table is None:
-        sbox_type = props.get("sboxType", props.get("sbox_type", cfg.get("sboxType", cfg.get("sbox_type"))))
-        preset_name = props.get("presetName", props.get("preset_name", cfg.get("presetName", cfg.get("preset_name"))))
-        if preset_name and (sbox_type in (None, "", "preset")):
-            try:
-                from cipher_dag.services.sbox.presets import SBoxPresets
-
-                resolved = SBoxPresets.get(str(preset_name))
-            except Exception:
-                try:
-                    from cipher_dag.services.sbox.presets import SBoxPresets
-
-                    resolved = SBoxPresets.get(str(preset_name).lower())
-                except Exception as exc:
-                    return None, f"未知 S-Box 预设 '{preset_name}': {exc}"
-            table = resolved
-        elif sbox_type == "preset" and not preset_name:
+        if preset_name and sbox_type in (None, "", "preset"):
+            return _resolve_preset_sbox(preset_name)
+        if sbox_type == "preset" and not preset_name:
             return None, "S-Box 节点声明为 preset 但缺少 presetName"
 
     if table is None:
-        return None, "S-Box 节点缺少置换表（table/customTable/presetName）"
+        return None, "S-Box 节点缺少置换表（table/customTable/presetName/sbox_content）"
 
-    flat = _flatten_table(table)
-    try:
-        values = [int(v) for v in flat]
-    except (TypeError, ValueError):
-        return None, "S-Box 置换表包含非整数元素"
-    return values, None
+    return _parse_table_values(table, "S-Box 置换表")
 
 
 def resolve_perm_table(props: Mapping[str, Any]) -> Tuple[Optional[List[int]], Optional[str]]:
     """解析比特置换表（表长 = width，且为 0..width-1 双射）。"""
-    cfg = props.get("permConfig") or props.get("perm_config")
+    cfg = props.get("permConfig")
+    if cfg is None:
+        cfg = props.get("perm_config")
     table = _lookup_prop(props, ("perm_table", "permTable", "table", "permutation", "perm", "map"))
     if table is None and isinstance(cfg, dict):
         table = _lookup_prop(cfg, ("perm_table", "permTable", "table", "permutation", "perm", "map"))
     if table is None:
         return None, "PERMUTE 节点缺少置换表（permTable/perm_table/table）"
-    flat = _flatten_table(table)
-    try:
-        values = [int(v) for v in flat]
-    except (TypeError, ValueError):
-        return None, "PERMUTE 置换表包含非整数元素"
-    return values, None
+    return _parse_table_values(table, "PERMUTE 置换表")
 
 
 def _raw_nodes(rf: Any) -> List[Any]:
@@ -244,12 +307,114 @@ class GraphValidator:
         self.payload = payload
         self.basic_params = extract_field(payload, "basicParams", {}) or {}
         self.algorithm_name = extract_field(self.basic_params, "algorithmName", "Unknown") or "Unknown"
-        self.block_size = int(extract_field(self.basic_params, "blockSize", 0) or 0)
-        self.branch_num = int(extract_field(self.basic_params, "branchNum", 0) or 0)
-        self.round_num = int(extract_field(self.basic_params, "roundNum", 1) or 1)
+        self._param_diagnostics: List[CompileDiagnostic] = []
+        self.block_size = self._parse_basic_param("blockSize")
+        self.branch_num = self._parse_basic_param("branchNum")
+        self.round_num = self._parse_basic_param("roundNum")
         self.default_width = (
             self.block_size // self.branch_num if self.branch_num > 0 and self.block_size > 0 else 0
         )
+        if self.block_size > 0 and self.branch_num > 0 and self.block_size % self.branch_num != 0:
+            self._param_diagnostics.append(
+                CompileDiagnostic(
+                    severity="error",
+                    code="E004_WIDTH_MISMATCH",
+                    message=(
+                        f"basicParams.blockSize={self.block_size} 不能被 "
+                        f"branchNum={self.branch_num} 整除"
+                    ),
+                )
+            )
+
+    def _parse_basic_param(self, name: str) -> int:
+        raw = extract_field(self.basic_params, name, None)
+        value: Optional[int]
+        if raw is None or isinstance(raw, (bool, float)):
+            value = None
+        elif isinstance(raw, int):
+            value = raw
+        elif isinstance(raw, str):
+            try:
+                value = int(raw.strip(), 10)
+            except ValueError:
+                value = None
+        else:
+            value = None
+        if value is None or value < 1:
+            self._param_diagnostics.append(
+                CompileDiagnostic(
+                    severity="error",
+                    code="E002_IO_COUNT",
+                    message=f"basicParams.{name} 必须为 >= 1 的整数，实际为 {raw!r}",
+                )
+            )
+            return 0
+        return value
+
+    def _validate_schedule(self, diagnostics: List[CompileDiagnostic]) -> None:
+        round_functions = extract_field(self.payload, "roundFunctions", None)
+        is_last_diff = bool(extract_field(self.payload, "isLastRoundDifferent", False))
+        last_round = extract_field(self.payload, "lastRoundFunction", None)
+
+        if round_functions is not None:
+            if not isinstance(round_functions, (list, tuple)):
+                diagnostics.append(
+                    CompileDiagnostic(
+                        severity="error",
+                        code="E002_IO_COUNT",
+                        message="roundFunctions 必须为非空数组",
+                    )
+                )
+            elif len(round_functions) == 0:
+                diagnostics.append(
+                    CompileDiagnostic(
+                        severity="error",
+                        code="E002_IO_COUNT",
+                        message="roundFunctions 不能为空数组（应提供至少 1 套轮函数模板）",
+                    )
+                )
+            else:
+                cycle = extract_field(self.payload, "roundCycle", None)
+                if cycle is not None:
+                    if not isinstance(cycle, (list, tuple)) or len(cycle) == 0:
+                        diagnostics.append(
+                            CompileDiagnostic(
+                                severity="error",
+                                code="E002_IO_COUNT",
+                                message="roundCycle 必须为非空整数数组",
+                            )
+                        )
+                    else:
+                        for pos, item in enumerate(cycle):
+                            if isinstance(item, bool) or not isinstance(item, int):
+                                diagnostics.append(
+                                    CompileDiagnostic(
+                                        severity="error",
+                                        code="E002_IO_COUNT",
+                                        message=f"roundCycle[{pos}] 必须为整数，实际为 {item!r}",
+                                    )
+                                )
+                                continue
+                            if item < 0 or item >= len(round_functions):
+                                diagnostics.append(
+                                    CompileDiagnostic(
+                                        severity="error",
+                                        code="E002_IO_COUNT",
+                                        message=(
+                                            f"roundCycle[{pos}]={item} 越界"
+                                            f"（roundFunctions 长度 {len(round_functions)}）"
+                                        ),
+                                    )
+                                )
+
+        if is_last_diff and last_round is None:
+            diagnostics.append(
+                CompileDiagnostic(
+                    severity="error",
+                    code="E002_IO_COUNT",
+                    message="isLastRoundDifferent=True 时必须提供 lastRoundFunction",
+                )
+            )
 
     # ------------------------------------------------------------------ #
     #  模板收集
@@ -259,7 +424,7 @@ class GraphValidator:
         is_last_diff = bool(extract_field(self.payload, "isLastRoundDifferent", False))
         last_round = extract_field(self.payload, "lastRoundFunction", None)
         templates: List[Any] = []
-        if round_functions:
+        if isinstance(round_functions, (list, tuple)) and round_functions:
             templates.extend(list(round_functions))
         else:
             rf = extract_field(self.payload, "roundFunction", None)
@@ -274,6 +439,8 @@ class GraphValidator:
     # ------------------------------------------------------------------ #
     def validate(self) -> ValidationResult:
         diagnostics: List[CompileDiagnostic] = []
+        diagnostics.extend(self._param_diagnostics)
+        self._validate_schedule(diagnostics)
         templates_raw = self._collect_templates()
         if not templates_raw:
             diagnostics.append(
@@ -305,6 +472,22 @@ class GraphValidator:
                             severity="error",
                             code="E004_WIDTH_MISMATCH",
                             message=f"模板 {idx} 输入分支位宽 {list(widths)} 与模板 0 {list(ref)} 不一致",
+                            round_template=idx,
+                        )
+                    )
+
+        # 图内输入位宽必须与 basicParams 推导的字宽一致
+        if self.default_width > 0:
+            for idx, widths in enumerate(template_widths):
+                if widths and any(w != self.default_width for w in widths):
+                    diagnostics.append(
+                        CompileDiagnostic(
+                            severity="error",
+                            code="E004_WIDTH_MISMATCH",
+                            message=(
+                                f"模板 {idx} 输入分支位宽 {list(widths)} 与 "
+                                f"blockSize/branchNum={self.default_width} 不一致"
+                            ),
                             round_template=idx,
                         )
                     )
@@ -358,6 +541,8 @@ class GraphValidator:
         preds: Dict[str, List[str]] = defaultdict(list)
         in_degree: Dict[str, int] = {nid: 0 for nid in node_order}
         valid_edges: List[Tuple[str, str]] = []
+        seen_edge_exact: set[Tuple[str, str, str, str]] = set()
+        seen_pair_target_ports: Dict[Tuple[str, str], List[str]] = {}
 
         for raw_edge in raw_edges:
             src_raw = str(extract_field(raw_edge, "source", "") or "")
@@ -386,6 +571,39 @@ class GraphValidator:
                     )
                 )
                 continue
+            sp_raw = extract_field(raw_edge, "sourcePort", None)
+            if sp_raw is None:
+                sp_raw = extract_field(raw_edge, "source_port", None)
+            tp_raw = extract_field(raw_edge, "targetPort", None)
+            if tp_raw is None:
+                tp_raw = extract_field(raw_edge, "target_port", None)
+            sp = "" if sp_raw is None else str(sp_raw)
+            tp = "" if tp_raw is None else str(tp_raw)
+            exact_key = (src, sp, tgt, tp)
+            pair_key = (src, tgt)
+            prior_ports = seen_pair_target_ports.get(pair_key, [])
+            duplicate = exact_key in seen_edge_exact
+            if not duplicate and prior_ports:
+                # 仅当每条重复 (src, tgt) 边都显式携带互不相同的 targetPort 时才允许
+                duplicate = not (
+                    tp != "" and all(p != "" for p in prior_ports) and tp not in prior_ports
+                )
+            if duplicate:
+                diagnostics.append(
+                    CompileDiagnostic(
+                        severity="error",
+                        code="E003_ARITY",
+                        message=(
+                            f"重复边: '{src_raw}' -> '{tgt_raw}'"
+                            f"（sourcePort={sp or '-'}, targetPort={tp or '-'}）"
+                        ),
+                        node_id=tgt,
+                        round_template=t_idx,
+                    )
+                )
+                continue
+            seen_edge_exact.add(exact_key)
+            seen_pair_target_ports.setdefault(pair_key, []).append(tp)
             adj[src].append(tgt)
             preds[tgt].append(src)
             in_degree[tgt] += 1
@@ -547,6 +765,26 @@ class GraphValidator:
                         )
                     )
 
+        # ---- 显式 bitwidth 严格类型检查 ---- #
+        explicit_widths: Dict[str, Optional[int]] = {}
+        for nid in node_order:
+            props = node_props.get(nid, {})
+            bw, invalid = self._parse_explicit_bitwidth(props)
+            if invalid:
+                diagnostics.append(
+                    CompileDiagnostic(
+                        severity="error",
+                        code="E004_WIDTH_MISMATCH",
+                        message=(
+                            f"节点 '{nid}' 显式 bitwidth={props.get('bitwidth')!r} 非法，"
+                            f"必须为正整数（拒绝 bool/float/<=0）"
+                        ),
+                        node_id=nid,
+                        round_template=t_idx,
+                    )
+                )
+            explicit_widths[nid] = bw
+
         # ---- E004_WIDTH_MISMATCH（无环时沿拓扑序推导） ---- #
         node_widths: Dict[str, int] = {}
         edge_widths: Dict[Tuple[str, str], int] = {}
@@ -555,7 +793,7 @@ class GraphValidator:
             for nid in topo_order:
                 op = ops.get(nid)
                 props = node_props.get(nid, {})
-                explicit_bw = self._explicit_bitwidth(props)
+                explicit_bw = explicit_widths.get(nid)
                 node_preds = preds.get(nid, [])
                 data_preds = [p for p in node_preds if ops.get(p) not in _AUX_OPS]
 
@@ -644,7 +882,7 @@ class GraphValidator:
             props = node_props.get(nid, {})
             width = node_widths.get(
                 nid,
-                self._explicit_bitwidth(props) or self.default_width,
+                explicit_widths.get(nid) or self.default_width,
             )
             if op == OpKind.ROTATE:
                 attrs = self._validate_rotate(t_idx, nid, props, width, diagnostics)
@@ -672,7 +910,7 @@ class GraphValidator:
 
         tpl = ValidatedTemplate(
             template_index=t_idx,
-            topo_order=tuple(topo_order) if not has_cycle else tuple(topo_order),
+            topo_order=tuple(topo_order),
             node_widths=node_widths,
             edge_widths=edge_widths,
             input_nodes=input_nodes,
@@ -687,14 +925,16 @@ class GraphValidator:
     #  辅助方法
     # ------------------------------------------------------------------ #
     @staticmethod
-    def _explicit_bitwidth(props: Mapping[str, Any]) -> Optional[int]:
-        if "bitwidth" in props and props["bitwidth"] is not None:
-            try:
-                val = int(props["bitwidth"])
-            except (TypeError, ValueError):
-                return None
-            return val
-        return None
+    def _parse_explicit_bitwidth(props: Mapping[str, Any]) -> Tuple[Optional[int], bool]:
+        """返回 (bitwidth, invalid)。非法显式 bitwidth 统一按 E004 处理。"""
+        if "bitwidth" not in props or props["bitwidth"] is None:
+            return None, False
+        raw = props["bitwidth"]
+        if isinstance(raw, bool) or not isinstance(raw, int):
+            return None, True
+        if raw <= 0:
+            return None, True
+        return raw, False
 
     @staticmethod
     def _kahn_and_cycle(
@@ -788,13 +1028,10 @@ class GraphValidator:
         offset_raw = props.get("offset")
         direction = props.get("direction") or "left"
         offset: Optional[int]
-        if offset_raw is None or isinstance(offset_raw, bool):
+        if isinstance(offset_raw, bool) or not isinstance(offset_raw, int):
             offset = None
         else:
-            try:
-                offset = int(offset_raw)
-            except (TypeError, ValueError):
-                offset = None
+            offset = offset_raw
 
         if offset is None:
             diagnostics.append(
