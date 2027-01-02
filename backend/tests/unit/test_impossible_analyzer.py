@@ -1,7 +1,7 @@
 # backend/tests/unit/test_impossible_analyzer.py
 
 import pytest
-from app.services.analyzers.stp_impossible_analyzer import StpImpossibleAnalyzer
+from cipher_dag.services.analyzers.stp_impossible_analyzer import StpImpossibleAnalyzer
 
 
 class TestImpossibleAnalyzer:

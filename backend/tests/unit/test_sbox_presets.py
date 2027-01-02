@@ -6,7 +6,7 @@ import pytest
 
 def test_get_aes_sbox():
     """测试获取 AES S-box"""
-    from app.services.sbox.presets import SBoxPresets
+    from cipher_dag.services.sbox.presets import SBoxPresets
 
     aes_table = SBoxPresets.get('aes')
 
@@ -17,7 +17,7 @@ def test_get_aes_sbox():
 
 def test_get_present_sbox():
     """测试获取 PRESENT S-box"""
-    from app.services.sbox.presets import SBoxPresets
+    from cipher_dag.services.sbox.presets import SBoxPresets
 
     present_table = SBoxPresets.get('present')
 
@@ -27,7 +27,7 @@ def test_get_present_sbox():
 
 def test_get_nonexistent_preset():
     """测试获取不存在的预设"""
-    from app.services.sbox.presets import SBoxPresets
+    from cipher_dag.services.sbox.presets import SBoxPresets
 
     with pytest.raises(ValueError) as exc_info:
         SBoxPresets.get('nonexistent')
@@ -37,7 +37,7 @@ def test_get_nonexistent_preset():
 
 def test_list_presets():
     """测试列出所有预设"""
-    from app.services.sbox.presets import SBoxPresets
+    from cipher_dag.services.sbox.presets import SBoxPresets
 
     presets = SBoxPresets.list_all()
 
@@ -48,7 +48,7 @@ def test_list_presets():
 
 def test_preset_metadata():
     """测试预设元数据"""
-    from app.services.sbox.presets import SBoxPresets
+    from cipher_dag.services.sbox.presets import SBoxPresets
 
     aes_meta = SBoxPresets.get_metadata('aes')
 
@@ -59,7 +59,7 @@ def test_preset_metadata():
 
 def test_des_s1_sbox():
     """测试 DES S1 S-box"""
-    from app.services.sbox.presets import SBoxPresets
+    from cipher_dag.services.sbox.presets import SBoxPresets
 
     des_s1 = SBoxPresets.get('des_s1')
 
@@ -74,7 +74,7 @@ def test_des_s1_sbox():
 
 def test_aes_sbox_is_valid_permutation():
     """测试 AES S-box 是有效置换"""
-    from app.services.sbox.presets import SBoxPresets
+    from cipher_dag.services.sbox.presets import SBoxPresets
 
     aes_table = SBoxPresets.get('aes')
 
@@ -88,7 +88,7 @@ def test_aes_sbox_is_valid_permutation():
 
 def test_present_sbox_is_valid_permutation():
     """测试 PRESENT S-box 是有效置换"""
-    from app.services.sbox.presets import SBoxPresets
+    from cipher_dag.services.sbox.presets import SBoxPresets
 
     present_table = SBoxPresets.get('present')
 

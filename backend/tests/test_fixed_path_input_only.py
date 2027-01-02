@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from app.services.fixed_path import run_fixed_path
-from app.services.linear_correlation import trail_correlation
+from cipher_dag.services.fixed_path import run_fixed_path
+from cipher_dag.services.linear_correlation import trail_correlation
 
 
 def _speck32_payload(**over):

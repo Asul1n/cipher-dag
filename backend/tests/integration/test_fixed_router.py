@@ -7,8 +7,8 @@ Fixed Router 集成测试
 
 import pytest
 from fastapi.testclient import TestClient
-from app.main import app
-from app.schemas.analysis_schema import TaskStatus, AnalysisDomain, AnalysisTaskType
+from cipher_dag.main import app
+from cipher_dag.schemas.analysis_schema import TaskStatus, AnalysisDomain, AnalysisTaskType
 
 
 client = TestClient(app)

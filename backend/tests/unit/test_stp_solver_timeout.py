@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 import pytest
 
-from services.solvers.stp_solver import STPSolver, STPTimeoutError
-from schemas.analysis_schema import SearchConfig, SearchMode
+from cipher_dag.services.solvers.stp_solver import STPSolver, STPTimeoutError
+from cipher_dag.schemas.analysis_schema import SearchConfig, SearchMode
 
 
 CVC_SAMPLE = """

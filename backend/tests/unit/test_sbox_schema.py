@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 def test_sbox_config_preset_mode():
     """测试预设模式配置"""
-    from app.schemas.sbox_schema import SBoxConfig
+    from cipher_dag.schemas.sbox_schema import SBoxConfig
 
     config = SBoxConfig(
         sbox_type='preset',
@@ -22,7 +22,7 @@ def test_sbox_config_preset_mode():
 
 def test_sbox_config_custom_mode_validation():
     """测试自定义模式验证"""
-    from app.schemas.sbox_schema import SBoxConfig
+    from cipher_dag.schemas.sbox_schema import SBoxConfig
 
     # 有效的自定义置换表
     valid_table = list(range(16))
@@ -38,7 +38,7 @@ def test_sbox_config_custom_mode_validation():
 
 def test_sbox_config_invalid_bitwidth():
     """测试无效的位宽"""
-    from app.schemas.sbox_schema import SBoxConfig
+    from cipher_dag.schemas.sbox_schema import SBoxConfig
 
     with pytest.raises(ValidationError) as exc_info:
         SBoxConfig(
@@ -52,7 +52,7 @@ def test_sbox_config_invalid_bitwidth():
 
 def test_sbox_config_invalid_table_length():
     """测试无效的置换表长度"""
-    from app.schemas.sbox_schema import SBoxConfig
+    from cipher_dag.schemas.sbox_schema import SBoxConfig
 
     with pytest.raises(ValidationError) as exc_info:
         SBoxConfig(
@@ -66,7 +66,7 @@ def test_sbox_config_invalid_table_length():
 
 def test_sbox_config_duplicate_values():
     """测试置换表中的重复值"""
-    from app.schemas.sbox_schema import SBoxConfig
+    from cipher_dag.schemas.sbox_schema import SBoxConfig
 
     with pytest.raises(ValidationError) as exc_info:
         SBoxConfig(
@@ -80,7 +80,7 @@ def test_sbox_config_duplicate_values():
 
 def test_sbox_config_out_of_range_values():
     """测试超出范围的置换表值"""
-    from app.schemas.sbox_schema import SBoxConfig
+    from cipher_dag.schemas.sbox_schema import SBoxConfig
 
     with pytest.raises(ValidationError) as exc_info:
         SBoxConfig(
@@ -94,7 +94,7 @@ def test_sbox_config_out_of_range_values():
 
 def test_sbox_config_preset_requires_name():
     """测试预设模式必须指定 preset_name"""
-    from app.schemas.sbox_schema import SBoxConfig
+    from cipher_dag.schemas.sbox_schema import SBoxConfig
 
     with pytest.raises(ValidationError) as exc_info:
         SBoxConfig(
@@ -107,7 +107,7 @@ def test_sbox_config_preset_requires_name():
 
 def test_sbox_config_custom_requires_table():
     """测试自定义模式必须提供 custom_table"""
-    from app.schemas.sbox_schema import SBoxConfig
+    from cipher_dag.schemas.sbox_schema import SBoxConfig
 
     with pytest.raises(ValidationError) as exc_info:
         SBoxConfig(
@@ -120,7 +120,7 @@ def test_sbox_config_custom_requires_table():
 
 def test_sbox_config_table_size_calculation():
     """测试 table_size 的自动计算"""
-    from app.schemas.sbox_schema import SBoxConfig
+    from cipher_dag.schemas.sbox_schema import SBoxConfig
 
     config = SBoxConfig(
         sbox_type='preset',
@@ -141,7 +141,7 @@ def test_sbox_config_table_size_calculation():
 
 def test_sbox_config_get_table_hash():
     """测试哈希值生成"""
-    from app.schemas.sbox_schema import SBoxConfig
+    from cipher_dag.schemas.sbox_schema import SBoxConfig
 
     # 预设模式的哈希
     config1 = SBoxConfig(

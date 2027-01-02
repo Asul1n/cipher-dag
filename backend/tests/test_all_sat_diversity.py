@@ -11,9 +11,9 @@
 import json
 from pathlib import Path
 
-from app.services.analyzers.stp_diff_analyzer import StpDiffAnalyzer
-from app.services.solvers.stp_solver import STPSolver
-from app.schemas.analysis_schema import SearchConfig, SearchMode
+from cipher_dag.services.analyzers.stp_diff_analyzer import StpDiffAnalyzer
+from cipher_dag.services.solvers.stp_solver import STPSolver
+from cipher_dag.schemas.analysis_schema import SearchConfig, SearchMode
 
 
 def _speck32_cvc(rounds=4):

@@ -1,7 +1,7 @@
 """CipherRequest 轮调度字段与 select_round_graph 纯函数测试"""
 import pytest
-from schemas.algrithm_model import CipherRequest
-from utils.round_selector import select_round_graph
+from cipher_dag.schemas.algrithm_model import CipherRequest
+from cipher_dag.utils.round_selector import select_round_graph
 
 
 def _graph(suffix: str) -> dict:

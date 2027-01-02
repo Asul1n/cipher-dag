@@ -6,8 +6,8 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
-from app.services import job_registry
+from cipher_dag.main import app
+from cipher_dag.services import job_registry
 
 client = TestClient(app)
 
@@ -75,7 +75,7 @@ def test_three_cut_rejects_combo_over_5000(monkeypatch):
 
 def test_three_cut_accepts_4x1000_items(monkeypatch):
     """4 个 δ × 1000 个 μ = 4000 组合：列表与组合数都在新上限 5000 内。"""
-    from app.api import dl_research_router as router
+    from cipher_dag.api import dl_research_router as router
 
     captured = {}
 
@@ -103,7 +103,7 @@ def test_three_cut_accepts_4x1000_items(monkeypatch):
 
 
 def test_correlate_job_roundtrip(monkeypatch):
-    from app.api import dl_research_router as router
+    from cipher_dag.api import dl_research_router as router
 
     def fake_run(subcommand, params, on_event=None, timeout_s=None, log_path=None):
         if on_event:
@@ -127,7 +127,7 @@ def test_job_not_found():
 
 def test_delta_dist_passes_explicit_deltas(monkeypatch):
     """显式候选（导入/勾选的 δ）透传引擎：跳过抽样直接精确计数这些 δ。"""
-    from app.api import dl_research_router as router
+    from cipher_dag.api import dl_research_router as router
 
     captured = {}
 
@@ -162,7 +162,7 @@ def test_delta_dist_passes_explicit_deltas(monkeypatch):
 def test_delta_dist_passes_items_with_own_sources(monkeypatch):
     """items 模式：逐候选携带来源 Δ_in（导入候选各按其 trail 的 Δ_in 计数），
     不要求顶层 inputDiff；非法项 400。"""
-    from app.api import dl_research_router as router
+    from cipher_dag.api import dl_research_router as router
 
     captured = {}
 
@@ -193,7 +193,7 @@ def test_delta_dist_passes_items_with_own_sources(monkeypatch):
 
 def test_lin_corr_passes_items_with_own_lams(monkeypatch):
     """items 模式：逐候选携带来源 λ_out（导入 μ 各按其 trail 的 λ_out 计算）。"""
-    from app.api import dl_research_router as router
+    from cipher_dag.api import dl_research_router as router
 
     captured = {}
 
@@ -223,7 +223,7 @@ def test_lin_corr_passes_items_with_own_lams(monkeypatch):
 
 
 def test_correlate_theory_attached(monkeypatch):
-    from app.api import dl_research_router as router
+    from cipher_dag.api import dl_research_router as router
 
     captured = {}
 
@@ -247,7 +247,7 @@ def test_correlate_theory_attached(monkeypatch):
 
 
 def test_job_exposes_stage_note_and_log_file(monkeypatch, tmp_path):
-    from app.api import dl_research_router as router
+    from cipher_dag.api import dl_research_router as router
 
     monkeypatch.setattr(router, "_JOBS_LOG_DIR", tmp_path)
     events = [
@@ -281,7 +281,7 @@ def test_job_exposes_stage_note_and_log_file(monkeypatch, tmp_path):
 
 def test_three_cut_rejects_empty_hex8(monkeypatch):
     """空字符串不是合法 hex（此前会通过 API 校验、到引擎才失败）。"""
-    from app.api import dl_research_router as router
+    from cipher_dag.api import dl_research_router as router
 
     def fake_run(subcommand, params, on_event=None, timeout_s=None, log_path=None):
         return {"type": "result"}
@@ -303,7 +303,7 @@ def test_three_cut_rejects_empty_hex8(monkeypatch):
 
 def test_three_cut_validates_n_and_topk(monkeypatch):
     """三切的 n/topK 与 correlate 一样在 API 层校验，不把非法值透传给引擎。"""
-    from app.api import dl_research_router as router
+    from cipher_dag.api import dl_research_router as router
 
     captured = {}
 
@@ -330,7 +330,7 @@ def test_three_cut_validates_n_and_topk(monkeypatch):
 
 def test_result_summary_items_three_cut():
     """items 三切没有 c_total_keyless：摘要应给出来源对数/行数/最优 |C|/截断标记。"""
-    from app.api.dl_research_router import _result_summary
+    from cipher_dag.api.dl_research_router import _result_summary
 
     summary = _result_summary({
         "params": {"items": True, "pairs_truncated": True},
@@ -350,13 +350,13 @@ def test_result_summary_items_three_cut():
 def test_job_logs_meaningful_context_without_job_id(monkeypatch):
     """日志要说清「哪个阶段、哪对 Δ_in/λ_out、进度」，且不刷 job id。"""
     from loguru import logger as loguru_logger
-    from app.api import dl_research_router as router
+    from cipher_dag.api import dl_research_router as router
 
     lines: list[str] = []
     # 只看路由自己的日志（httpx 的 INFO 会带 job id，但它不是我们的日志）
     sink_id = loguru_logger.add(
         lambda m: lines.append(m), level="INFO", format="{message}",
-        filter=lambda r: r["name"].startswith("api.dl_research_router"))
+        filter=lambda r: r["name"].startswith("cipher_dag.api.dl_research_router"))
     try:
         def fake_run(subcommand, params, on_event=None, timeout_s=None, log_path=None):
             for evt in [
@@ -417,7 +417,7 @@ def test_polling_requests_are_not_info_logged():
 
 def test_three_cut_max_total_pairs_passthrough_and_validation(monkeypatch):
     """真值 C 对数：缺省 0（全部来源对）；显式正整数透传；负数/布尔/浮点/字符串拒绝。"""
-    from app.api import dl_research_router as router
+    from cipher_dag.api import dl_research_router as router
 
     captured = {}
 
@@ -450,7 +450,7 @@ def test_three_cut_max_total_pairs_passthrough_and_validation(monkeypatch):
 
 def test_three_cut_passes_layer_values_with_sources(monkeypatch):
     """三切 items 可携带 p/q（STP 权重或①②精确值），后端归一化并透传。"""
-    from app.api import dl_research_router as router
+    from cipher_dag.api import dl_research_router as router
 
     captured = {}
 
@@ -511,7 +511,7 @@ def test_runtime_endpoint_shape():
 
 def test_jobs_param_default_passthrough_and_validation(monkeypatch):
     """jobs 缺省为 min(CPU,12)，显式值随作业透传；非法值 400。"""
-    from app.api import dl_research_router as router
+    from cipher_dag.api import dl_research_router as router
 
     captured = {}
 
@@ -582,7 +582,7 @@ def _seed_interrupted(tmp_path, job_id="job-int", subcommand="correlate", reset=
 
 
 def test_start_passes_checkpoint_path_and_params_hash(monkeypatch):
-    from app.api import dl_research_router as router
+    from cipher_dag.api import dl_research_router as router
 
     captured = {}
 
@@ -603,7 +603,7 @@ def test_start_passes_checkpoint_path_and_params_hash(monkeypatch):
 
 
 def test_interrupted_list_and_resume(monkeypatch, tmp_path):
-    from app.api import dl_research_router as router
+    from cipher_dag.api import dl_research_router as router
 
     params = _seed_interrupted(tmp_path)
     res = client.get("/analyze/dl-research/jobs", params={"status": "interrupted"})
@@ -636,7 +636,7 @@ def test_interrupted_list_and_resume(monkeypatch, tmp_path):
 
 
 def test_resume_rejects_non_interrupted(tmp_path, monkeypatch):
-    from app.api import dl_research_router as router
+    from cipher_dag.api import dl_research_router as router
 
     monkeypatch.setattr(router, "run_engine",
                         lambda *a, **k: {"type": "result", "corr": 0.1})
@@ -649,7 +649,7 @@ def test_resume_rejects_non_interrupted(tmp_path, monkeypatch):
 
 
 def test_interrupted_list_includes_all_subcommands(tmp_path, monkeypatch):
-    from app.api import dl_research_router as router
+    from cipher_dag.api import dl_research_router as router
 
     _seed_interrupted(
         tmp_path, job_id="job-tc", subcommand="three-cut",
@@ -727,7 +727,7 @@ def test_delete_rejects_locked_checkpoint(tmp_path):
 
 def test_delta_dist_validates_threshold_and_topk(monkeypatch):
     """非法 threshold（负数/超 20/bool/超大整数）与 topk（<=0/超限/bool）直接 400；显式 items 模式忽略未使用 threshold。"""
-    from app.api import dl_research_router as router
+    from cipher_dag.api import dl_research_router as router
 
     monkeypatch.setattr(router, "run_engine", lambda *a, **kw: {"type": "result", "rows": []})
     base = {"inputDiff": {"x": "0211", "y": "0a04"}, "rounds": 4}

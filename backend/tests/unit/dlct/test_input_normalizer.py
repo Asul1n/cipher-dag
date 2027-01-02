@@ -2,11 +2,11 @@
 
 import pytest
 
-from backend.app.services.dlct.input_normalizer import (
+from cipher_dag.services.dlct.input_normalizer import (
     normalize_structured_config,
     NormalizedDLCTInput,
 )
-from backend.app.services.dlct.exceptions import DLCTValidationError
+from cipher_dag.services.dlct.exceptions import DLCTValidationError
 
 
 PRESENT_SBOX = [0xC, 0x5, 0x6, 0xB, 0x9, 0x0, 0xA, 0xD,
@@ -255,7 +255,7 @@ class TestChaChaQRReference:
     """验证展开后的 ChaCha QR 计算与手算一致。"""
 
     def test_single_qr_matches_reference(self):
-        from backend.app.services.dlct.utils.modadd_dlct import apply_arx_ops
+        from cipher_dag.services.dlct.utils.modadd_dlct import apply_arx_ops
 
         arx = {
             'bitwidth': 8,  # 8-bit 便于手算
@@ -313,7 +313,7 @@ class TestChaChaQRReference:
         assert out['c'] == c2
         assert out['d'] == d4
 
-from backend.app.services.dlct.input_normalizer import graph_to_arx_ops
+from cipher_dag.services.dlct.input_normalizer import graph_to_arx_ops
 
 
 def ops_to_graph(inputs, ops, outputs):
@@ -376,7 +376,7 @@ class TestGraphToArx:
 
     def test_chacha_qr_graph_matches_reference(self):
         """图构造的 ChaCha QR 经解析 + apply 与手算一致。"""
-        from backend.app.services.dlct.utils.modadd_dlct import apply_arx_ops
+        from cipher_dag.services.dlct.utils.modadd_dlct import apply_arx_ops
 
         qr_ops = [
             {'op': 'modadd', 'inputs': ['a', 'b'], 'output': '_a1'},

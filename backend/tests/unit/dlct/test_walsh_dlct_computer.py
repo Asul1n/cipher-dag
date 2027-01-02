@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from backend.app.services.dlct.walsh_dlct_computer import WalshDLCTComputer
-from backend.app.services.dlct.exceptions import DLCTValidationError
+from cipher_dag.services.dlct.walsh_dlct_computer import WalshDLCTComputer
+from cipher_dag.services.dlct.exceptions import DLCTValidationError
 
 
 class TestWalshDLCTComputer:
@@ -559,7 +559,7 @@ class TestWalshNormalization:
 
     def test_dlct_matches_brute_force_cache(self):
         """Walsh 结果应与暴力枚举（sbox_dlct_table）一致。"""
-        from backend.app.services.dlct.utils.sbox_dlct_table import SBoxDLCTTableCache
+        from cipher_dag.services.dlct.utils.sbox_dlct_table import SBoxDLCTTableCache
         present_sbox = [0xC, 0x5, 0x6, 0xB, 0x9, 0x0, 0xA, 0xD,
                         0x3, 0xE, 0xF, 0x8, 0x4, 0x7, 0x1, 0x2]
         payload = {

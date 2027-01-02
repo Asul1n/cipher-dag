@@ -1,8 +1,8 @@
 # backend/tests/unit/test_round_schedule_analyzer.py
 """Stp 分析器多轮函数端到端（生成 CVC 结构断言）"""
-from services.analyzers.stp_diff_analyzer import StpDiffAnalyzer
-from services.analyzers.stp_linear_analyzer import StpLinearAnalyzer
-from services.analyzers.unified_diff_analyzer import UnifiedDiffAnalyzer
+from cipher_dag.services.analyzers.stp_diff_analyzer import StpDiffAnalyzer
+from cipher_dag.services.analyzers.stp_linear_analyzer import StpLinearAnalyzer
+from cipher_dag.services.analyzers.unified_diff_analyzer import UnifiedDiffAnalyzer
 
 
 def _gn(nid, name, ntype, **props):

@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from backend.app.services.dlct.arx_dlct_computer import ARXDLCTComputer
+from cipher_dag.services.dlct.arx_dlct_computer import ARXDLCTComputer
 
 SPECK32_ARX = {
     'bitwidth': 8,  # 用 8-bit 便于测试
@@ -72,7 +72,7 @@ class TestARXDLCTComputer:
         assert result.success is False
         assert 'arx' in result.error_message.lower()
 
-from backend.app.services.dlct.input_normalizer import normalize_structured_config
+from cipher_dag.services.dlct.input_normalizer import normalize_structured_config
 
 CHA_CHA_QR = {
     'bitwidth': 32,

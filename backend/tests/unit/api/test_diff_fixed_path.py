@@ -2,7 +2,7 @@
 from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
-from app.main import app
+from cipher_dag.main import app
 
 client = TestClient(app)
 
@@ -33,7 +33,7 @@ class TestFixedPathEndpoint:
             'probability_power2': '2^-31.00', 'trail_count': 2,
             'is_impossible': False, 'solutions': [], 'timeout': False,
         }
-        with patch('services.fixed_path.run_fixed_path', return_value=fake_result) as mock_run:
+        with patch('cipher_dag.services.fixed_path.run_fixed_path', return_value=fake_result) as mock_run:
             resp = client.post('/analyze/differential', json=_fixed_payload())
 
         assert resp.status_code == 200
@@ -45,7 +45,7 @@ class TestFixedPathEndpoint:
 
     def test_mode_fixed_missing_diff_returns_400(self):
         """handler 抛 ValueError → 400。"""
-        with patch('services.fixed_path.run_fixed_path',
+        with patch('cipher_dag.services.fixed_path.run_fixed_path',
                    side_effect=ValueError("固定路径差分需要提供 inputDiff 和 outputDiff")):
             resp = client.post('/analyze/differential', json=_fixed_payload())
 

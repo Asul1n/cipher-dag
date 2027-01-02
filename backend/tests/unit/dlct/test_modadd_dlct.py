@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from backend.app.services.dlct.utils.modadd_dlct import (
+from cipher_dag.services.dlct.utils.modadd_dlct import (
     modadd_dlct_exact,
     modadd_dlct_estimate,
     apply_arx_ops,

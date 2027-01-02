@@ -1,6 +1,6 @@
 # backend/tests/test_base_analyzer.py
 import pytest
-from app.services.analyzers.base_analyzer import BaseAnalyzer
+from cipher_dag.services.analyzers.base_analyzer import BaseAnalyzer
 
 
 class ConcreteAnalyzer(BaseAnalyzer):

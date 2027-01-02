@@ -1,6 +1,6 @@
 # backend/tests/test_stp_solver_weights.py
 """STP 求解器权重上界推导测试。"""
-from services.solvers.stp_solver import STPSolver
+from cipher_dag.services.solvers.stp_solver import STPSolver
 
 
 def test_compute_max_weight_sums_weight_constants():

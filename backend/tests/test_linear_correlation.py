@@ -9,7 +9,7 @@ import math
 
 import pytest
 
-from app.services.linear_correlation import (
+from cipher_dag.services.linear_correlation import (
     aggregate_correlation,
     collect_triples,
     modadd_corr,

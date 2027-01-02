@@ -3,7 +3,7 @@
 """
 
 import pytest
-from app.utils.input_converter import (
+from cipher_dag.utils.input_converter import (
     convert_branches_to_state,
     parse_state_input,
     validate_hex_input

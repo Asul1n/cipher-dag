@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import time
 
-from backend.app.services.dlct.utils import FastWalshHadamardTransform
+from cipher_dag.services.dlct.utils import FastWalshHadamardTransform
 
 
 class TestFastWalshHadamardTransform:
@@ -44,9 +44,10 @@ class TestFastWalshHadamardTransform:
 
     def test_inverse_recover_original(self):
         """测试逆变换能恢复原函数。"""
+        rng = np.random.default_rng(42)
         # 测试不同长度
         for n in [2, 4, 8, 16, 32]:
-            f_original = np.random.randn(n)
+            f_original = rng.standard_normal(n)
             W = FastWalshHadamardTransform.transform(f_original)
             f_recovered = FastWalshHadamardTransform.inverse_transform(W)
 
@@ -55,6 +56,7 @@ class TestFastWalshHadamardTransform:
                 f_recovered,
                 f_original,
                 rtol=1e-10,
+                atol=1e-12,
                 err_msg=f"逆变换未能正确恢复原函数（n={n}）"
             )
 
@@ -112,18 +114,20 @@ class TestFastWalshHadamardTransform:
         # Walsh-Hadamard 矩阵 H 满足 H * H^T = n * I
         # 因此 W = H * f，f = H^T * W / n
         n = 8
-        f = np.random.randn(n)
+        rng = np.random.default_rng(42)
+        f = rng.standard_normal(n)
 
         W = FastWalshHadamardTransform.transform(f)
         f_recovered = FastWalshHadamardTransform.inverse_transform(W)
 
-        np.testing.assert_allclose(f_recovered, f, rtol=1e-10)
+        np.testing.assert_allclose(f_recovered, f, rtol=1e-10, atol=1e-12)
 
     def test_performance_n16(self):
         """测试 n=16 的性能（应小于 1 秒）。"""
         n = 2 ** 16  # 65536
 
-        f = np.random.randn(n)
+        rng = np.random.default_rng(42)
+        f = rng.standard_normal(n)
 
         start_time = time.time()
         W = FastWalshHadamardTransform.transform(f)
@@ -134,16 +138,17 @@ class TestFastWalshHadamardTransform:
             f"n=16 的变换耗时 {elapsed_time:.3f}s，超过 1 秒限制"
         )
 
-        # 验证变换结果的正确性
+        # 验证变换结果的正确性（含 atol 防止接近 0 的浮点舍入误差误报）
         f_recovered = FastWalshHadamardTransform.inverse_transform(W)
-        np.testing.assert_allclose(f_recovered, f, rtol=1e-10)
+        np.testing.assert_allclose(f_recovered, f, rtol=1e-10, atol=1e-12)
 
     def test_performance_multiple_sizes(self):
         """测试多个规模下的性能。"""
+        rng = np.random.default_rng(42)
         sizes = [2**8, 2**10, 2**12, 2**14]
 
         for n in sizes:
-            f = np.random.randn(n)
+            f = rng.standard_normal(n)
 
             start_time = time.time()
             W = FastWalshHadamardTransform.transform(f)
@@ -151,7 +156,7 @@ class TestFastWalshHadamardTransform:
 
             # 验证正确性
             f_recovered = FastWalshHadamardTransform.inverse_transform(W)
-            np.testing.assert_allclose(f_recovered, f, rtol=1e-10)
+            np.testing.assert_allclose(f_recovered, f, rtol=1e-10, atol=1e-12)
 
             # 打印性能信息（不强制时间限制，仅记录）
             print(f"n={n:6d} (2^{int(np.log2(n)):2d}): {elapsed_time:.4f}s")

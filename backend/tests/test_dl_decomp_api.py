@@ -5,8 +5,8 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
-from app.services.dl_decomposition import jobs
+from cipher_dag.main import app
+from cipher_dag.services.dl_decomposition import jobs
 
 
 @pytest.fixture(autouse=True)
@@ -41,7 +41,7 @@ def test_unknown_job_404(client):
 
 def test_start_and_poll_returns_theory_immediately(client, monkeypatch):
     """作业跑起来后，theory 可以立刻给出（毫秒级），truth 等穷举。"""
-    import app.api.dl_decomp_router as router_mod
+    import cipher_dag.api.dl_decomp_router as router_mod
 
     def fake_sweep(dx, dy, mx, my, rounds, split_round, progress_cb=None, **_):
         if progress_cb:

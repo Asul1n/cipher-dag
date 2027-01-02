@@ -15,7 +15,7 @@ import math
 
 import pytest
 
-from app.services.dl_engine import runner
+from cipher_dag.services.dl_engine import runner
 
 requires_engine = pytest.mark.skipif(
     not runner.engine_available(), reason="引擎未构建：backend/engine/build.sh")

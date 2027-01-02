@@ -1,6 +1,6 @@
 # backend/tests/test_stp_linear_vm.py
 import pytest
-from app.services.vm.stp_linear_vm import StpLinearVM
+from cipher_dag.services.vm.stp_linear_vm import StpLinearVM
 
 
 def test_vm_init():

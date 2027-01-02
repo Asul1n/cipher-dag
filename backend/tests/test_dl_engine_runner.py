@@ -6,7 +6,7 @@ import textwrap
 
 import pytest
 
-from app.services.dl_engine import runner
+from cipher_dag.services.dl_engine import runner
 
 
 @pytest.fixture

@@ -1,8 +1,8 @@
 """固定路径处理器单元测试。"""
 from unittest.mock import patch
 import pytest
-from services.fixed_path import run_fixed_path
-from services.fixed_path.differential_stp import FixedDifferentialStpHandler
+from cipher_dag.services.fixed_path import run_fixed_path
+from cipher_dag.services.fixed_path.differential_stp import FixedDifferentialStpHandler
 
 
 class TestDispatch:
@@ -57,8 +57,8 @@ class TestFixedDifferentialStpHandler:
             {'input1_r1': '0hex00000001', 'total_weight': '0hex0020'},
             {'input1_r1': '0hex00000001', 'total_weight': '0hex0020'},
         ]
-        with patch('services.fixed_path.differential_stp.StpDiffAnalyzer') as MockAnalyzer, \
-             patch('services.fixed_path.differential_stp.STPSolver') as MockSolver:
+        with patch('cipher_dag.services.fixed_path.differential_stp.StpDiffAnalyzer') as MockAnalyzer, \
+             patch('cipher_dag.services.fixed_path.differential_stp.STPSolver') as MockSolver:
             self._patch_analyzer(MockAnalyzer, MockSolver, trails)
             result = handler.handle()
 
@@ -73,8 +73,8 @@ class TestFixedDifferentialStpHandler:
     def test_no_trails_means_impossible(self):
         """无轨迹 → unsat / is_impossible；io_map 仍返回。"""
         handler = FixedDifferentialStpHandler(self._payload())
-        with patch('services.fixed_path.differential_stp.StpDiffAnalyzer') as MockAnalyzer, \
-             patch('services.fixed_path.differential_stp.STPSolver') as MockSolver:
+        with patch('cipher_dag.services.fixed_path.differential_stp.StpDiffAnalyzer') as MockAnalyzer, \
+             patch('cipher_dag.services.fixed_path.differential_stp.STPSolver') as MockSolver:
             self._patch_analyzer(MockAnalyzer, MockSolver, [])
             result = handler.handle()
 
@@ -91,8 +91,8 @@ class TestFixedDifferentialStpHandler:
             'fixedStrategy': 'optimal', 'weightThreshold': 10,
         }
         handler = FixedDifferentialStpHandler(payload)
-        with patch('services.fixed_path.differential_stp.StpDiffAnalyzer') as MockAnalyzer, \
-             patch('services.fixed_path.differential_stp.STPSolver') as MockSolver:
+        with patch('cipher_dag.services.fixed_path.differential_stp.StpDiffAnalyzer') as MockAnalyzer, \
+             patch('cipher_dag.services.fixed_path.differential_stp.STPSolver') as MockSolver:
             inst = MockAnalyzer.return_value
             inst.parse.return_value = {
                 'cvc': 'total_weight : BITVECTOR(16);\nQUERY(FALSE);\nCOUNTEREXAMPLE;\n',
@@ -118,8 +118,8 @@ class TestFixedDifferentialStpHandler:
             'fixedStrategy': 'enumerate', 'weightThreshold': 6,
         }
         handler = FixedDifferentialStpHandler(payload)
-        with patch('services.fixed_path.differential_stp.StpDiffAnalyzer') as MockAnalyzer, \
-             patch('services.fixed_path.differential_stp.STPSolver') as MockSolver:
+        with patch('cipher_dag.services.fixed_path.differential_stp.StpDiffAnalyzer') as MockAnalyzer, \
+             patch('cipher_dag.services.fixed_path.differential_stp.STPSolver') as MockSolver:
             inst = MockAnalyzer.return_value
             inst.parse.return_value = {
                 'cvc': 'total_weight : BITVECTOR(16);\nQUERY(FALSE);\nCOUNTEREXAMPLE;\n',
@@ -143,8 +143,8 @@ class TestFixedDifferentialStpHandler:
             'fixedStrategy': 'enumerate', 'weightThreshold': -5,
         }
         handler = FixedDifferentialStpHandler(payload)
-        with patch('services.fixed_path.differential_stp.StpDiffAnalyzer') as MockAnalyzer, \
-             patch('services.fixed_path.differential_stp.STPSolver') as MockSolver:
+        with patch('cipher_dag.services.fixed_path.differential_stp.StpDiffAnalyzer') as MockAnalyzer, \
+             patch('cipher_dag.services.fixed_path.differential_stp.STPSolver') as MockSolver:
             inst = MockAnalyzer.return_value
             inst.parse.return_value = {
                 'cvc': 'total_weight : BITVECTOR(16);\nQUERY(FALSE);\nCOUNTEREXAMPLE;\n',
@@ -163,7 +163,7 @@ class TestFixedDifferentialStpHandler:
 class TestFixedLinearStpHandlerThreshold:
     def test_linear_cvc_gets_weight_cap(self):
         """线性 handler 同样把阈值注入 CVC（线性分析器本身没有该上限）。"""
-        from services.fixed_path.linear_stp import FixedLinearStpHandler
+        from cipher_dag.services.fixed_path.linear_stp import FixedLinearStpHandler
 
         payload = {
             'basicParams': {'algorithmName': 'T', 'roundNum': 1, 'blockSize': 32, 'branchNum': 2},
@@ -174,8 +174,8 @@ class TestFixedLinearStpHandlerThreshold:
             'solverConfig': {'engine': 'stp', 'timeout': 30,
                              'fixedStrategy': 'enumerate', 'weightThreshold': 6},
         }
-        with patch('services.fixed_path.linear_stp.StpLinearAnalyzer') as MockAnalyzer, \
-             patch('services.fixed_path.linear_stp.STPSolver') as MockSolver:
+        with patch('cipher_dag.services.fixed_path.linear_stp.StpLinearAnalyzer') as MockAnalyzer, \
+             patch('cipher_dag.services.fixed_path.linear_stp.STPSolver') as MockSolver:
             inst = MockAnalyzer.return_value
             inst.parse.return_value = {
                 'cvc': 'total_weight : BITVECTOR(16);\nQUERY(FALSE);\nCOUNTEREXAMPLE;\n',

@@ -3,7 +3,7 @@
 
 （`dedupe='input'` 是默认值，自动搜索模式依赖它——见 test_all_sat_diversity.py。）
 """
-from app.services.solvers.stp_solver import STPSolver
+from cipher_dag.services.solvers.stp_solver import STPSolver
 
 CVC = """
 input1_r1 : BITVECTOR(16);

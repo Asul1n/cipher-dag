@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from backend.app.schemas.dlct_schema import (
+from cipher_dag.schemas.dlct_schema import (
     DLCTAnalysisRequest,
     StructuredConfig,
     SBoxDef,

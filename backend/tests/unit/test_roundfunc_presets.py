@@ -17,7 +17,7 @@ def _assert_valid_graph(graph):
 
 
 def test_presets_have_expected_entries():
-    from app.services.roundfunc.presets import get_preset_entries
+    from cipher_dag.services.roundfunc.presets import get_preset_entries
 
     entries = get_preset_entries()
     names = {e["name"] for e in entries}
@@ -32,7 +32,7 @@ def test_presets_have_expected_entries():
 
 
 def test_each_preset_graph_has_inputs_and_outputs():
-    from app.services.roundfunc.presets import get_preset_entries
+    from cipher_dag.services.roundfunc.presets import get_preset_entries
 
     for e in get_preset_entries():
         types = [n["type"] for n in e["graph"]["nodes"]]
@@ -41,7 +41,7 @@ def test_each_preset_graph_has_inputs_and_outputs():
 
 def test_spn_preset_sbox_uses_camel_case_props():
     """S 盒节点 props 必须用前端 camelCase（sboxType/presetName），否则加载后 S 盒数据是坏的"""
-    from app.services.roundfunc.presets import get_preset_entries
+    from cipher_dag.services.roundfunc.presets import get_preset_entries
 
     for e in get_preset_entries():
         for n in e["graph"]["nodes"]:
