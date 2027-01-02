@@ -7,7 +7,7 @@ import numpy as np
 
 def test_sbox_analyzer_initialization():
     """测试分析器初始化"""
-    from app.services.sbox.analyzer import SBoxAnalyzer
+    from cipher_dag.services.sbox.analyzer import SBoxAnalyzer
 
     table = [0, 1, 2, 3]
     analyzer = SBoxAnalyzer(table)
@@ -18,7 +18,7 @@ def test_sbox_analyzer_initialization():
 
 def test_ddt_generation():
     """测试 DDT 表生成"""
-    from app.services.sbox.analyzer import SBoxAnalyzer
+    from cipher_dag.services.sbox.analyzer import SBoxAnalyzer
 
     # 简单的 2-bit S-box
     table = [3, 0, 1, 2]
@@ -31,7 +31,7 @@ def test_ddt_generation():
 
 def test_lat_generation():
     """测试 LAT 表生成"""
-    from app.services.sbox.analyzer import SBoxAnalyzer
+    from cipher_dag.services.sbox.analyzer import SBoxAnalyzer
 
     table = [0, 1, 2, 3]  # 恒等置换
     analyzer = SBoxAnalyzer(table)
@@ -42,8 +42,8 @@ def test_lat_generation():
 
 def test_aes_sbox_properties():
     """测试 AES S-box 的已知性质"""
-    from app.services.sbox.analyzer import SBoxAnalyzer
-    from app.services.sbox.presets import SBoxPresets
+    from cipher_dag.services.sbox.analyzer import SBoxAnalyzer
+    from cipher_dag.services.sbox.presets import SBoxPresets
 
     aes_table = SBoxPresets.get('aes')
     analyzer = SBoxAnalyzer(aes_table)
@@ -55,7 +55,7 @@ def test_aes_sbox_properties():
 
 def test_analyze_method():
     """测试完整分析方法"""
-    from app.services.sbox.analyzer import SBoxAnalyzer
+    from cipher_dag.services.sbox.analyzer import SBoxAnalyzer
 
     table = list(range(16))
     analyzer = SBoxAnalyzer(table)

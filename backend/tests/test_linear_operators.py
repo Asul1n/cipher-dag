@@ -1,7 +1,7 @@
 # backend/tests/test_linear_operators.py
-from app.services.operators import OperatorRegistry
-from app.core.backend_context import StpBackendContext
-from app.schemas.cipher_config import CipherConfig
+from cipher_dag.services.operators import OperatorRegistry
+from cipher_dag.core.backend_context import StpBackendContext
+from cipher_dag.schemas.cipher_config import CipherConfig
 
 
 def _backend(block_size=32, branch_number=1):

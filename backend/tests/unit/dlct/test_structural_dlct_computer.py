@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from backend.app.services.dlct.structural_dlct_computer import StructuralDLCTComputer
-from backend.app.services.dlct.exceptions import DLCTUnsupportedStructureError
+from cipher_dag.services.dlct.structural_dlct_computer import StructuralDLCTComputer
+from cipher_dag.services.dlct.exceptions import DLCTUnsupportedStructureError
 
 
 class TestStructuralDLCTComputer:

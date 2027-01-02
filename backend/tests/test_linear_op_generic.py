@@ -1,14 +1,14 @@
 # backend/tests/test_linear_op_generic.py
 import pytest
 
-from app.services.operators.stp.shared.op_common import (
+from cipher_dag.services.operators.stp.shared.op_common import (
     resolve_op_width, canonical_linear_op,
 )
 
 
 def _backend(block_size=32, branch_number=1):
-    from app.schemas.cipher_config import CipherConfig
-    from app.core.backend_context import StpBackendContext
+    from cipher_dag.schemas.cipher_config import CipherConfig
+    from cipher_dag.core.backend_context import StpBackendContext
     config = CipherConfig(block_size=block_size, rounds=1,
                           branch_number=branch_number,
                           sbox_bit=8, sbox_content=[], matrix=[],
@@ -53,7 +53,7 @@ def test_alias_maps_to_modadd():
 
 def test_modadd_uses_word_size_without_bitwidth():
     """modadd 无 props.bitwidth → 按密码字宽生成（word=16 → carry 17 位）。"""
-    from app.services.operators import OperatorRegistry
+    from cipher_dag.services.operators import OperatorRegistry
     backend = _backend(block_size=32, branch_number=2)  # word_size=16
     handler = OperatorRegistry.get_handler("modadd", namespace="stp/linear")
     handler(backend, "dst_r1", ["x_r1", "y_r1"], {})
@@ -63,7 +63,7 @@ def test_modadd_uses_word_size_without_bitwidth():
 
 def test_modadd_bitwidth_matching_word_size():
     """节点 bitwidth == 字宽 → 正常生成，无异常。"""
-    from app.services.operators import OperatorRegistry
+    from cipher_dag.services.operators import OperatorRegistry
     backend = _backend(block_size=32, branch_number=2)
     handler = OperatorRegistry.get_handler("modadd", namespace="stp/linear")
     handler(backend, "dst_r1", ["x_r1", "y_r1"], {"bitwidth": 16})
@@ -72,7 +72,7 @@ def test_modadd_bitwidth_matching_word_size():
 
 def test_modadd_bitwidth_mismatch_raises():
     """modadd 节点 bitwidth != 字宽 → ValueError（不再静默错宽）。"""
-    from app.services.operators import OperatorRegistry
+    from cipher_dag.services.operators import OperatorRegistry
     backend = _backend(block_size=32, branch_number=2)  # word_size=16
     handler = OperatorRegistry.get_handler("modadd", namespace="stp/linear")
     with pytest.raises(ValueError, match="bitwidth"):
@@ -81,7 +81,7 @@ def test_modadd_bitwidth_mismatch_raises():
 
 def test_rotate_ignores_mismatched_bitwidth():
     """rotate 走 validate=False：节点 bitwidth 与字宽不一致不报错，仍生成移位。"""
-    from app.services.operators import OperatorRegistry
+    from cipher_dag.services.operators import OperatorRegistry
     backend = _backend(block_size=32, branch_number=2)  # word_size=16
     rotate = OperatorRegistry.get_handler("rotate", namespace="stp/linear")
     rotate(backend, "dst_r1", ["src_r1"],
@@ -91,7 +91,7 @@ def test_rotate_ignores_mismatched_bitwidth():
 
 def test_min_srcs_enforced_via_call():
     """分发走 call() 后，modadd 少于 2 输入 → ValueError（min_srcs 生效）。"""
-    from app.services.operators import OperatorRegistry
+    from cipher_dag.services.operators import OperatorRegistry
     backend = _backend(block_size=32, branch_number=2)
     with pytest.raises(ValueError, match="至少"):
         OperatorRegistry.call("modadd", backend, "dst_r1", ["x_r1"], {},
@@ -100,7 +100,7 @@ def test_min_srcs_enforced_via_call():
 
 def test_unknown_node_type_lenient():
     """未注册节点类型 → call(strict=False) 返回 None，不抛异常。"""
-    from app.services.operators import OperatorRegistry
+    from cipher_dag.services.operators import OperatorRegistry
     backend = _backend()
     assert OperatorRegistry.call("constant", backend, "dst_r1", [], {},
                                  namespace="stp/linear", strict=False) is None
@@ -110,7 +110,7 @@ def test_alias_dispatches_through_emit_node():
     """图中 add 类型节点经 emit_node 别名归一 → 命中 modadd handler。"""
     import json
     from pathlib import Path
-    from app.services.analyzers.stp_linear_analyzer import StpLinearAnalyzer
+    from cipher_dag.services.analyzers.stp_linear_analyzer import StpLinearAnalyzer
 
     lib_path = Path(__file__).resolve().parents[1] / "app" / "data" / "roundfunc_library.json"
     data = json.loads(lib_path.read_text(encoding="utf-8"))

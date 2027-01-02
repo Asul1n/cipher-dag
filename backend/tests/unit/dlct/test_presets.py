@@ -1,6 +1,6 @@
 """Unit tests for DLCT demo presets."""
 
-from backend.app.services.dlct.presets import DLCT_PRESETS, get_preset, list_presets
+from cipher_dag.services.dlct.presets import DLCT_PRESETS, get_preset, list_presets
 
 
 class TestDLCTPresets:
@@ -98,7 +98,7 @@ class TestChaChaPresets:
 
     def test_chacha_round_expands_correctly(self):
         """完整 ChaCha 一轮经归一化应展开为 8×(12+4)=128 个扁平 ops。"""
-        from backend.app.services.dlct.input_normalizer import normalize_structured_config
+        from cipher_dag.services.dlct.input_normalizer import normalize_structured_config
         preset = get_preset('chacha_round')
         result = normalize_structured_config(
             preset['structuredConfig'], preset['basicParams']

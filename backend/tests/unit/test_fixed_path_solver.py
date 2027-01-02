@@ -1,7 +1,7 @@
 """STPSolver.run_fixed_path 单元测试。"""
 from unittest.mock import patch
 import pytest
-from services.solvers.stp_solver import STPSolver, STPTimeoutError
+from cipher_dag.services.solvers.stp_solver import STPSolver, STPTimeoutError
 
 
 CVC_FIXED = """

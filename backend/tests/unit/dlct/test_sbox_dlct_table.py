@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from backend.app.services.dlct.utils.sbox_dlct_table import SBoxDLCTTableCache
+from cipher_dag.services.dlct.utils.sbox_dlct_table import SBoxDLCTTableCache
 
 
 class TestSBoxDLCTTableCache:

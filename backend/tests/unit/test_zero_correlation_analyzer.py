@@ -7,11 +7,8 @@ from unittest.mock import Mock, patch, MagicMock
 import sys
 import os
 
-# Add backend to path for imports
-sys.path.insert(0, '/home/asuka/CryptoPlatform/backend')
-
-from app.services.analyzers.stp_zero_correlation_analyzer import StpZeroCorrelationAnalyzer
-from app.schemas.analysis_schema import AnalysisTaskType
+from cipher_dag.services.analyzers.stp_zero_correlation_analyzer import StpZeroCorrelationAnalyzer
+from cipher_dag.schemas.analysis_schema import AnalysisTaskType
 
 
 class TestZeroCorrelationAnalyzer:
@@ -169,7 +166,7 @@ class TestZeroCorrelationAnalyzer:
         input_constraints = [c for c in analyzer.constraints if "input" in c and "ASSERT" in c]
         assert len(input_constraints) > 0
 
-    @patch('app.utils.input_converter.convert_branches_to_state')
+    @patch('cipher_dag.utils.input_converter.convert_branches_to_state')
     def test_apply_input_mask_constraints_calls_converter(self, mock_converter, basic_payload):
         """测试输入掩码约束调用转换器"""
         mock_converter.return_value = "00000001"
@@ -344,10 +341,6 @@ class TestZeroCorrelationAnalyzer:
         """测试算子处理器集成"""
         analyzer = StpZeroCorrelationAnalyzer(basic_payload)
 
-        # Import and patch the module where it's used
-        import sys
-        sys.path.insert(0, '/home/asuka/CryptoPlatform/backend')
-
         # Test that the analyzer can call parse with mocked operators
         from unittest.mock import MagicMock
 
@@ -355,7 +348,7 @@ class TestZeroCorrelationAnalyzer:
         mock_handler = MagicMock(return_value=lambda self, dst, srcs, props: None)
 
         # Patch the import in the method
-        with patch.dict('sys.modules', {'app.services.operators.operator_registry': MagicMock(get_handler=mock_handler)}):
+        with patch.dict('sys.modules', {'cipher_dag.services.operators.operator_registry': MagicMock(get_handler=mock_handler)}):
             try:
                 analyzer._parse_round(1)
             except:

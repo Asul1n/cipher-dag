@@ -3,7 +3,7 @@ S-box API 集成测试
 """
 import pytest
 from fastapi.testclient import TestClient
-from app.main import app
+from cipher_dag.main import app
 
 
 client = TestClient(app)

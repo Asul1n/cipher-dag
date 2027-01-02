@@ -6,7 +6,7 @@ from pydantic import ValidationError
 
 
 def test_roundfunc_graph_valid():
-    from app.schemas.roundfunc_schema import RoundFunctionGraph
+    from cipher_dag.schemas.roundfunc_schema import RoundFunctionGraph
 
     graph = RoundFunctionGraph(
         version=1,
@@ -26,7 +26,7 @@ def test_roundfunc_graph_valid():
 
 
 def test_roundfunc_graph_invalid_version():
-    from app.schemas.roundfunc_schema import RoundFunctionGraph
+    from cipher_dag.schemas.roundfunc_schema import RoundFunctionGraph
 
     with pytest.raises(ValidationError):
         RoundFunctionGraph(
@@ -37,7 +37,7 @@ def test_roundfunc_graph_invalid_version():
 
 
 def test_roundfunc_entry_valid():
-    from app.schemas.roundfunc_schema import RoundFunctionEntry
+    from cipher_dag.schemas.roundfunc_schema import RoundFunctionEntry
 
     entry = RoundFunctionEntry(
         id="uuid-1",
@@ -54,7 +54,7 @@ def test_roundfunc_entry_valid():
 
 
 def test_roundfunc_entry_invalid_source():
-    from app.schemas.roundfunc_schema import RoundFunctionEntry
+    from cipher_dag.schemas.roundfunc_schema import RoundFunctionEntry
 
     with pytest.raises(ValidationError):
         RoundFunctionEntry(

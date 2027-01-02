@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from app.services import job_registry as jobs
+from cipher_dag.services import job_registry as jobs
 
 
 @pytest.fixture(autouse=True)

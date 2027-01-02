@@ -5,9 +5,9 @@ import copy
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
-from api import results_router as router
-from services.results.store import ResultsStore
+from cipher_dag.main import app
+from cipher_dag.api import results_router as router
+from cipher_dag.services.results.store import ResultsStore
 
 client = TestClient(app)
 

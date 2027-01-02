@@ -1,5 +1,5 @@
 """SearchRegistry 搜索模式注册中心测试。"""
-from services.solvers.search_registry import SearchRegistry, SearchContext
+from cipher_dag.services.solvers.search_registry import SearchRegistry, SearchContext
 
 
 def _solver_stub():

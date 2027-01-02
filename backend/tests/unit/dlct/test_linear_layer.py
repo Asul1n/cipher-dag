@@ -2,7 +2,7 @@
 
 import pytest
 import numpy as np
-from backend.app.services.dlct.utils.linear_layer import LinearLayerProcessor
+from cipher_dag.services.dlct.utils.linear_layer import LinearLayerProcessor
 
 
 class TestLinearLayerProcessor:

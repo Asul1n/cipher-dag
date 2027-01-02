@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from app.services.analyzers.stp_linear_analyzer import StpLinearAnalyzer
-from app.services.analyzers.GraphParser import BaseGraphParser
+from cipher_dag.services.analyzers.stp_linear_analyzer import StpLinearAnalyzer
+from cipher_dag.services.analyzers.GraphParser import BaseGraphParser
 
 
 def _load_lea_payload(round_num=2):

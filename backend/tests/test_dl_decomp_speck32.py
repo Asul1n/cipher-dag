@@ -2,7 +2,7 @@
 """SPECK32 轮函数与分块扫描（移植自 experiment/crypt/verify_impl/speck32.py）。"""
 import numpy as np
 
-from app.services.dl_decomposition.speck32 import (
+from cipher_dag.services.dl_decomposition.speck32 import (
     BLOCK, M16, rotl, rotr, scan_block, speck32_enc, speck32_round,
 )
 

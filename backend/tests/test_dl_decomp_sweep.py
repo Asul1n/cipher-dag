@@ -5,8 +5,8 @@
 """
 import numpy as np
 
-from app.services.dl_decomposition.speck32 import BLOCK
-from app.services.dl_decomposition.sweep import pick_candidates, sweep
+from cipher_dag.services.dl_decomposition.speck32 import BLOCK
+from cipher_dag.services.dl_decomposition.sweep import pick_candidates, sweep
 
 
 def test_pick_candidates_returns_at_most_top_k_sorted_unique():
@@ -24,7 +24,7 @@ def test_pick_candidates_cancels_mixed_signs_and_dedupes(monkeypatch):
     sign = np.array([1] * 100 + [-1] * 100 + [1] * 40 + [-1] * 10 + [-1] * 50, dtype=np.int64)
 
     monkeypatch.setattr(
-        "app.services.dl_decomposition.sweep.scan_block",
+        "cipher_dag.services.dl_decomposition.sweep.scan_block",
         lambda *args, **kwargs: (D, sign),
     )
     w = pick_candidates(0, 0, 0, 0, rounds=4, split_round=1, top_k=2)
@@ -39,7 +39,7 @@ def test_sweep_corr_sum_matches_manual_accumulation():
     res = sweep(dx, dy, mx, my, rounds=4, split_round=4, blocks=2, workers=2, top_k=5)
     manual = 0
     for c in range(2):
-        from app.services.dl_decomposition.speck32 import scan_block
+        from cipher_dag.services.dl_decomposition.speck32 import scan_block
         _, sign = scan_block(c, dx, dy, mx, my, 4, 4)
         manual += int(sign.sum())
     assert res["corr_sum"] == manual

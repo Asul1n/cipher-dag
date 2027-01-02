@@ -5,7 +5,7 @@ S-box 端到端工作流测试
 """
 import pytest
 from fastapi.testclient import TestClient
-from app.main import app
+from cipher_dag.main import app
 
 
 client = TestClient(app)

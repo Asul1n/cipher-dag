@@ -1,7 +1,7 @@
 # backend/tests/unit/test_round_schedule_parser.py
 """BaseGraphParser 图上下文与多图调度测试"""
 import pytest
-from services.analyzers.GraphParser import BaseGraphParser
+from cipher_dag.services.analyzers.GraphParser import BaseGraphParser
 
 
 class _DummyParser(BaseGraphParser):

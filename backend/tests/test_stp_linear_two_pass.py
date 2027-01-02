@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from app.services.analyzers.stp_linear_analyzer import StpLinearAnalyzer
+from cipher_dag.services.analyzers.stp_linear_analyzer import StpLinearAnalyzer
 
 
 def _load_speck_payload(round_num=1):

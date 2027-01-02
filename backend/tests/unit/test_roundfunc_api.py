@@ -4,7 +4,7 @@ roundfunc API 测试
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
+from cipher_dag.main import app
 
 
 @pytest.fixture
@@ -16,10 +16,10 @@ def client(tmp_path, monkeypatch):
     若用 `app.api.roundfunc_router.store` 会触发该模块的二次导入，生成一个幽灵副本，
     patch 到副本上对端点无效，导致测试写入真实数据文件。
     """
-    from services.roundfunc.library import LibraryStore
+    from cipher_dag.services.roundfunc.library import LibraryStore
 
     tmp_store = LibraryStore(path=str(tmp_path / "test_roundfunc.json"))
-    monkeypatch.setattr("api.roundfunc_router.store", tmp_store)
+    monkeypatch.setattr("cipher_dag.api.roundfunc_router.store", tmp_store)
     return TestClient(app)
 
 

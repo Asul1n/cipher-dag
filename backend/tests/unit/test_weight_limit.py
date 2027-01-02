@@ -1,5 +1,5 @@
 """CVC 权重上限注入工具测试。"""
-from services.fixed_path.weight_limit import apply_weight_threshold
+from cipher_dag.services.fixed_path.weight_limit import apply_weight_threshold
 
 
 CVC = """total_weight : BITVECTOR(16);

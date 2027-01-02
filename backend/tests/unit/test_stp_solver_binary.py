@@ -2,8 +2,8 @@
 import re
 from unittest.mock import patch
 
-from services.exporters.extractor import parse_weight_value
-from services.solvers.stp_solver import STPSolver, STPTimeoutError
+from cipher_dag.services.exporters.extractor import parse_weight_value
+from cipher_dag.services.solvers.stp_solver import STPSolver, STPTimeoutError
 
 
 def _extract_weight_bound(cvc: str):

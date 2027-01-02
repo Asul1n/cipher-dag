@@ -1,7 +1,7 @@
 """StpDiffAnalyzer.set_fixed_path 单元测试。"""
 import pytest
-from schemas.algrithm_model import CipherRequest
-from services.analyzers.stp_diff_analyzer import StpDiffAnalyzer
+from cipher_dag.schemas.algrithm_model import CipherRequest
+from cipher_dag.services.analyzers.stp_diff_analyzer import StpDiffAnalyzer
 
 
 def _build_analyzer(branch_num=2, round_num=2, block_size=64):

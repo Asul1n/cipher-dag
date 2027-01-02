@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from app.services.dl_decomposition import jobs
+from cipher_dag.services.dl_decomposition import jobs
 
 
 @pytest.fixture(autouse=True)

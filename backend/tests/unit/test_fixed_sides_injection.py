@@ -6,8 +6,8 @@
 """
 import pytest
 
-from services.analyzers.stp_diff_analyzer import StpDiffAnalyzer
-from services.analyzers.stp_linear_analyzer import StpLinearAnalyzer
+from cipher_dag.services.analyzers.stp_diff_analyzer import StpDiffAnalyzer
+from cipher_dag.services.analyzers.stp_linear_analyzer import StpLinearAnalyzer
 
 
 def _analyzer(cls, branch_num=2, round_num=2, block_size=64):

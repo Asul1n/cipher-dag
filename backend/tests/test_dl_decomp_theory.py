@@ -8,7 +8,7 @@
 import numpy as np
 import pytest
 
-from app.services.dl_decomposition.theory import (
+from cipher_dag.services.dl_decomposition.theory import (
     build_H, build_M, dl_correlation, eval_H, rotR,
 )
 

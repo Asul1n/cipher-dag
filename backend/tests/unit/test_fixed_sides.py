@@ -2,7 +2,7 @@
 """「固定哪端」的纯函数：解析固定端、去重键、变量名、归一化。"""
 import pytest
 
-from app.services.analyzers.fixed_sides import (
+from cipher_dag.services.analyzers.fixed_sides import (
     Side,
     dedupe_side,
     normalize_branch_values,
