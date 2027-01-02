@@ -67,7 +67,7 @@ describe('dlResearch API 客户端', () => {
   it('listInterruptedJobs / resumeJob / discardJob', async () => {
     mocked.get.mockResolvedValue({ data: { jobs: [{ job_id: 'j1' }] } })
     const jobs = await listInterruptedJobs()
-    expect(jobs[0].job_id).toBe('j1')
+    expect(jobs[0]?.job_id).toBe('j1')
     expect(mocked.get).toHaveBeenCalledWith(
       '/analyze/dl-research/jobs', { params: { status: 'interrupted' } })
 

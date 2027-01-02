@@ -61,10 +61,10 @@ describe('applyMarkingToGraph', () => {
 
     applyMarkingToGraph(graph, overlay, { trails, ioMap, round: 1, trailIndex: 0, showUnion: false })
 
-    const badges = overlay.querySelectorAll('.path-value-badge')
+    const badges = overlay.querySelectorAll<HTMLElement>('.path-value-badge')
     expect(badges.length).toBe(1)
-    expect(badges[0].textContent).toBe('0hex00000001')
-    expect(badges[0].dataset.anchor).toBe('above')
+    expect(badges[0]!.textContent).toBe('0hex00000001')
+    expect(badges[0]!.dataset.anchor).toBe('above')
   })
 
   it('中间节点间的传播边在边中点渲染值徽标', () => {
@@ -80,7 +80,7 @@ describe('applyMarkingToGraph', () => {
     const trails2 = [{ input1_r1: '0hex00000001', v_xor_xor_1_r1: '0hex00000002' }]
     applyMarkingToGraph(graph, overlay, { trails: trails2, ioMap, round: 1, trailIndex: 0, showUnion: false })
 
-    const badges = overlay.querySelectorAll('.path-value-badge')
+    const badges = overlay.querySelectorAll<HTMLElement>('.path-value-badge')
     // in_a 输入徽标 + xor_1→xor_2 边徽标（无其他边）
     expect(badges.length).toBe(2)
     const edgeBadge = Array.from(badges).find(b => b.dataset.anchor === 'center')
@@ -98,7 +98,7 @@ describe('applyMarkingToGraph', () => {
 
     applyMarkingToGraph(graph, overlay, { trails, ioMap, round: 1, trailIndex: 0, showUnion: false })
 
-    const edgeBadges = Array.from(overlay.querySelectorAll('.path-value-badge')).filter(b => b.dataset.anchor === 'center')
+    const edgeBadges = Array.from(overlay.querySelectorAll<HTMLElement>('.path-value-badge')).filter(b => b.dataset.anchor === 'center')
     expect(edgeBadges.length).toBe(0)
   })
 

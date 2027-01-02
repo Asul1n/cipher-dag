@@ -51,17 +51,17 @@ describe('computeActiveByNode', () => {
   ]
   it('单条模式：只按选中轨迹判定', () => {
     const marks = computeActiveByNode(trails, ioMap, nodes, 1, 0, false)
-    expect(marks['in_a'].active).toBe(true)
-    expect(marks['in_b'].active).toBe(false)
+    expect(marks['in_a']!.active).toBe(true)
+    expect(marks['in_b']!.active).toBe(false)
   })
   it('并集模式：任一轨迹活跃即活跃', () => {
     const marks = computeActiveByNode(trails, ioMap, nodes, 1, 0, true)
-    expect(marks['in_a'].active).toBe(true)
-    expect(marks['in_b'].active).toBe(true)
+    expect(marks['in_a']!.active).toBe(true)
+    expect(marks['in_b']!.active).toBe(true)
   })
   it('并集模式下 value 取选中轨迹的值', () => {
     const marks = computeActiveByNode(trails, ioMap, nodes, 2, 0, true)
-    expect(marks['out_a'].active).toBe(true)
-    expect(marks['out_a'].value).toBe('0hex00000008')
+    expect(marks['out_a']!.active).toBe(true)
+    expect(marks['out_a']!.value).toBe('0hex00000008')
   })
 })

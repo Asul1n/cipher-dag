@@ -34,20 +34,20 @@ describe('TrailList', () => {
     const w = mountList()
     const collapsed = w.findAll('.trail-row:not(.expanded)')
     expect(collapsed).toHaveLength(1)
-    expect(collapsed[0].text()).toContain('#3')
-    expect(collapsed[0].text()).toContain('2^-9')
+    expect(collapsed[0]!.text()).toContain('#3')
+    expect(collapsed[0]!.text()).toContain('2^-9')
   })
 
   it('点击折叠行可展开', async () => {
     const w = mountList()
-    await w.findAll('.trail-row:not(.expanded) .trail-head')[0].trigger('click')
+    await w.findAll('.trail-row:not(.expanded) .trail-head')[0]!.trigger('click')
     expect(w.findAll('.trail-blocks')).toHaveLength(3)
   })
 
   it('勾选两条后触发 compare 事件', async () => {
     const w = mountList()
-    await w.findAll('.trail-row .trail-select input')[0].setValue(true)
-    await w.findAll('.trail-row .trail-select input')[1].setValue(true)
+    await w.findAll('.trail-row .trail-select input')[0]!.setValue(true)
+    await w.findAll('.trail-row .trail-select input')[1]!.setValue(true)
     // 对比事件由「对比选中」按钮触发（见 design spec L102 与 plan Task 9 Step 3），勾选只启用按钮
     await w.find('.trail-actions button').trigger('click')
     expect(w.emitted('compare')?.[0]?.[0]).toHaveLength(2)

@@ -30,15 +30,15 @@ const SOL2 = speckSolution(
 describe('buildTrails', () => {
   it('拼接状态序列：初始 + 每轮输出', () => {
     const [t] = buildTrails([SOL1])
-    expect(t.index).toBe(1)
-    expect(t.branchValues[0]).toEqual(['0hex2800', '0hex0040', '0hex8000', '0hex8100', '0hex8000'])
-    expect(t.branchValues[1]).toEqual(['0hex0010', '0hex0000', '0hex8000', '0hex8102', '0hex840A'])
+    expect(t!.index).toBe(1)
+    expect(t!.branchValues[0]).toEqual(['0hex2800', '0hex0040', '0hex8000', '0hex8100', '0hex8000'])
+    expect(t!.branchValues[1]).toEqual(['0hex0010', '0hex0000', '0hex8000', '0hex8102', '0hex840A'])
   })
 
   it('按权重变量求和得到每轮权重', () => {
     const [t] = buildTrails([SOL1])
-    expect(t.perRoundWeight).toEqual([2, 0, 1, 2])
-    expect(t.weight).toBe(5)
+    expect(t!.perRoundWeight).toEqual([2, 0, 1, 2])
+    expect(t!.weight).toBe(5)
   })
 
   it('线性命名（weight_ 前缀、一轮多个）同样求和', () => {
@@ -52,13 +52,13 @@ describe('buildTrails', () => {
       weight_coeff_b_r1: '0x0004',
     }
     const [t] = buildTrails([s])
-    expect(t.perRoundWeight).toEqual([7])
+    expect(t!.perRoundWeight).toEqual([7])
   })
 
   it('从 solution 推断分支数与轮数，无需外部传入', () => {
     const [t] = buildTrails([SOL1])
-    expect(t.branchValues.length).toBe(2)
-    expect(t.branchValues[0].length - 1).toBe(4)
+    expect(t!.branchValues.length).toBe(2)
+    expect(t!.branchValues[0]!.length - 1).toBe(4)
   })
 
   it('空 solutions 返回空数组', () => {
@@ -74,8 +74,8 @@ describe('expandThreshold / isExpanded', () => {
   it('等于阈值算展开', () => {
     const trails = buildTrails([SOL1, SOL2])
     const th = expandThreshold(trails)
-    expect(isExpanded(trails[0], th)).toBe(true) // w=5
-    expect(isExpanded(trails[1], th)).toBe(true) // w=6 == th
+    expect(isExpanded(trails[0]!, th)).toBe(true) // w=5
+    expect(isExpanded(trails[1]!, th)).toBe(true) // w=6 == th
   })
   it('空 trails 阈值 0，且不崩', () => {
     expect(expandThreshold([])).toBe(0)
@@ -86,11 +86,11 @@ describe('diffCells', () => {
   it('标出两条 trail 之间值不同的单元格（stateIdx, branchIdx）', () => {
     const [a, b] = buildTrails([SOL1, SOL2])
     // 前 4 个状态列完全相同；最后一列两条分支都不同
-    expect(diffCells(a, b)).toEqual([[4, 0], [4, 1]])
+    expect(diffCells(a!, b!)).toEqual([[4, 0], [4, 1]])
   })
   it('完全相同时返回空数组', () => {
     const [a] = buildTrails([SOL1])
-    expect(diffCells(a, a)).toEqual([])
+    expect(diffCells(a!, a!)).toEqual([])
   })
 })
 

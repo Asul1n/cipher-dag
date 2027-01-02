@@ -111,8 +111,8 @@
             <ParamCard label="切点轮数 r₁" hint="δ 在第 r₁ 轮边界取">
               <el-input-number v-model="form.r1" :min="1" :max="8" />
             </ParamCard>
-            <ParamCard label="概率阈值" hint="仅抽样枚举时生效">
-              <el-input-number v-model="deltaThreshold" :min="1" :max="30" />
+            <ParamCard label="概率阈值" hint="仅抽样枚举时生效（0..20）">
+              <el-input-number v-model="deltaThreshold" :min="0" :max="20" />
             </ParamCard>
           </div>
           <div class="btn-row">
@@ -1225,7 +1225,7 @@ function applyDiffImport(payload: {
     weightMin: Math.min(...ws),
     weightMax: Math.max(...ws),
   }
-  deltaThreshold.value = Math.min(...ws)
+  deltaThreshold.value = Math.min(20, Math.max(0, Math.min(...ws)))
   if (payload.meta) {
     form.dx = payload.meta.x
     form.dy = payload.meta.y

@@ -68,9 +68,9 @@ const drawerTitle = computed(() => {
   return domain === 'linear' ? '线性分析结果' : '差分分析结果'
 })
 
-// 监听结果变化，自动打开
+// 监听结果变化，自动打开（覆盖 sat / unsat / timeout / error，避免吞掉不可能差分与超时反馈）
 watch(() => resultsStore.currentResult, (newResult) => {
-  if (newResult && newResult.data?.solve_status === 'sat') {
+  if (newResult) {
     visible.value = true
   }
 })

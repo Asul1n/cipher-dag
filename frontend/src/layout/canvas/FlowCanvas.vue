@@ -11,12 +11,6 @@
     <!-- 差分值徽标覆盖层（position:fixed，配合 graph.localToClient 定位） -->
     <div ref="markOverlay" class="path-mark-overlay"></div>
 
-    <transition name="el-zoom-in-top">
-      <div v-if="analysisResult" class="floating-analysis-panel">
-        <AnfResultPanel :data="analysisResult" @close="analysisResult = null" />
-      </div>
-    </transition>
-
     <PathMarkToolbar
       v-if="pathVizStore.visible"
       :store="pathVizStore"
@@ -46,19 +40,12 @@ export default {
 <script setup lang="ts">
 import PropertyPanel from './PropertyPanel.vue'
 import RadialMenu from './RadialMenu.vue'
-import { useRadialMenu } from '@/composables/useRadialMenu'
-import { onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useX6Graph } from '@/hooks/useX6Graph'
 import { useCanvasInteraction } from '@/hooks/useCanvasInteraction'
-import AnfResultPanel from '@/components/algebric/AnfResultPanel.vue'
-import { useAnfAnalysis } from '@/composables/useAnfAnalysis'
-import { ref } from 'vue'
 import PathMarkToolbar from '@/components/path/PathMarkToolbar.vue'
 import { usePathVisualization } from '@/composables/usePathVisualization'
 import { usePathVizStore } from '@/stores/usePathVizStore'
-
-const { analysisResult } = useAnfAnalysis() // 共享分析状态
-
 
 const canvasId = 'cipher-x6-canvas'
 // 底层 Hook：负责 X6 实例化与数据同步

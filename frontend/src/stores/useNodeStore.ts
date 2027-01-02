@@ -85,8 +85,8 @@ export const useNodeStore = defineStore('nodeStore', {
 
             // 尝试递增末尾数字：X1 -> X2, sbox_1 -> sbox_2
             const m = desiredName.match(/^(.*?)(\d+)$/)
-            if (m) {
-                const base = m[1]
+            if (m && m[2] !== undefined) {
+                const base = m[1] ?? ''
                 const num = parseInt(m[2], 10)
                 let i = num + 1
                 while (this.isNameTaken(`${base}${i}`, excludeId)) i++

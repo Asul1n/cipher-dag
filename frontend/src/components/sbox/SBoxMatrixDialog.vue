@@ -88,7 +88,7 @@ function getCellValue(row: number, col: number): string {
 
 function getCellColor(row: number, col: number): string {
   const index = row * 16 + col
-  const value = props.table[index]
+  const value = props.table[index] ?? 0
   const diff = Math.abs(value - index)
   const intensity = Math.min(diff / 255, 1)
   const r = Math.floor(intensity * 255)
@@ -98,7 +98,7 @@ function getCellColor(row: number, col: number): string {
 
 function getCellTooltip(row: number, col: number): string {
   const index = row * 16 + col
-  const value = props.table[index]
+  const value = props.table[index] ?? 0
   return `输入: 0x${index.toString(16).toUpperCase()} → 输出: 0x${value.toString(16).toUpperCase()}`
 }
 </script>

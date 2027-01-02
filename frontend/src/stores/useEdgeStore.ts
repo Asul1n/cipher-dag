@@ -1,10 +1,17 @@
 import { defineStore } from 'pinia'
-import type { Edge as VfEdge } from '@vue-flow/core'
-// import { useExportGraph } from '@/composables/useExportGraph'
+
+export interface GraphEdge {
+    id: string
+    source: string
+    target: string
+    sourceHandle?: string | null
+    targetHandle?: string | null
+    [key: string]: unknown
+}
 
 export const useEdgeStore = defineStore('edgeStore', {
     state: () => ({
-        edges: [] as VfEdge[],
+        edges: [] as GraphEdge[],
         selectedEdgeIds: [] as string[],
     }),
 
@@ -19,7 +26,7 @@ export const useEdgeStore = defineStore('edgeStore', {
 
     actions: {
         // 添加一条边
-        addEdge(edge: VfEdge) {
+        addEdge(edge: GraphEdge) {
             this.edges.push(edge)
         },
 
@@ -39,8 +46,8 @@ export const useEdgeStore = defineStore('edgeStore', {
             this.edges = []
         },
 
-        // 根据 VueFlow edgeChange 事件同步
-        onEdgesChange(changes: { type: string; id: string; item?: VfEdge }[]) {
+        // 根据边变更事件同步
+        onEdgesChange(changes: { type: string; id: string; item?: GraphEdge }[]) {
             changes.forEach((change) => {
                 switch (change.type) {
                 case 'add':

@@ -16,7 +16,7 @@ const SOL: Record<string, string> = {
 
 function mountBlocks(props: Record<string, unknown> = {}) {
   const [trail] = buildTrails([SOL])
-  return mount(TrailBlocks, { props: { trail, ...props } })
+  return mount(TrailBlocks, { props: { trail: trail!, ...props } })
 }
 
 describe('TrailBlocks', () => {
@@ -26,7 +26,7 @@ describe('TrailBlocks', () => {
 
   it('每列渲染全部分支的值', () => {
     const w = mountBlocks()
-    const first = w.findAll('.state-col')[0]
+    const first = w.findAll('.state-col')[0]!
     expect(first.findAll('.state-block').map(n => n.text())).toEqual(['0x2800', '0x0010'])
   })
 
@@ -47,7 +47,7 @@ describe('TrailBlocks', () => {
   })
 
   it('初始列不带权重行', () => {
-    const firstCol = mountBlocks().findAll('.state-col')[0]
+    const firstCol = mountBlocks().findAll('.state-col')[0]!
     expect(firstCol.find('.col-weight').exists()).toBe(false)
   })
 

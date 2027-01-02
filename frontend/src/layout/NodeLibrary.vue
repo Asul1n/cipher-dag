@@ -82,8 +82,9 @@ const categorized = computed(() => {
   }
   
   nodeRegistry.forEach(item => {
-    if (item.category && result[item.category]) {
-      result[item.category].push(item)
+    const bucket = item.category ? result[item.category] : undefined
+    if (bucket) {
+      bucket.push(item)
     }
   })
   

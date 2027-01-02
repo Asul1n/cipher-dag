@@ -31,7 +31,7 @@ describe('PathSearchPanel 场景切换', () => {
     const tabs = wrapper.findAll('.scenario-tab')
     expect(tabs).toHaveLength(3)
     expect(tabs.map((t) => t.text())).toEqual(['自动发现', '固定路径', '约束导向'])
-    expect(tabs[0].classes()).toContain('is-active')
+    expect(tabs[0]!.classes()).toContain('is-active')
   })
 
   it('点击 tab 切换可见面板；旧面板 v-show 隐藏而非销毁', async () => {

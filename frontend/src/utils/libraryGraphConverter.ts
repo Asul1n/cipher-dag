@@ -41,11 +41,11 @@ export function libraryGraphToAnalysisGraph(
     }
   })
   const edges = canonical.edges
-    .filter((e) => nameById[e.source] && nameById[e.target])
+    .filter((e) => Boolean(nameById[e.source] && nameById[e.target]))
     .map((e) => ({
-      source: nameById[e.source],
+      source: nameById[e.source]!,
       source_port: e.sourcePort,
-      target: nameById[e.target],
+      target: nameById[e.target]!,
       target_port: e.targetPort,
     }))
   return { nodes, edges }

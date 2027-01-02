@@ -241,4 +241,27 @@ describe('DlResearchResult', () => {
     expect(rows[0]!.text()).toContain('2^-6.649')
     expect(rows[1]!.text()).toContain('00080000')
   })
+
+  it('correlate keyed：所有密钥 |C_k| 相等（2 的整次幂）或全为 0 时直方图不崩溃', () => {
+    const samePow2: CorrelateResult = {
+      ...correlate,
+      keys: [
+        { i: 0, corr: 2 ** -16 },
+        { i: 1, corr: -(2 ** -16) },
+      ],
+    }
+    const w1 = mountWith({ result: samePow2, kind: 'correlate' })
+    expect(w1.findAll('.hist-col')).toHaveLength(1)
+    expect(w1.find('.hist-n').text()).toBe('2')
+
+    const allZero: CorrelateResult = {
+      ...correlate,
+      keys: [
+        { i: 0, corr: 0 },
+        { i: 1, corr: 0 },
+      ],
+    }
+    const w2 = mountWith({ result: allZero, kind: 'correlate' })
+    expect(w2.findAll('.hist-col')).toHaveLength(0)
+  })
 })

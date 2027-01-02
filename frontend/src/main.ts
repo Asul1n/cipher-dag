@@ -9,8 +9,6 @@ import VueKatex from 'vue3-katex'    // 注意这里是 vue3-katex
 import 'katex/dist/katex.min.css'
 
 import '@/styles/nodes.scss'
-import '@vue-flow/core/dist/style.css'
-import '@vue-flow/core/dist/theme-default.css'
 
 const app = createApp(App)
 const pinia = createPinia()

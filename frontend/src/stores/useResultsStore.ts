@@ -50,6 +50,10 @@ export interface AnalysisResult {
     is_impossible?: boolean
     trail_count?: number
     // Fixed-path (diff/linear) 固定路径元信息
+    total_probability?: number
+    probability_power2?: string
+    io_map?: { inputs: string[]; outputs: string[] }
+    round_num?: number
     /** 输入是否被固定。与 output_fixed 一起决定统计值是否可信（两端都固定才是真实值） */
     input_fixed?: boolean
     /** 输出是否被固定。false 时 total_probability 只是「已枚举轨迹的概率和」，不是真实 Pr[ΔX→ΔY] */

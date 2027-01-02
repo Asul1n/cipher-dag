@@ -15,8 +15,9 @@ export function extractVariables(solution: Record<string, string>) {
     if (!match) continue
 
     const [, type, branchStr, roundStr] = match
-    const branch = parseInt(branchStr)
-    const round = parseInt(roundStr)
+    if (!branchStr || !roundStr) continue
+    const branch = parseInt(branchStr, 10)
+    const round = parseInt(roundStr, 10)
 
     if (!rounds[round]) {
       rounds[round] = { branches: {} }

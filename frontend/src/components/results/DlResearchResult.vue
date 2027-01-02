@@ -43,21 +43,23 @@
           <span>最小 <span class="mono">{{ fmt(minAbsKey) }}</span>
             <span class="mono pow">{{ pow2(minAbsKey) }}</span></span>
         </div>
-        <div class="hist">
-          <div
-            v-for="b in keyHist" :key="b.label"
-            class="hist-col" :class="{ 'valid-line': b.hasValid }"
-            :title="`${b.label}：${b.n} 个密钥`"
-          >
-            <div class="hist-bar" :style="{ height: `${(b.n / histMax) * 100}%` }" />
-            <div v-if="b.n" class="hist-n mono">{{ b.n }}</div>
+        <template v-if="keyHist.length">
+          <div class="hist">
+            <div
+              v-for="b in keyHist" :key="b.label"
+              class="hist-col" :class="{ 'valid-line': b.hasValid }"
+              :title="`${b.label}：${b.n} 个密钥`"
+            >
+              <div class="hist-bar" :style="{ height: `${(b.n / histMax) * 100}%` }" />
+              <div v-if="b.n" class="hist-n mono">{{ b.n }}</div>
+            </div>
           </div>
-        </div>
-        <div class="hist-axis mono">
-          <span>{{ keyHist[0]?.label }}</span>
-          <span class="valid-key">▮ = 含 2^-16 有效线的区间</span>
-          <span>{{ keyHist[keyHist.length - 1]?.label }}</span>
-        </div>
+          <div class="hist-axis mono">
+            <span>{{ keyHist[0]?.label }}</span>
+            <span class="valid-key">▮ = 含 2^-16 有效线的区间</span>
+            <span>{{ keyHist[keyHist.length - 1]?.label }}</span>
+          </div>
+        </template>
         <el-table :data="keyRows" size="small" max-height="300" class="journal">
           <el-table-column label="key #" width="90">
             <template #default="{ row }"><span class="mono">{{ row.i }}</span></template>
@@ -473,7 +475,8 @@ const keyHist = computed(() => {
   const vals = keyRows.value.map(k => Math.abs(k.corr)).filter(v => v > 0)
   if (!vals.length) return [] as { label: string; n: number; hasValid: boolean }[]
   const lo = Math.floor(Math.log2(Math.min(...vals)) * 2) / 2
-  const hi = Math.ceil(Math.log2(Math.max(...vals)) * 2) / 2
+  const hiRaw = Math.ceil(Math.log2(Math.max(...vals)) * 2) / 2
+  const hi = hiRaw > lo ? hiRaw : lo + 0.5
   const bins: { label: string; lo: number; n: number; hasValid: boolean }[] = []
   for (let e = lo; e < hi; e += 0.5) {
     bins.push({ label: `2^${e.toFixed(1)}`, lo: e, n: 0, hasValid: e <= -16 && -16 < e + 0.5 })

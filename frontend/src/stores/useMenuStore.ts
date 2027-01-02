@@ -31,7 +31,7 @@ export const useMenuStore = defineStore('menuStore', {
 
             if (type === 'node') {
                 const node = nodeStore.nodes.find((n) => n.id === id)
-                return { type, id, label: node?.data?.label }
+                return { type, id, label: node?.data?.name }
             } else if (type === 'edge') {
                 const edge = edgeStore.edges.find((e) => e.id === id)
                 return { type, id, source: edge?.source, target: edge?.target }
