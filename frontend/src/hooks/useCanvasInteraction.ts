@@ -11,7 +11,7 @@ export function useCanvasInteraction(graph: ShallowRef<Graph | undefined>) {
   const nodeStore = useNodeStore()
   const edgeStore = useEdgeStore()
   const projectStore = useProjectStore()
-  const { menuState, closeMenu, handleRadialAction } = useRadialMenu()
+  const { menuState, closeMenu, handleRadialAction } = useRadialMenu(graph)
 
   /**
    * 1. 初始化右键菜单监听

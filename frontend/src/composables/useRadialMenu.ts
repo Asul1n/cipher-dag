@@ -7,9 +7,11 @@ import { useSnapshotStore } from '@/stores/useSnapshotStore'
 import { useRoundFunctionGraph } from '@/composables/useRoundFunctionGraph'
 import { convertLegacySnapshotToEntry } from '@/utils/roundfuncGraph'
 import type { CanonicalRoundFunction } from '@/types/roundfunc'
+import type { Graph } from '@antv/x6'
+import type { ShallowRef } from 'vue'
 import { ElMessageBox, ElMessage } from 'element-plus'
 
-export function useRadialMenu() {
+export function useRadialMenu(graph?: ShallowRef<Graph | undefined>) {
     const menuStore = useMenuStore()
     const snapshotStore = useSnapshotStore()
     const projectStore = useProjectStore()
@@ -54,7 +56,7 @@ export function useRadialMenu() {
                 // 解决你之前提到的同步问题：强制同步全局位宽到当前节点
                 if (menuStore.target?.type === 'node') {
                     const newBW = projectStore.setBranchBitwidth
-                    nodeStore.updateNodeProps(menuStore.target.id, { bitwidth: newBW })
+                    nodeStore.updateNodeData(menuStore.target.id, { bitwidth: newBW })
                 }
                 menuStore.hideMenu()
                 break
@@ -63,7 +65,10 @@ export function useRadialMenu() {
                 break
             case 'export-anf': 
                 // 注意：ANF 导出需要传入当前 graph 实例以获取最新数据
-                handleExport(() => exportAnfGraph(graph.value), 'ANF_GRAPH')
+                handleExport(() => {
+                    if (!graph?.value) throw new Error('画布实例尚未初始化')
+                    return exportAnfGraph(graph.value)
+                }, 'ANF_GRAPH')
                 break
             default:
                 menuStore.hideMenu()

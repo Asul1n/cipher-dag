@@ -16,6 +16,7 @@ Node.define({
   shape: 'cipher-diag-node',
   width: 60,
   height: 30,
+  markup: [{ tagName: 'rect', selector: 'body' }],
   ports: {
     items: [
       { id: 'in', group: 'in' },
@@ -79,15 +80,20 @@ describe('render path (renderCellsIntoGraph)', () => {
     document.body.appendChild(container)
     const graph = new Graph({ container })
 
-    // 与 renderRoundFunctionToGraph 内部完全相同的调用
-    renderCellsIntoGraph(graph, diagGraph)
+    try {
+      // 与 renderRoundFunctionToGraph 内部完全相同的调用
+      renderCellsIntoGraph(graph, diagGraph)
 
-    const cells = graph.getCells()
-    expect(cells.length).toBe(3)
-    // 每个 cell 都应有视图 —— 若 renderCellsIntoGraph 的 fromJSON 带了 silent:true，
-    // 这里会为 null（画布空白）；若边缺 shape:'edge'，fromJSON 会直接 throw。
-    cells.forEach((cell) => {
-      expect(graph.findViewByCell(cell)).toBeTruthy()
-    })
+      const cells = graph.getCells()
+      expect(cells.length).toBe(3)
+      // 每个 cell 都应有视图 —— 若 renderCellsIntoGraph 的 fromJSON 带了 silent:true，
+      // 这里会为 null（画布空白）；若边缺 shape:'edge'，fromJSON 会直接 throw。
+      cells.forEach((cell) => {
+        expect(graph.findViewByCell(cell)).toBeTruthy()
+      })
+    } finally {
+      graph.dispose()
+      container.remove()
+    }
   })
 })
