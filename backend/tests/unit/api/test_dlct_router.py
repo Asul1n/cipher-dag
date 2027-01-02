@@ -10,19 +10,19 @@ from unittest.mock import Mock, patch, AsyncMock
 import asyncio
 
 # Import router and models
-from api.dlct_router import (
+from cipher_dag.api.dlct_router import (
     router,
     analyze_dlct,
     get_dlct_methods,
     _convert_result_to_response
 )
-from schemas.dlct_schema import (
+from cipher_dag.schemas.dlct_schema import (
     DLCTAnalysisRequest,
     DLCTAnalysisScope,
     DLCTComputationMethod
 )
-from services.dlct.base_dlct_computer import DLCTResult
-from services.dlct.exceptions import (
+from cipher_dag.services.dlct.base_dlct_computer import DLCTResult
+from cipher_dag.services.dlct.exceptions import (
     DLCTValidationError,
     DLCTComputationError,
     DLCTTimeoutError,
@@ -86,13 +86,13 @@ class TestDLCTRouter:
 
     def test_router_configuration(self):
         """Test router configuration."""
-        assert router.prefix == "/analyze"
+        assert router.prefix == ""
         assert "DLCT Analysis" in router.tags
 
-        # Check routes
+        # Check routes（/analyze 前缀在 main.py 挂载 api_router 时统一添加）
         routes = [route.path for route in router.routes]
-        assert '/analyze/dlct' in routes
-        assert '/analyze/dlct/methods' in routes
+        assert '/dlct' in routes
+        assert '/dlct/methods' in routes
 
     def test_convert_result_to_response(self, sample_result):
         """Test conversion of DLCTResult to DLCTAnalysisResponse."""
@@ -149,7 +149,7 @@ class TestDLCTRouter:
     async def test_analyze_dlct_success(self, sample_request, sample_result):
         """Test successful DLCT analysis."""
         # Mock the analyzer
-        with patch('api.dlct_router.DLCTAnalyzer') as MockAnalyzer:
+        with patch('cipher_dag.api.dlct_router.DLCTAnalyzer') as MockAnalyzer:
             mock_analyzer_instance = Mock()
             mock_analyzer_instance.analyze.return_value = sample_result
             MockAnalyzer.return_value = mock_analyzer_instance
@@ -165,7 +165,7 @@ class TestDLCTRouter:
     @pytest.mark.asyncio
     async def test_analyze_dlct_validation_error(self, sample_request):
         """Test DLCT analysis with validation error."""
-        with patch('api.dlct_router.DLCTAnalyzer') as MockAnalyzer:
+        with patch('cipher_dag.api.dlct_router.DLCTAnalyzer') as MockAnalyzer:
             mock_analyzer_instance = Mock()
             mock_analyzer_instance.analyze.side_effect = DLCTValidationError("Invalid parameters")
             MockAnalyzer.return_value = mock_analyzer_instance
@@ -180,7 +180,7 @@ class TestDLCTRouter:
     @pytest.mark.asyncio
     async def test_analyze_dlct_timeout_error(self, sample_request):
         """Test DLCT analysis with timeout error."""
-        with patch('api.dlct_router.DLCTAnalyzer') as MockAnalyzer:
+        with patch('cipher_dag.api.dlct_router.DLCTAnalyzer') as MockAnalyzer:
             mock_analyzer_instance = Mock()
             mock_analyzer_instance.analyze.side_effect = DLCTTimeoutError("Computation timeout")
             MockAnalyzer.return_value = mock_analyzer_instance
@@ -195,7 +195,7 @@ class TestDLCTRouter:
     @pytest.mark.asyncio
     async def test_analyze_dlct_resource_error(self, sample_request):
         """Test DLCT analysis with resource error."""
-        with patch('api.dlct_router.DLCTAnalyzer') as MockAnalyzer:
+        with patch('cipher_dag.api.dlct_router.DLCTAnalyzer') as MockAnalyzer:
             mock_analyzer_instance = Mock()
             mock_analyzer_instance.analyze.side_effect = DLCTResourceError("Insufficient memory")
             MockAnalyzer.return_value = mock_analyzer_instance
@@ -210,7 +210,7 @@ class TestDLCTRouter:
     @pytest.mark.asyncio
     async def test_analyze_dlct_computation_error(self, sample_request):
         """Test DLCT analysis with computation error."""
-        with patch('api.dlct_router.DLCTAnalyzer') as MockAnalyzer:
+        with patch('cipher_dag.api.dlct_router.DLCTAnalyzer') as MockAnalyzer:
             mock_analyzer_instance = Mock()
             mock_analyzer_instance.analyze.side_effect = DLCTComputationError("Computation failed")
             MockAnalyzer.return_value = mock_analyzer_instance
@@ -228,7 +228,7 @@ class TestDLCTValuePairConversion:
 
     def test_pair_with_hex_conversion(self):
         """Test conversion with hexadecimal representation."""
-        from schemas.dlct_schema import DLCTValuePair
+        from cipher_dag.schemas.dlct_schema import DLCTValuePair
 
         pair = DLCTValuePair(
             delta=255,
@@ -247,7 +247,7 @@ class TestDLCTValuePairConversion:
 
     def test_pair_ranking(self):
         """Test that pairs are ranked correctly."""
-        from schemas.dlct_schema import DLCTValuePair
+        from cipher_dag.schemas.dlct_schema import DLCTValuePair
 
         pairs = []
         for i, delta in enumerate([1, 2, 3], start=1):
@@ -280,7 +280,7 @@ class TestDLCTRouterEndpoints:
     @pytest.fixture
     def client(self):
         from fastapi.testclient import TestClient
-        from app.main import app
+        from cipher_dag.main import app
         return TestClient(app)
 
     def test_presets_endpoint(self, client):

@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import time
 
-from backend.app.services.dlct.utils import FastWalshHadamardTransform
+from cipher_dag.services.dlct.utils import FastWalshHadamardTransform
 
 
 class TestFastWalshHadamardTransform:
@@ -123,7 +123,8 @@ class TestFastWalshHadamardTransform:
         """测试 n=16 的性能（应小于 1 秒）。"""
         n = 2 ** 16  # 65536
 
-        f = np.random.randn(n)
+        rng = np.random.default_rng(42)
+        f = rng.standard_normal(n)
 
         start_time = time.time()
         W = FastWalshHadamardTransform.transform(f)
@@ -134,9 +135,9 @@ class TestFastWalshHadamardTransform:
             f"n=16 的变换耗时 {elapsed_time:.3f}s，超过 1 秒限制"
         )
 
-        # 验证变换结果的正确性
+        # 验证变换结果的正确性（含 atol 防止接近 0 的浮点舍入误差误报）
         f_recovered = FastWalshHadamardTransform.inverse_transform(W)
-        np.testing.assert_allclose(f_recovered, f, rtol=1e-10)
+        np.testing.assert_allclose(f_recovered, f, rtol=1e-10, atol=1e-12)
 
     def test_performance_multiple_sizes(self):
         """测试多个规模下的性能。"""
