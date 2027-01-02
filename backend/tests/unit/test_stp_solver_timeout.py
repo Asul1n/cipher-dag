@@ -86,3 +86,29 @@ class TestTotalDeadline:
 
         # 总时长应接近并受 0.5s 预算约束（允许 subprocess 的 1s 下限带来少量溢出）
         assert elapsed < 2.0, f"总时长 {elapsed:.2f}s 远超预算"
+
+    def test_fixed_path_respects_deadline_budget(self):
+        """固定路径直接调用 run_fixed_path 时，通过 deadline_budget() 仍受总超时约束。"""
+        import time as time_mod
+        cvc_with_mid = """
+input1_r1 : BITVECTOR(32);
+v_xor_1_r1 : BITVECTOR(32);
+QUERY(FALSE);
+COUNTEREXAMPLE;
+"""
+        solver = STPSolver(timeout=0.3)
+
+        def slow_subprocess(*args, **kwargs):
+            time_mod.sleep(0.25)
+            class P:
+                stdout = "Invalid.\nASSERT(v_xor_1_r1 := 0hex00000001);\n"
+                stderr = ""
+            return P()
+
+        with patch("subprocess.run", side_effect=slow_subprocess):
+            with pytest.raises(STPTimeoutError) as exc_info:
+                with solver.deadline_budget():
+                    solver.run_fixed_path(cvc_with_mid, limit=50)
+        # 至少收集了 1 条路径后在预算耗尽时立刻抛出超时，且预算退出后恢复为 None
+        assert len(exc_info.value.partial_results) >= 1
+        assert solver._deadline is None

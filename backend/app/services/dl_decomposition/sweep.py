@@ -24,14 +24,14 @@ from .speck32 import BLOCK, TOTAL_BLOCKS, scan_block
 
 def pick_candidates(dx: int, dy: int, mx: int, my: int, rounds: int,
                     split_round: int, top_k: int) -> np.ndarray:
-    """用第 0 块采样，按 |贡献| 取前 top_k 个 δ，返回有序 int64 数组。"""
+    """用第 0 块采样，按 |带符号贡献| 取前 top_k 个唯一 δ，返回有序 int64 数组。"""
     D, sign = scan_block(0, dx, dy, mx, my, rounds, split_round)
-    key = (D << 1) | (sign < 0).astype(np.int64)
-    u, c = np.unique(key, return_counts=True)
-    deltas = (u >> 1).astype(np.int64)
-    acc = np.where((u & 1) == 1, -c, c).astype(np.int64)
+    deltas, inv = np.unique(D, return_inverse=True)
+    # 同一 δ 往往同时出现 +1/-1 符号：必须先按 δ 聚合求净贡献 (c+ - c-)，
+    # 再按 |acc| 排序，防止高概率强相消的 δ 挤占名额或出现重复 δ。
+    acc = np.bincount(inv, weights=sign.astype(np.float64)).astype(np.int64)
     order = np.argsort(-np.abs(acc))[:top_k]
-    return np.sort(deltas[order])
+    return np.sort(deltas[order].astype(np.int64))
 
 
 def sweep(dx: int, dy: int, mx: int, my: int, rounds: int, split_round: int,

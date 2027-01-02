@@ -17,6 +17,22 @@ def test_pick_candidates_returns_at_most_top_k_sorted_unique():
     assert len(set(w.tolist())) == len(w)
 
 
+def test_pick_candidates_cancels_mixed_signs_and_dedupes(monkeypatch):
+    """同一 δ 同时出现 +1/-1 符号时必须先聚合相消再排序，且结果绝不重复。"""
+    # delta=1: +100 与 -100 完全相消（净贡献 0）；delta=2: +40 与 -10（净贡献 +30）；delta=3: -50（净贡献 -50）
+    D = np.array([1] * 200 + [2] * 50 + [3] * 50, dtype=np.int64)
+    sign = np.array([1] * 100 + [-1] * 100 + [1] * 40 + [-1] * 10 + [-1] * 50, dtype=np.int64)
+
+    monkeypatch.setattr(
+        "app.services.dl_decomposition.sweep.scan_block",
+        lambda *args, **kwargs: (D, sign),
+    )
+    w = pick_candidates(0, 0, 0, 0, rounds=4, split_round=1, top_k=2)
+    # 净贡献排序应选中 delta=3 (|-50|) 与 delta=2 (|+30|)，淘汰完全相消的 delta=1 (|0|)
+    assert w.tolist() == [2, 3]
+    assert len(set(w.tolist())) == len(w)
+
+
 def test_sweep_corr_sum_matches_manual_accumulation():
     """corr_sum 必须等于逐块手算之和。"""
     dx, dy, mx, my = 0x8100, 0x8102, 0x0008, 0x0008
