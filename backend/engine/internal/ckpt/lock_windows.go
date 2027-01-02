@@ -8,4 +8,5 @@ import "os"
 // 但同一检查点不允许被两个进程同时使用（由调度脚本保证）。
 func lockExclusive(f *os.File) error { return nil }
 
-func unlock(f *os.File) error { return f.Close() }
+// unlock 与 Unix 侧保持同契约：不关闭文件句柄，由调用方负责 Close。
+func unlock(f *os.File) error { return nil }

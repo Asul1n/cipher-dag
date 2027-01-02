@@ -23,12 +23,17 @@ type LinChunkState struct {
 // 部分和从 st 读取；每完成一块调用 save。
 func LinCorrState(mus []uint32, lam uint32, rounds int,
 	st *LinChunkState, save func(), prog Progress) []LinRow {
+	return linCorrStateRange(mus, lam, rounds, 4096, 65536, st, save, prog)
+}
+
+func linCorrStateRange(mus []uint32, lam uint32, rounds int,
+	xPerChunk, yCount int, st *LinChunkState, save func(), prog Progress) []LinRow {
 	if st == nil {
 		st = &LinChunkState{}
 	}
 	bad := false
 	for c := 0; c < chunksX; c++ {
-		if len(st.Sums[c]) != len(mus) {
+		if st.Done[c] && len(st.Sums[c]) != len(mus) {
 			bad = true
 			break
 		}
@@ -51,9 +56,9 @@ func LinCorrState(mus []uint32, lam uint32, rounds int,
 			defer wg.Done()
 			local := make([]int64, k)
 			base := uint16(c << 12)
-			for xi := 0; xi < 4096; xi++ {
+			for xi := 0; xi < xPerChunk; xi++ {
 				x := base + uint16(xi)
-				for yy := 0; yy < 65536; yy++ {
+				for yy := 0; yy < yCount; yy++ {
 					y := uint16(yy)
 					in := Pack(x, y)
 					a, b := x, y
@@ -87,6 +92,7 @@ func LinCorrState(mus []uint32, lam uint32, rounds int,
 	if computed == 0 && prog != nil {
 		prog(chunksX, chunksX)
 	}
+	totalStates := float64(chunksX) * float64(xPerChunk) * float64(yCount)
 	sums := make([]int64, k)
 	for c := 0; c < chunksX; c++ {
 		for i, v := range st.Sums[c] {
@@ -95,7 +101,7 @@ func LinCorrState(mus []uint32, lam uint32, rounds int,
 	}
 	rows := make([]LinRow, k)
 	for i, m := range mus {
-		rows[i] = LinRow{Mu: m, Q: float64(sums[i]) / 4294967296.0}
+		rows[i] = LinRow{Mu: m, Q: float64(sums[i]) / totalStates}
 	}
 	return rows
 }

@@ -26,12 +26,17 @@ type MaskChunkState struct {
 // 部分和从 st 读取；每完成一块调用 save。
 func MaskScanState(dx, dy uint16, rounds int, extra []uint32,
 	st *MaskChunkState, save func(), prog Progress) (singles, pairs, extras []MaskRow) {
+	return maskScanStateRange(dx, dy, rounds, extra, 4096, 65536, st, save, prog)
+}
+
+func maskScanStateRange(dx, dy uint16, rounds int, extra []uint32,
+	xPerChunk, yCount int, st *MaskChunkState, save func(), prog Progress) (singles, pairs, extras []MaskRow) {
 	if st == nil {
 		st = &MaskChunkState{}
 	}
 	bad := false
 	for c := 0; c < chunksX; c++ {
-		if len(st.Ex[c]) != len(extra) {
+		if st.Done[c] && len(st.Ex[c]) != len(extra) {
 			bad = true
 			break
 		}
@@ -55,9 +60,9 @@ func MaskScanState(dx, dy uint16, rounds int, extra []uint32,
 			var lg [32][32]int64
 			lex := make([]int64, len(extra))
 			base := uint16(c << 12)
-			for xi := 0; xi < 4096; xi++ {
+			for xi := 0; xi < xPerChunk; xi++ {
 				x := base + uint16(xi)
-				for yy := 0; yy < 65536; yy++ {
+				for yy := 0; yy < yCount; yy++ {
 					y := uint16(yy)
 					a1, b1 := x, y
 					a2, b2 := x^dx, y^dy
@@ -102,6 +107,7 @@ func MaskScanState(dx, dy uint16, rounds int, extra []uint32,
 		prog(chunksX, chunksX)
 	}
 
+	totalStates := float64(chunksX) * float64(xPerChunk) * float64(yCount)
 	var s [32]int64
 	var g [32][32]int64
 	exSums := make([]int64, len(extra))
@@ -118,17 +124,17 @@ func MaskScanState(dx, dy uint16, rounds int, extra []uint32,
 	}
 	singles = make([]MaskRow, 32)
 	for k := range singles {
-		singles[k] = MaskRow{Mask: 1 << k, C: float64(s[k]) / 4294967296.0}
+		singles[k] = MaskRow{Mask: 1 << k, C: float64(s[k]) / totalStates}
 	}
 	pairs = make([]MaskRow, 0, 496)
 	for k := 0; k < 32; k++ {
 		for l := k + 1; l < 32; l++ {
-			pairs = append(pairs, MaskRow{Mask: 1<<k | 1<<l, C: float64(g[k][l]) / 4294967296.0})
+			pairs = append(pairs, MaskRow{Mask: 1<<k | 1<<l, C: float64(g[k][l]) / totalStates})
 		}
 	}
 	extras = make([]MaskRow, len(extra))
 	for i, m := range extra {
-		extras[i] = MaskRow{Mask: m, C: float64(exSums[i]) / 4294967296.0}
+		extras[i] = MaskRow{Mask: m, C: float64(exSums[i]) / totalStates}
 	}
 	return singles, pairs, extras
 }

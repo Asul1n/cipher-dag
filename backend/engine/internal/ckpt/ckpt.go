@@ -31,7 +31,9 @@ type Store struct {
 	lock    *os.File
 	data    fileData
 	mu      sync.Mutex
+	flushMu sync.Mutex // 串行化磁盘原子写盘，避免旧快照晚于新快照覆盖目标文件
 	dirty   bool
+	ver     uint64 // 每次 Save 递增；Flush 仅在落盘成功且无并发新写入时清除 dirty
 	last    time.Time
 	removed bool
 
@@ -112,6 +114,7 @@ func (s *Store) Save(key string, v any) {
 	}
 	s.data.Units[key] = raw
 	s.dirty = true
+	s.ver++
 	due := time.Since(s.last) >= flushInterval
 	s.mu.Unlock()
 	if due {
@@ -119,28 +122,71 @@ func (s *Store) Save(key string, v any) {
 	}
 }
 
-// Flush 原子写整个检查点（tmp + rename）。
+// writeFileAtomic 执行 POSIX 崩溃安全原子写盘：CreateTemp → Write → f.Sync → Close → Rename → dir.Sync。
+func writeFileAtomic(target string, data []byte) error {
+	dir := filepath.Dir(target)
+	f, err := os.CreateTemp(dir, ".ckpt-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := f.Name()
+	defer func() {
+		if tmpPath != "" {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, target); err != nil {
+		return err
+	}
+	tmpPath = ""
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
+}
+
+// Flush 原子写整个检查点（仅在落盘成功且期间无新写入时清除 dirty）。
 func (s *Store) Flush() error {
 	if !s.Enabled() {
 		return nil
 	}
+	s.flushMu.Lock()
+	defer s.flushMu.Unlock()
+
 	s.mu.Lock()
 	if s.removed || !s.dirty {
 		s.mu.Unlock()
 		return nil
 	}
+	flushedVer := s.ver
 	raw, err := json.Marshal(s.data)
-	s.dirty = false
-	s.last = time.Now()
 	s.mu.Unlock()
 	if err != nil {
 		return err
 	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
+	if err := writeFileAtomic(s.path, raw); err != nil {
 		return err
 	}
-	return os.Rename(tmp, s.path)
+	s.mu.Lock()
+	s.last = time.Now()
+	if s.ver == flushedVer {
+		s.dirty = false
+	}
+	s.mu.Unlock()
+	return nil
 }
 
 // Close 落盘并释放锁。可在 Remove 之后安全调用（不会重建文件）。
