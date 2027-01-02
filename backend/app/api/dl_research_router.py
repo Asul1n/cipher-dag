@@ -506,12 +506,6 @@ async def start_delta_dist(payload: dict = Body(...)):
         if isinstance(topk, bool) or not isinstance(topk, int) or not (1 <= topk <= MAX_ITEMS):
             raise HTTPException(status_code=400, detail=f"topk 必须是 1..{MAX_ITEMS} 的整数")
         params["topk"] = topk
-    if payload.get("threshold") is not None:
-        threshold = payload["threshold"]
-        if (isinstance(threshold, bool) or not isinstance(threshold, (int, float))
-                or not math.isfinite(threshold) or not (0.0 <= float(threshold) <= 20.0)):
-            raise HTTPException(status_code=400, detail="threshold 必须是 0..20 的有限数值")
-        params["threshold"] = float(threshold)
     # 显式候选两种形态：
     # - deltas: 统一在 inputDiff 下计数
     # - items:  逐候选携带来源 Δ_in（导入候选各按其 trail 的 Δ_in 计数）
@@ -531,6 +525,18 @@ async def start_delta_dist(payload: dict = Body(...)):
                 "delta": _parse_hex8(it.get("delta"), "items.delta"),
             })
         params["items"] = norm
+    # 仅自动抽样模式使用 threshold；显式 items/deltas 模式下忽略未使用的 threshold 字段
+    if not params.get("deltas") and not params.get("items") and payload.get("threshold") is not None:
+        threshold = payload["threshold"]
+        if isinstance(threshold, bool) or not isinstance(threshold, (int, float)):
+            raise HTTPException(status_code=400, detail="threshold 必须是 0..20 的有限数值")
+        try:
+            th_val = float(threshold)
+        except OverflowError:
+            raise HTTPException(status_code=400, detail="threshold 必须是 0..20 的有限数值")
+        if not math.isfinite(th_val) or not (0.0 <= th_val <= 20.0):
+            raise HTTPException(status_code=400, detail="threshold 必须是 0..20 的有限数值")
+        params["threshold"] = th_val
     if not params.get("items"):
         # 仅 items 模式（逐候选自带来源）不需要顶层 inputDiff；deltas/抽样都要
         diff = payload.get("inputDiff") or {}

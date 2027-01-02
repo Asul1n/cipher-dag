@@ -43,11 +43,15 @@ func linCorrStateRange(mus []uint32, lam uint32, rounds int,
 	}
 	k := len(mus)
 	done, computed := 0, 0
+	for c := 0; c < chunksX; c++ {
+		if st.Done[c] {
+			done++
+		}
+	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for c := 0; c < chunksX; c++ {
 		if st.Done[c] {
-			done++
 			continue
 		}
 		computed++

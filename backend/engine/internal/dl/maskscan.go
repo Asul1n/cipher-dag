@@ -45,11 +45,15 @@ func maskScanStateRange(dx, dy uint16, rounds int, extra []uint32,
 		*st = MaskChunkState{}
 	}
 	done, computed := 0, 0
+	for c := 0; c < chunksX; c++ {
+		if st.Done[c] {
+			done++
+		}
+	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for c := 0; c < chunksX; c++ {
 		if st.Done[c] {
-			done++
 			continue
 		}
 		computed++

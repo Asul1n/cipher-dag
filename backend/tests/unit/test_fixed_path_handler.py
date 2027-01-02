@@ -68,6 +68,7 @@ class TestFixedDifferentialStpHandler:
         assert result['is_impossible'] is False
         assert result['round_num'] == 2
         assert result['io_map'] == {'inputs': ['in_a', 'in_b'], 'outputs': ['out_a']}
+        MockSolver.return_value.deadline_budget.assert_called_once_with()
 
     def test_no_trails_means_impossible(self):
         """无轨迹 → unsat / is_impossible；io_map 仍返回。"""
@@ -107,6 +108,7 @@ class TestFixedDifferentialStpHandler:
         assert 'ASSERT(BVLE(total_weight, 0hex000a));' in cvc_arg
         assert solver._run_optimal_search.call_args[0][1] == 10
         assert result['solve_status'] == 'unsat'
+        solver.deadline_budget.assert_called_once_with()
 
     def test_weight_threshold_caps_both_sides_cvc(self):
         """两端固定：注入的 CVC 必须带权重上限，run_fixed_path 收到它。"""

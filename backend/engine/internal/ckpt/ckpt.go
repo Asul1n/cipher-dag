@@ -150,12 +150,7 @@ func writeFileAtomic(target string, data []byte) error {
 		return err
 	}
 	tmpPath = ""
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer d.Close()
-	return d.Sync()
+	return syncDir(dir)
 }
 
 // Flush 原子写整个检查点（仅在落盘成功且期间无新写入时清除 dirty）。
@@ -207,6 +202,9 @@ func (s *Store) Remove() {
 	if !s.Enabled() {
 		return
 	}
+	s.flushMu.Lock()
+	defer s.flushMu.Unlock()
+
 	s.mu.Lock()
 	s.removed = true
 	s.mu.Unlock()

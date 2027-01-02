@@ -99,37 +99,49 @@ func TestFlushLeavesNoTempFilesAndPreservesDirtyOnError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer s.Close()
+
+	assertNoTmp := func() {
+		t.Helper()
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if strings.HasSuffix(e.Name(), ".tmp") {
+				t.Fatalf("unexpected temp file left behind: %s", e.Name())
+			}
+		}
+	}
+
 	var st state
 	st.Done[0], st.Eq[0] = true, 99
 	s.Save("scan", &st)
 	if err := s.Flush(); err != nil {
 		t.Fatal(err)
 	}
-	// 确认目录中没有残留 .tmp 文件
-	entries, err := os.ReadDir(dir)
-	if err != nil {
+	assertNoTmp()
+
+	// 在同目录下创建子目录作为目标，使临时文件也在 dir 中创建，便于校验失败路径的清理
+	blockerDir := filepath.Join(dir, "blocker")
+	if err := os.Mkdir(blockerDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".tmp") {
-			t.Fatalf("unexpected temp file left behind: %s", e.Name())
-		}
-	}
-	// 模拟目标路径变成目录导致 Rename 失败：dirty 必须保持 true 以便重试
 	s.Save("scan", &state{Done: [16]bool{true, true}})
 	origPath := s.path
-	s.path = dir // Rename 到已存在非空目录会失败
+	s.path = blockerDir
+	defer func() { s.path = origPath }()
+
 	if err := s.Flush(); err == nil {
 		t.Fatal("expected flush error when target is a directory")
 	}
+	assertNoTmp()
 	s.mu.Lock()
 	stillDirty := s.dirty
 	s.mu.Unlock()
 	if !stillDirty {
 		t.Fatal("dirty flag must remain true after failed Flush")
 	}
-	s.path = origPath
-	s.Close()
 }
 
 func TestConcurrentSaveAndFlushRaceFree(t *testing.T) {
@@ -154,4 +166,25 @@ func TestConcurrentSaveAndFlushRaceFree(t *testing.T) {
 	}
 	wg.Wait()
 	s.Close()
+
+	// 重开检查点验证落盘 JSON 完整可读
+	s2, err := Open(path, "correlate", "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Close()
+	var loaded state
+	if !s2.Load("scan", &loaded) {
+		t.Fatal("expected persisted state after concurrent Save/Flush")
+	}
+	anyDone := false
+	for i := 0; i < 8; i++ {
+		if loaded.Done[i] {
+			anyDone = true
+			break
+		}
+	}
+	if !anyDone {
+		t.Fatal("loaded state has no completed chunk")
+	}
 }

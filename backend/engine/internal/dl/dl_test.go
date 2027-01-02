@@ -146,17 +146,23 @@ func TestDeltaCountStateResumeSkipsCompletedChunks(t *testing.T) {
 	var st DeltaChunkState
 	full := deltaCountStateRange(0x0211, 0x0a04, 1, cands, 4, 64, &st, nil, nil)
 
-	// 模拟算完前 8 块后中断（后 8 块 Done=false, Counts=nil）
-	for c := 8; c < chunksX; c++ {
+	// 使用非连续完成掩码（奇数块已完成、偶数块未完成），同时覆盖并发 done++ 竞态场景
+	for c := 0; c < chunksX; c += 2 {
 		st.Done[c] = false
 		st.Counts[c] = nil
 	}
 	var saveCalls atomic.Int32
+	var lastDone int
 	got := deltaCountStateRange(0x0211, 0x0a04, 1, cands, 4, 64, &st, func() {
 		saveCalls.Add(1)
-	}, nil)
-	if saveCalls.Load() != 8 {
-		t.Fatalf("续跑必须跳过已完成的 8 块（期望 save=8，实际 %d）", saveCalls.Load())
+	}, func(done, total int) {
+		if done <= lastDone || total != chunksX {
+			t.Errorf("progress not monotonic: done=%d prev=%d total=%d", done, lastDone, total)
+		}
+		lastDone = done
+	})
+	if saveCalls.Load() != 8 || lastDone != chunksX {
+		t.Fatalf("续跑必须跳过已完成的 8 块且进度达 %d（save=%d, lastDone=%d）", chunksX, saveCalls.Load(), lastDone)
 	}
 	for i := range full {
 		if full[i] != got[i] {
@@ -171,16 +177,23 @@ func TestLinCorrStateResumeSkipsCompletedChunks(t *testing.T) {
 	var st LinChunkState
 	full := linCorrStateRange(mus, lam, 1, 4, 64, &st, nil, nil)
 
-	for c := 8; c < chunksX; c++ {
+	// 非连续完成掩码（奇数块已完成、偶数块未完成）
+	for c := 0; c < chunksX; c += 2 {
 		st.Done[c] = false
 		st.Sums[c] = nil
 	}
 	var saveCalls atomic.Int32
+	var lastDone int
 	got := linCorrStateRange(mus, lam, 1, 4, 64, &st, func() {
 		saveCalls.Add(1)
-	}, nil)
-	if saveCalls.Load() != 8 {
-		t.Fatalf("续跑必须跳过已完成的 8 块（期望 save=8，实际 %d）", saveCalls.Load())
+	}, func(done, total int) {
+		if done <= lastDone || total != chunksX {
+			t.Errorf("progress not monotonic: done=%d prev=%d total=%d", done, lastDone, total)
+		}
+		lastDone = done
+	})
+	if saveCalls.Load() != 8 || lastDone != chunksX {
+		t.Fatalf("续跑必须跳过已完成的 8 块且进度达 %d（save=%d, lastDone=%d）", chunksX, saveCalls.Load(), lastDone)
 	}
 	for i := range full {
 		if full[i] != got[i] {
@@ -194,16 +207,25 @@ func TestMaskScanStateResumeSkipsCompletedChunks(t *testing.T) {
 	var st MaskChunkState
 	sFull, pFull, eFull := maskScanStateRange(0x0211, 0x0a04, 1, extra, 2, 32, &st, nil, nil)
 
-	for c := 8; c < chunksX; c++ {
+	// 非连续完成掩码 + 清空未完成块的 S/G/Ex，确保确实重算而非复用残留值
+	for c := 0; c < chunksX; c += 2 {
 		st.Done[c] = false
+		st.S[c] = [32]int64{}
+		st.G[c] = [32][32]int64{}
 		st.Ex[c] = nil
 	}
 	var saveCalls atomic.Int32
+	var lastDone int
 	sGot, pGot, eGot := maskScanStateRange(0x0211, 0x0a04, 1, extra, 2, 32, &st, func() {
 		saveCalls.Add(1)
-	}, nil)
-	if saveCalls.Load() != 8 {
-		t.Fatalf("续跑必须跳过已完成的 8 块（期望 save=8，实际 %d）", saveCalls.Load())
+	}, func(done, total int) {
+		if done <= lastDone || total != chunksX {
+			t.Errorf("progress not monotonic: done=%d prev=%d total=%d", done, lastDone, total)
+		}
+		lastDone = done
+	})
+	if saveCalls.Load() != 8 || lastDone != chunksX {
+		t.Fatalf("续跑必须跳过已完成的 8 块且进度达 %d（save=%d, lastDone=%d）", chunksX, saveCalls.Load(), lastDone)
 	}
 	for i := range sFull {
 		if sFull[i] != sGot[i] {
