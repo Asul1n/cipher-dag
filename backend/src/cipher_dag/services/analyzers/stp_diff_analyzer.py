@@ -327,8 +327,9 @@ class StpDiffAnalyzer(FixedSidesMixin, BaseGraphParser):
         return lines
 
     def _write_cvc_file(self, content: List[str]) -> Dict[str, Any]:
+        from cipher_dag.config.config import GENERATED_CVC_DIR
         cvc_string = "\n".join(content)
-        output_dir = "generated_cvc"
+        output_dir = str(GENERATED_CVC_DIR)
         os.makedirs(output_dir, exist_ok=True)
 
         timestamp = datetime.now().strftime("%m%d_%H%M%S")

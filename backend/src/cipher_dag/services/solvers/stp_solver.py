@@ -41,8 +41,9 @@ class STPSolver:
         # "所有路径"模式是否因撞上 limit 而提前停止（供前端提示用户调大上限）
         self.last_all_sat_truncated: bool = False
 
-        # 结果保存目录
-        self.results_dir = Path(__file__).parent.parent.parent / "generated_cvc"
+        # 结果保存目录（统一锚定到 GENERATED_CVC_DIR，避免写入包源码目录）
+        from cipher_dag.config.config import GENERATED_CVC_DIR
+        self.results_dir = GENERATED_CVC_DIR
         self.results_dir.mkdir(exist_ok=True, parents=True)
 
         # 匹配 STP counterexample 输出：ASSERT( var := value ); 或 ASSERT( var = value );

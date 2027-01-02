@@ -1,4 +1,4 @@
-from base_vm import BaseVariableManager
+from .base_vm import BaseVariableManager
 from typing import List, Dict, Any
 
 class BooleanVariableManager(BaseVariableManager):

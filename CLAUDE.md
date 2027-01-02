@@ -1,6 +1,6 @@
 # CryptoPlatform —— agent 操作手册
 
-SPECK32 差分/线性/DL 分析平台：FastAPI 后端（`backend/app`）+ Go 引擎（`backend/engine`）+ Vue 前端（`frontend`）。
+SPECK32 差分/线性/DL 分析平台：FastAPI 后端（`backend/src/cipher_dag`）+ Go 引擎（`backend/engine`）+ Vue 前端（`frontend`）。
 本文件是给自动化 agent（Claude Code 等）的操作约定；人用的说明见 `CHANGELOG.md` 与 `/docs` Swagger。
 
 ## 启动与关闭
@@ -9,14 +9,13 @@ SPECK32 差分/线性/DL 分析平台：FastAPI 后端（`backend/app`）+ Go �
 # 引擎（二进制已存在于 backend/engine/bin/engine；改过 Go 代码才需要重建）
 cd /home/asuka/CryptoPlatform/backend/engine && ./build.sh
 
-# 后端（⚠️ 必须从 backend/app 目录起 —— app 内 import 是顶层风格 `from config...`，
-# 从 backend/ 起会 ModuleNotFoundError: No module named 'config'）
-cd /home/asuka/CryptoPlatform/backend/app && python3 -m uvicorn main:app --host 127.0.0.1 --port 8399 --log-level warning &
+# 后端（先在 backend/ 下执行一次 `pip install -e ".[dev]"`，随后任意目录均可启动）
+cd /home/asuka/CryptoPlatform/backend && python3 -m uvicorn cipher_dag.main:app --host 127.0.0.1 --port 8399 --log-level warning &
 ```
 
 - **agent 一律用独立端口**（如 8399），避免撞上用户正在用的实例；用完关闭。
-- **关闭陷阱**：`pkill -f "uvicorn main:app"` 会匹配到含该字符串的 agent 自己的 shell。
-  用不自匹配的写法：`pkill -f "uvicorn main:ap[p]"`，或记 PID 后 `kill <pid>`。
+- **关闭陷阱**：`pkill -f "uvicorn cipher_dag.main:app"` 会匹配到含该字符串的 agent 自己的 shell。
+  用不自匹配的写法：`pkill -f "uvicorn cipher_dag.main:ap[p]"`，或记 PID 后 `kill <pid>`。
 
 ## 分析回路（DL 研究）
 

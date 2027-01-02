@@ -20,9 +20,9 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "app"))
+sys.path.insert(0, str(ROOT / "src"))
 
-from services.results.store import ResultsStore  # noqa: E402
+from cipher_dag.services.results.store import ResultsStore  # noqa: E402
 
 DEFAULT_LOGS = ROOT / "logs" / "jobs"
 

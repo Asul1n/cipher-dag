@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -6,12 +7,25 @@ from typing import Literal
 # 定义 Log Level 的类型，限制配置值的范围
 LogLevel = Literal["TRACE", "DEBUG", "INFO", "SUCCESS", "WARNING", "ERROR", "CRITICAL"]
 
-# 锚定到 backend/ 根目录，与启动 cwd 无关。
-BACKEND_ROOT = Path(__file__).resolve().parents[3]
-DATA_DIR = BACKEND_ROOT / "app" / "data"
-GENERATED_CVC_DIR = BACKEND_ROOT / "app" / "generated_cvc"
-LOGS_DIR = BACKEND_ROOT / "logs"
-ENGINE_BIN_PATH = BACKEND_ROOT / "engine" / "bin" / "engine"
+
+def _resolve_backend_root() -> Path:
+    # 可编辑/源码运行下锚定到 backend/（包含 pyproject.toml）；
+    # 打包安装到 site-packages 时回退到当前工作目录，配合下方环境变量显式覆盖。
+    candidate = Path(__file__).resolve().parents[3]
+    if (candidate / "pyproject.toml").exists():
+        return candidate
+    return Path.cwd()
+
+
+BACKEND_ROOT = _resolve_backend_root()
+DATA_DIR = Path(os.environ.get("CRYPT_DATA_DIR") or (BACKEND_ROOT / "app" / "data"))
+GENERATED_CVC_DIR = Path(
+    os.environ.get("CRYPT_GENERATED_CVC_DIR") or (BACKEND_ROOT / "app" / "generated_cvc")
+)
+LOGS_DIR = Path(os.environ.get("CRYPT_LOGS_DIR") or (BACKEND_ROOT / "logs"))
+ENGINE_BIN_PATH = Path(
+    os.environ.get("CRYPT_ENGINE_BIN") or (BACKEND_ROOT / "engine" / "bin" / "engine")
+)
 
 class Settings(BaseSettings):
     BACKEND_CORS_ORIGINS: list[str] = ["http://127.0.0.1:5173", "http://localhost:5173"]    # 配置 CORS（跨域资源共享）的允许来源列表
