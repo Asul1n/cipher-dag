@@ -723,3 +723,33 @@ def test_delete_rejects_locked_checkpoint(tmp_path):
             assert res.status_code == 409
         finally:
             fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+
+
+def test_delta_dist_validates_threshold_and_topk(monkeypatch):
+    """非法 threshold（负数/超 20/bool/超大整数）与 topk（<=0/超限/bool）直接 400；显式 items 模式忽略未使用 threshold。"""
+    from app.api import dl_research_router as router
+
+    monkeypatch.setattr(router, "run_engine", lambda *a, **kw: {"type": "result", "rows": []})
+    base = {"inputDiff": {"x": "0211", "y": "0a04"}, "rounds": 4}
+
+    for bad_th in (-1, -0.1, 20.1, 64, 10**400, True, "10"):
+        res = client.post("/analyze/dl-research/delta-dist", json={**base, "threshold": bad_th})
+        assert res.status_code == 400, f"threshold={bad_th!r} should be 400"
+
+    for bad_k in (0, -5, router.MAX_ITEMS + 1, True, 1.5, "10"):
+        res = client.post("/analyze/dl-research/delta-dist", json={**base, "topk": bad_k})
+        assert res.status_code == 400, f"topk={bad_k!r} should be 400"
+
+    # 边界合法值（threshold=0 与 20）应通过
+    for ok_th in (0, 20):
+        res = client.post("/analyze/dl-research/delta-dist", json={**base, "threshold": ok_th, "topk": 10})
+        assert res.status_code == 200
+        _wait_done(res.json()["job_id"])
+
+    # 显式 items 模式下携带历史导入的大 threshold（如 25）不应拒绝
+    res = client.post(
+        "/analyze/dl-research/delta-dist",
+        json={"rounds": 4, "threshold": 25, "items": [{"dx": "0211", "dy": "0a04", "delta": "80008000"}]},
+    )
+    assert res.status_code == 200
+    _wait_done(res.json()["job_id"])

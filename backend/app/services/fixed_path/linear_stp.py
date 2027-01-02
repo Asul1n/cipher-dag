@@ -74,21 +74,22 @@ class FixedLinearStpHandler:
         solver = STPSolver(timeout=solver_timeout)
         truncated = False
         try:
-            if strategy == 'optimal':
-                # 有概率阈值时以它为权重上界；阈值内无解则返回 unsat。
-                max_w = weight_threshold or solver._compute_max_weight(cvc_code) or 128
-                trails = solver._run_optimal_search(cvc_code, max_w, 1)
-                weights_sorted = True
-            elif len(sides) == 2:
-                # 输入输出都固定：阻塞枚举 + 精确总相关（原行为；顺序任意）
-                trails = solver.run_fixed_path(cvc_code, limit=limit)
-                weights_sorted = False
-            else:
-                # 只固定一端：按权重升序枚举 weight <= 阈值的轨迹，去重键 = 自由端
-                trails = solver._run_all_sat(cvc_code, limit, weight_threshold,
-                                            dedupe=dedupe_side(sides))
-                weights_sorted = True
-                truncated = bool(getattr(solver, 'last_all_sat_truncated', False))
+            with solver.deadline_budget():
+                if strategy == 'optimal':
+                    # 有概率阈值时以它为权重上界；阈值内无解则返回 unsat。
+                    max_w = weight_threshold or solver._compute_max_weight(cvc_code) or 128
+                    trails = solver._run_optimal_search(cvc_code, max_w, 1)
+                    weights_sorted = True
+                elif len(sides) == 2:
+                    # 输入输出都固定：阻塞枚举 + 精确总相关（原行为；顺序任意）
+                    trails = solver.run_fixed_path(cvc_code, limit=limit)
+                    weights_sorted = False
+                else:
+                    # 只固定一端：按权重升序枚举 weight <= 阈值的轨迹，去重键 = 自由端
+                    trails = solver._run_all_sat(cvc_code, limit, weight_threshold,
+                                                dedupe=dedupe_side(sides))
+                    weights_sorted = True
+                    truncated = bool(getattr(solver, 'last_all_sat_truncated', False))
         except STPTimeoutError as e:
             trails = e.partial_results
             timeout = True

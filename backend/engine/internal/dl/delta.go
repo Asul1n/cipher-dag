@@ -3,6 +3,7 @@
 package dl
 
 import (
+	"math"
 	"math/rand/v2"
 	"sort"
 	"sync"
@@ -64,12 +65,19 @@ type DeltaChunkState struct {
 // 部分计数从 st 读取；每完成一块调用 save。
 func DeltaCountState(dx, dy uint16, rounds int, candidates []uint32,
 	st *DeltaChunkState, save func(), prog Progress) []DeltaRow {
+	return deltaCountStateRange(dx, dy, rounds, candidates, 4096, 65536, st, save, prog)
+}
+
+// deltaCountStateRange 支持自定义每块扫描宽度（生产 4096×65536 = 2^32；单测传小范围实现秒级 -race 验证）。
+func deltaCountStateRange(dx, dy uint16, rounds int, candidates []uint32,
+	xPerChunk, yCount int, st *DeltaChunkState, save func(), prog Progress) []DeltaRow {
 	if st == nil {
 		st = &DeltaChunkState{}
 	}
 	bad := false
 	for c := 0; c < chunksX; c++ {
-		if len(st.Counts[c]) != len(candidates) {
+		// 仅校验已完成分片的长度；未完成分片为 nil（长度 0）属正常半程断点，不得清空进度。
+		if st.Done[c] && len(st.Counts[c]) != len(candidates) {
 			bad = true
 			break
 		}
@@ -82,11 +90,15 @@ func DeltaCountState(dx, dy uint16, rounds int, candidates []uint32,
 		candIdx[d] = i
 	}
 	done, computed := 0, 0
+	for c := 0; c < chunksX; c++ {
+		if st.Done[c] {
+			done++
+		}
+	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for c := 0; c < chunksX; c++ {
 		if st.Done[c] {
-			done++
 			continue
 		}
 		computed++
@@ -95,9 +107,9 @@ func DeltaCountState(dx, dy uint16, rounds int, candidates []uint32,
 			defer wg.Done()
 			local := make([]uint64, len(candidates))
 			base := uint16(c << 12)
-			for xi := 0; xi < 4096; xi++ {
+			for xi := 0; xi < xPerChunk; xi++ {
 				x := base + uint16(xi)
-				for yy := 0; yy < 65536; yy++ {
+				for yy := 0; yy < yCount; yy++ {
 					y := uint16(yy)
 					a1, b1 := x, y
 					a2, b2 := x^dx, y^dy
@@ -127,6 +139,7 @@ func DeltaCountState(dx, dy uint16, rounds int, candidates []uint32,
 	if computed == 0 && prog != nil {
 		prog(chunksX, chunksX)
 	}
+	totalStates := float64(chunksX) * float64(xPerChunk) * float64(yCount)
 	counts := make([]uint64, len(candidates))
 	for c := 0; c < chunksX; c++ {
 		for i, v := range st.Counts[c] {
@@ -135,7 +148,7 @@ func DeltaCountState(dx, dy uint16, rounds int, candidates []uint32,
 	}
 	rows := make([]DeltaRow, len(candidates))
 	for i, d := range candidates {
-		rows[i] = DeltaRow{Delta: d, Count: counts[i], Prob: float64(counts[i]) / 4294967296.0}
+		rows[i] = DeltaRow{Delta: d, Count: counts[i], Prob: float64(counts[i]) / totalStates}
 	}
 	return rows
 }
@@ -149,9 +162,18 @@ func DeltaCount(dx, dy uint16, rounds int, candidates []uint32, prog Progress) [
 func SampleCandidates(dx, dy uint16, rounds int, threshold float64) []uint32 {
 	// ns=2^20 抽样下 Pr≥2^-threshold 的期望样本数 = 2^(20-threshold)；
 	// sampleMin 取其 1/8（≥9σ 裕量），下限 8。
-	sampleMin := uint32(1 << 17 / (1 << uint(threshold)))
-	if sampleMin < 8 {
-		sampleMin = 8
+	// 防止负数 / NaN / 超大 threshold 导致位移溢出为 0 触发除零 panic。
+	var sampleMin uint32 = 8
+	if !math.IsNaN(threshold) && !math.IsInf(threshold, 0) {
+		if threshold < 0 {
+			threshold = 0
+		}
+		if threshold < 14 {
+			sampleMin = uint32((1 << 17) >> uint(threshold))
+			if sampleMin < 8 {
+				sampleMin = 8
+			}
+		}
 	}
 	return sampleCandidates(dx, dy, rounds, sampleMin)
 }

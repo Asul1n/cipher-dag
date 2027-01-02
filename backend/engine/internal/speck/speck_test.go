@@ -27,6 +27,9 @@ func TestKeyScheduleZeroMaster(t *testing.T) {
 
 // Δ=0 时每对明文完全相同 ⇒ C 恒等于 1（keyless / keyed 都成立）。
 func TestDlCorrelationFullZeroDiff(t *testing.T) {
+	if testing.Short() {
+		t.Skip("full 2^32 scan skipped in -short mode")
+	}
 	c := DlCorrelationFull(make([]uint16, 22), 0, 0, 0x0008, 0x0008, 1)
 	if c != 1 {
 		t.Fatalf("C=%v, want 1", c)
@@ -40,6 +43,9 @@ func TestDlCorrelationFullZeroDiff(t *testing.T) {
 
 // 分块并行版与单线程版逐位一致（同一计数的分块求和），且进度回调逐块上报。
 func TestDlCorrelationKeylessChunked(t *testing.T) {
+	if testing.Short() {
+		t.Skip("full 2^32 scan skipped in -short mode")
+	}
 	var seen []int
 	c := DlCorrelationKeylessChunked(0, 0, 0x0008, 0x0008, 1, func(done, total int) {
 		seen = append(seen, done)
@@ -54,6 +60,9 @@ func TestDlCorrelationKeylessChunked(t *testing.T) {
 
 // 断点状态：全部完成时直接求和；丢掉后 8 块后续跑，结果仍与完整运行逐位一致。
 func TestCorrChunkStateResumeMatchesFull(t *testing.T) {
+	if testing.Short() {
+		t.Skip("full 2^32 scan skipped in -short mode")
+	}
 	const da, db, ma, mb, r = uint16(0x0211), uint16(0x0a04), uint16(0x0008), uint16(0x0008), 1
 	ref := DlCorrelationKeylessChunked(da, db, ma, mb, r, nil)
 

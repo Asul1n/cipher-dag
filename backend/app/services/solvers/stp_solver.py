@@ -5,6 +5,7 @@ import re
 import time
 import tempfile
 import json
+from contextlib import contextmanager
 from pathlib import Path
 from datetime import datetime
 from typing import Dict, Optional, Tuple, List
@@ -63,8 +64,7 @@ class STPSolver:
         params = self._normalize_solver_params(params)
 
         # 设置整体求解预算：整个 solve() 从此刻起不超过 self.timeout 秒
-        self._deadline = time.monotonic() + self.timeout
-        try:
+        with self.deadline_budget():
             if mode is None or not SearchRegistry.is_registered(mode.value):
                 logger.error(f"非法搜索模式: {mode}")
                 return []
@@ -94,8 +94,17 @@ class STPSolver:
                     analysis_type=analysis_type
                 )
             return results
+
+    @contextmanager
+    def deadline_budget(self, timeout: Optional[float] = None):
+        """激活整体求解超时预算（供 solve() 与固定路径 handler 共用，防止绕过 _deadline）。"""
+        prev = self._deadline
+        budget = self.timeout if timeout is None else timeout
+        self._deadline = time.monotonic() + budget
+        try:
+            yield
         finally:
-            self._deadline = None
+            self._deadline = prev
 
     def _remaining_time(self) -> float:
         """当前求解剩余时间（秒）。无 deadline 时返回配置超时。"""

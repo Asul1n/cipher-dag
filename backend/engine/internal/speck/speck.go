@@ -89,6 +89,10 @@ func DlCorrelationChunkedState(kk []uint16, da, db, ma, mb uint16, r int,
 	for c := 0; c < chunks; c++ {
 		if st.Done[c] {
 			done++
+		}
+	}
+	for c := 0; c < chunks; c++ {
+		if st.Done[c] {
 			continue
 		}
 		wg.Add(1)

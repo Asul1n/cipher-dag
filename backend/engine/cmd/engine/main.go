@@ -410,7 +410,7 @@ type deltaDistParams struct {
 	Dy        string      `json:"dy"`
 	Rounds    int         `json:"rounds"`
 	TopK      int         `json:"topk"`
-	Threshold float64     `json:"threshold"` // 2 的指数，默认 10
+	Threshold *float64    `json:"threshold"` // 2 的指数，未传默认 10，显式传入须在 [0, 20]
 	Deltas    []string    `json:"deltas"`    // 显式候选（hex8 打包）：在 dx/dy 下计数
 	Items     []deltaItem `json:"items"`     // 逐候选携带来源 Δ_in：每条按各自的 (dx,dy) 计数
 }
@@ -521,13 +521,17 @@ func runDeltaDist(w *eventWriter, p deltaDistParams) {
 		if p.TopK <= 0 {
 			p.TopK = 64
 		}
-		if p.Threshold <= 0 {
-			p.Threshold = 10
+		threshold := 10.0
+		if p.Threshold != nil {
+			threshold = *p.Threshold
+			if math.IsNaN(threshold) || math.IsInf(threshold, 0) || threshold < 0 || threshold > 20 {
+				fatalf(w, "threshold 必须是 0..20 的有限数值")
+			}
 		}
 		w.emit(map[string]any{"type": "stage", "name": "sample"})
 		w.group("sample", 1, 1, deltaLabel(dx, dy),
-			fmt.Sprintf("阈值 2^-%g 抽样定候选", p.Threshold))
-		cands := dl.SampleCandidates(dx, dy, p.Rounds, p.Threshold)
+			fmt.Sprintf("阈值 2^-%g 抽样定候选", threshold))
+		cands := dl.SampleCandidates(dx, dy, p.Rounds, threshold)
 		// 抽样候选来自 map 遍历，顺序不稳定；排序保证断点状态的逐候选计数对齐
 		sort.Slice(cands, func(i, j int) bool { return cands[i] < cands[j] })
 		w.emit(map[string]any{"type": "stage", "name": "count", "candidates": len(cands)})
