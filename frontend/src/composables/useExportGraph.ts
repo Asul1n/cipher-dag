@@ -83,8 +83,7 @@ export function useExportGraph() {
         const map: Record<string, string> = {};
         // 直接遍历响应式的 Pinia Store，而不是非响应式的 X6 实例列表
         nodeStore.nodes.forEach(node => {
-            // 优先取 props.name（PropertyPanel里绑定的位置），其次取 data.name
-            map[node.id] = node.data?.props?.name || node.data?.name || node.id;
+            map[node.id] = node.data?.name || node.id;
         });
         return map;
     });
@@ -132,11 +131,11 @@ export function useExportGraph() {
 
         // 3. 提取变量：这是后端 SymPy 建立符号表的基础
         const variables = finalNodes
-            .filter(n => 
+            .filter((n: any) => 
                 (n.type === 'plain-var' || n.type === 'key-var') && 
                 n.props.mode === 'input'
             )
-            .map(n => n.name);
+            .map((n: any) => n.name);
 
         console.log("🚀 ANF 导出载荷 (ID 模式):", { 
             nodes: finalNodes, 
@@ -331,8 +330,10 @@ export function useExportGraph() {
             if (!srcNode || !tgtNode) return null;
 
             // 获取 handle 对应的真实端口名
-            const srcPort = resolvePortName(srcNode, e.sourceHandle, ports[e.source], true);
-            const tgtPort = resolvePortName(tgtNode, e.targetHandle, ports[e.target], false);
+            const srcPorts = ports[e.source] ?? { inputs: [], outputs: [] };
+            const tgtPorts = ports[e.target] ?? { inputs: [], outputs: [] };
+            const srcPort = resolvePortName(srcNode, e.sourceHandle, srcPorts, true);
+            const tgtPort = resolvePortName(tgtNode, e.targetHandle, tgtPorts, false);
 
             return {
                 source: srcPort ? `${names[e.source]}_${srcPort}` : names[e.source],

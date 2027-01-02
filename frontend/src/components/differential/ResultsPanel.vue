@@ -238,7 +238,7 @@ const hasVisualizableTrails = computed(() =>
 
 function onMarkOnGraph() {
   const d = props.data?.data
-  if (!d?.solutions || !d.io_map) return
+  if (!d?.solutions || !d.io_map || d.round_num == null) return
   pathVizStore.open({
     solutions: d.solutions,
     io_map: d.io_map,

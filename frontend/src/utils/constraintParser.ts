@@ -44,7 +44,7 @@ function parseHexValue(value: string, width: number): BitConstraint[] {
         throw new Error(`Invalid hex digit: ${hexDigit}`)
       }
       for (let i = 3; i >= 0; i--) {
-        bits.push({ position: bits.length, value: (val >> i) & 1 })
+        bits.push({ position: bits.length, value: ((val >> i) & 1) as 0 | 1 })
       }
     }
   }
@@ -114,7 +114,7 @@ function parseDecimalValue(value: string, width: number): BitConstraint[] {
   // 展开为比特数组
   const bits: BitConstraint[] = []
   for (let i = 0; i < width; i++) {
-    bits.push({ position: i, value: (num >> i) & 1 })
+    bits.push({ position: i, value: ((num >> i) & 1) as 0 | 1 })
   }
 
   return bits
@@ -230,7 +230,7 @@ export function bitsToString(bits: BitConstraint[], format: ConstraintValueForma
     let result = '0b'
     for (let i = bits.length - 1; i >= 0; i--) {
       const bit = bits[i]
-      if (bit.value === 'free') {
+      if (!bit || bit.value === 'free') {
         result += '?'
       } else {
         result += bit.value.toString()

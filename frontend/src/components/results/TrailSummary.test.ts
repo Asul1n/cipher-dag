@@ -50,8 +50,8 @@ describe('TrailSummary', () => {
   it('路径总数取 trails 长度', () => {
     const w = mountSummary()
     const cards = w.findAll('.stat-value')
-    expect(cards[0].text()).toBe('3')
-    expect(cards[1].text()).toBe('5')
+    expect(cards[0]!.text()).toBe('3')
+    expect(cards[1]!.text()).toBe('5')
   })
 
   it('渲染直方图并调用 setOption', () => {

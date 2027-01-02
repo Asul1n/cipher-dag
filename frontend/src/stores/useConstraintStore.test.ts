@@ -152,7 +152,7 @@ describe('useConstraintStore', () => {
       })
 
       expect(store.enabledCount).toBe(1)
-      expect(store.enabledConstraints[0].id).toBe(id1)
+      expect(store.enabledConstraints[0]!.id).toBe(id1)
     })
 
     it('should group constraints by target', () => {
@@ -229,7 +229,7 @@ describe('useConstraintStore', () => {
       const exported = store.exportConstraints()
 
       expect(exported.length).toBe(1)
-      expect(exported[0].value).toBe('0x80')
+      expect(exported[0]!.value).toBe('0x80')
     })
   })
 

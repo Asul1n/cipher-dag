@@ -29,7 +29,7 @@ describe('libraryGraphToAnalysisGraph', () => {
   it('drops edges referencing unknown nodes', () => {
     const g = libraryGraphToAnalysisGraph({
       version: 1,
-      nodes: [canonical.nodes[0]],
+      nodes: [canonical.nodes[0]!],
       edges: [{ source: 'ghost', sourcePort: 'out', target: 'in0', targetPort: 'in' }],
     })
     expect(g.edges).toEqual([])

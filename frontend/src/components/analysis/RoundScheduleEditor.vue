@@ -76,7 +76,7 @@ const preview = computed(() => {
       result.push({ round: r, name: schedule.lastRound.name })
     } else if (schedule.slots.length) {
       const slot = schedule.slots[(r - 1) % schedule.slots.length]
-      result.push({ round: r, name: slot.name })
+      if (slot) result.push({ round: r, name: slot.name })
     }
   }
   return result

@@ -61,8 +61,8 @@
       append-to-body
     >
       <PathDetailCard
-        v-if="selectedRow"
-        :solution="solutions[selectedRow.solutionId]"
+        v-if="selectedRow && solutions[selectedRow.solutionId]"
+        :solution="solutions[selectedRow.solutionId]!"
         :path-index="selectedRow.pathIndex"
       />
     </el-dialog>

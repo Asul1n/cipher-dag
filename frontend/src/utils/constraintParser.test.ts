@@ -13,26 +13,26 @@ describe('constraintParser', () => {
       const bits = parseConstraintValue('0x80', 'hex', 8)
 
       expect(bits.length).toBe(8)
-      expect(bits[7].value).toBe(1)  // 最高位
-      expect(bits[0].value).toBe(0)  // 最低位
+      expect(bits[7]!.value).toBe(1)  // 最高位
+      expect(bits[0]!.value).toBe(0)  // 最低位
     })
 
     it('should parse hex value with wildcard', () => {
       const bits = parseConstraintValue('0x8?', 'hex', 8)
 
       expect(bits.length).toBe(8)
-      expect(bits[7].value).toBe(1)
-      expect(bits[4].value).toBe(0)
-      expect(bits[3].value).toBe('free')  // 低 4 位为通配符
-      expect(bits[0].value).toBe('free')
+      expect(bits[7]!.value).toBe(1)
+      expect(bits[4]!.value).toBe(0)
+      expect(bits[3]!.value).toBe('free')  // 低 4 位为通配符
+      expect(bits[0]!.value).toBe('free')
     })
 
     it('should pad to width if value is shorter', () => {
       const bits = parseConstraintValue('0x8', 'hex', 16)
 
       expect(bits.length).toBe(16)
-      expect(bits[4].value).toBe(0)  // 高位补零
-      expect(bits[3].value).toBe(1)  // 原值
+      expect(bits[4]!.value).toBe(0)  // 高位补零
+      expect(bits[3]!.value).toBe(1)  // 原值
     })
 
     it('should truncate if value is longer', () => {
@@ -47,18 +47,18 @@ describe('constraintParser', () => {
       const bits = parseConstraintValue('0b10000000', 'bin', 8)
 
       expect(bits.length).toBe(8)
-      expect(bits[7].value).toBe(1)
-      expect(bits[6].value).toBe(0)
+      expect(bits[7]!.value).toBe(1)
+      expect(bits[6]!.value).toBe(0)
     })
 
     it('should parse binary value with wildcard', () => {
       const bits = parseConstraintValue('0b10?0', 'bin', 4)
 
       expect(bits.length).toBe(4)
-      expect(bits[3].value).toBe(1)
-      expect(bits[2].value).toBe(0)
-      expect(bits[1].value).toBe('free')
-      expect(bits[0].value).toBe(0)
+      expect(bits[3]!.value).toBe(1)
+      expect(bits[2]!.value).toBe(0)
+      expect(bits[1]!.value).toBe('free')
+      expect(bits[0]!.value).toBe(0)
     })
   })
 
@@ -67,8 +67,8 @@ describe('constraintParser', () => {
       const bits = parseConstraintValue('128', 'dec', 8)
 
       expect(bits.length).toBe(8)
-      expect(bits[7].value).toBe(1)
-      expect(bits[0].value).toBe(0)
+      expect(bits[7]!.value).toBe(1)
+      expect(bits[0]!.value).toBe(0)
     })
 
     it('should throw error for negative decimal', () => {
